@@ -1,0 +1,197 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using LuxLauncher.Core;
+using static LuxLauncher.Tests.Program;
+
+namespace LuxLauncher.Tests;
+
+internal static class CoreTests
+{
+    internal static void Run(string scratch)
+    {
+        Check(Http.Client.DefaultRequestHeaders.UserAgent.ToString().StartsWith("LuxLauncher/"), "the launcher introduces itself to servers");
+        Settings();
+        Installations();
+        Accounts(scratch);
+        Loaders();
+        Archives(scratch);
+        Skins();
+        Horizon();
+        Discord();
+        Check(GameRun.Redact("--accessToken SECRET --version 1").Contains("SECRET") == false, "log hides --accessToken");
+        Check(!GameRun.Redact("--accessToken, SECRET, --uuid").Contains("SECRET"), "log hides a token printed as a list");
+        Check(!GameRun.Redact("(Session ID is token:SECRET:abc)").Contains("SECRET"), "log hides the session of old versions");
+        Check(!GameRun.Redact("x eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzIn0.c2ln y").Contains("eyJ"), "log hides any JWT");
+        Check(GameRun.Redact("[12:00:00] Loading 25 mods") == "[12:00:00] Loading 25 mods", "log keeps ordinary lines");
+    }
+
+    internal static async Task RunAsync(string scratch)
+    {
+        string log = Path.Combine(scratch, "log.txt");
+        var seen = new List<string>();
+        using (var reader = Reader("--accessToken SECRET\nhello\n")) await GameRun.CopyLogAsync(reader, log, seen.Add);
+        Check(File.ReadAllText(log).Contains("hello") && !File.ReadAllText(log).Contains("SECRET") && seen.Count == 2, "game output goes to the log");
+        seen.Clear();
+        using (var reader = Reader("one\ntwo\n")) await GameRun.CopyLogAsync(reader, Path.Combine(scratch, "missing", "log.txt"), seen.Add);
+        Check(seen.Count == 2, "game output is drained even without a log file");
+
+        string old = Path.Combine(AppPaths.LegacyRoot, "Instances", "1.20.1", "saves", "Casa");
+        Directory.CreateDirectory(old);
+        File.WriteAllText(Path.Combine(old, "level.dat"), "world");
+        string version = Path.Combine(AppPaths.LegacyRoot, "Minecraft", "versions", "1.20.1");
+        Directory.CreateDirectory(version);
+        File.WriteAllText(Path.Combine(version, "1.20.1.json"), "{}");
+        var store = new InstallationStore();
+        int adopted = await LegacyImport.RunAsync(store, new Progress<JobProgress>(), CancellationToken.None);
+        var item = store.Items.FirstOrDefault(x => x.Id == "1.20.1");
+        Check(adopted == 1 && item?.WorldCount == 1 && File.Exists(Path.Combine(old, "level.dat")), "KoshLauncher worlds are copied and the originals stay");
+        Check(await LegacyImport.RunAsync(store, new Progress<JobProgress>(), CancellationToken.None) == 0, "importing twice adds nothing");
+        Directory.Delete(AppPaths.LegacyRoot, true);
+
+        var mine = store.Add("Backup", "1.20.1", "1.20.1", Loader.Fabric);
+        string jar = Path.Combine(scratch, "mod.jar");
+        File.WriteAllText(jar, "mod");
+        Check(InstallationFiles.AddMods(mine, [jar, jar, log]) == 1 && mine.ModCount == 1, "adds mods from the PC once");
+        InstallationFiles.Switch(InstallationFiles.Mods(mine)[0]);
+        Check(mine.ModCount == 0 && InstallationFiles.Mods(mine) is [{ Enabled: false, Name: "mod" }], "a mod can be turned off");
+        InstallationFiles.Switch(InstallationFiles.Mods(mine)[0]);
+        Check(mine.ModCount == 1, "and on again");
+        string world = Path.Combine(mine.Directory, "saves", "Casa");
+        Directory.CreateDirectory(world);
+        File.WriteAllText(Path.Combine(world, "level.dat"), "world"); File.WriteAllText(Path.Combine(world, "session.lock"), "x");
+        string backup = Path.Combine(scratch, "backup.zip");
+        await InstallationFiles.BackupWorldsAsync(mine, backup, new Progress<JobProgress>(), CancellationToken.None);
+        using (var zip = ZipFile.OpenRead(backup)) Check(zip.Entries.Select(x => x.FullName).SequenceEqual(["Casa/level.dat"]), "worlds are backed up as ZIP");
+        foreach (var each in store.Items.ToArray()) { Directory.Delete(each.Directory, true); store.Remove(each); }
+
+        bool refused = false;
+        try { await Http.DownloadAsync("http://example.com/file", Path.Combine(scratch, "file"), CancellationToken.None); } catch (InvalidDataException) { refused = true; }
+        Check(refused, "downloads without HTTPS are refused");
+    }
+
+    private static StreamReader Reader(string text) => new(new MemoryStream(Encoding.UTF8.GetBytes(text)));
+
+    private static void Settings()
+    {
+        var settings = LauncherSettings.Load();
+        Check(settings.MaximumRamMb >= 2048 && settings.MaximumRamMb <= SystemMemory.TotalMb, "memory default fits this PC");
+        settings.Nickname = "Lua_27"; settings.FullScreen = true; settings.WhilePlaying = WhilePlaying.Hide;
+        settings.Save();
+        var again = LauncherSettings.Load();
+        Check(again.Nickname == "Lua_27" && again.FullScreen && again.WhilePlaying == WhilePlaying.Hide, "settings round trip");
+        File.WriteAllText(AppPaths.Settings, "{ broken");
+        Check(LauncherSettings.Load().Nickname == "LuxPlayer" && File.Exists(AppPaths.Settings + ".bak"), "broken settings are backed up, not fatal");
+        File.WriteAllText(AppPaths.Settings, "{\"MaximumRamMb\": 9999999, \"ScreenWidth\": 1}");
+        again = LauncherSettings.Load();
+        Check(again.MaximumRamMb <= SystemMemory.TotalMb && again.ScreenWidth == 640, "impossible settings are limited");
+        File.Delete(AppPaths.Settings);
+    }
+
+    private static void Installations()
+    {
+        var store = new InstallationStore();
+        store.FollowLatest("26.4.1");
+        store.FollowLatest("26.5");
+        Check(store.Items is [{ FollowsLatest: true, Minecraft: "26.5" }], "a new player gets the newest version, which stays newest");
+        var a = store.Add("Meu mundo: ação!", "1.20.1", "1.20.1", Loader.Vanilla);
+        var b = store.Add("Meu mundo: ação!", "1.20.1", "1.20.1", Loader.Vanilla);
+        Check(a.Id != b.Id && Path.GetFullPath(a.Directory).StartsWith(AppPaths.Instances) && Directory.Exists(b.Directory), "same name gets another folder");
+        var dots = store.Add("..", "1.20.1", "1.20.1", Loader.Vanilla);
+        Check(Path.GetDirectoryName(Path.GetFullPath(dots.Directory)) == AppPaths.Instances, "a name can't leave the folder");
+        Check(new InstallationStore().Items.Count == store.Items.Count, "installations round trip");
+        foreach (var item in store.Items.Where(x => !x.FollowsLatest).ToArray()) { Directory.Delete(item.Directory); store.Remove(item); }
+
+        Check(ProfileName.Describe("fabric-loader-0.16.0-1.20.1") == ("1.20.1", Loader.Fabric), "reads a Fabric profile");
+        Check(ProfileName.Describe("1.20.1-forge-47.4.0") == ("1.20.1", Loader.Forge), "reads a Forge profile");
+        Check(ProfileName.Describe("quilt-loader-0.29.1-26.2") == ("26.2", Loader.Quilt), "reads a Quilt profile");
+        Check(ProfileName.Describe("1.20.1-OptiFine_HD_U_I6") == ("1.20.1", Loader.OptiFine), "reads an OptiFine profile");
+        Check(ProfileName.Describe("26.4.1") == ("26.4.1", Loader.Vanilla), "reads a version named by year");
+    }
+
+    private static void Accounts(string scratch)
+    {
+        string path = Path.Combine(scratch, "accounts.protected");
+        var storage = new ProtectedAccountStorage(path);
+        storage.Write(JsonNode.Parse("{\"token\":\"sentinel\"}")!, null);
+        Check(!Encoding.UTF8.GetString(File.ReadAllBytes(path)).Contains("sentinel"), "account file is encrypted");
+        Check((string?)storage.ReadAsJsonNode()!["token"] == "sentinel", "account file round trip");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        Check(storage.ReadAsJsonNode() == null, "an account file from another PC asks for a new sign-in");
+        Check(AccountService.IsValidNickname("Lua_27") && !AccountService.IsValidNickname("ab") && !AccountService.IsValidNickname("tem espaço"), "nickname rules");
+        var service = new AccountService(new LauncherSettings { Nickname = "Lua" });
+        Check(service.Accounts.Count == 0 && service.Current == null && service.PlayerName == "Lua", "without accounts the nickname plays");
+    }
+
+    private static void Loaders()
+    {
+        Check(LoaderService.Newest(["1.20.1-47.4.5", "1.20.1-47.4.32", "1.20.1-47.4.4", "1.20.2-48.1.0"], LoaderService.Prefix(Loader.Forge, "1.20.1")) == "1.20.1-47.4.32", "newest Forge by number, not by order");
+        Check(LoaderService.Newest(["26.4.1.7-beta", "26.4.1.2", "26.4.0.9"], LoaderService.Prefix(Loader.NeoForge, "26.4.1")) == "26.4.1.2", "a stable NeoForge wins over a beta");
+        Check(LoaderService.Prefix(Loader.NeoForge, "1.21") == "21.0." && LoaderService.Prefix(Loader.NeoForge, "1.21.1") == "21.1." && LoaderService.Prefix(Loader.NeoForge, "26.4") == "26.4.0.", "NeoForge numbering");
+        Check(LoaderService.Newest(["0.20.0-beta.9", "0.19.4", "0.29.2", "0.30.0-beta.1"], "") == "0.29.2", "newest stable Quilt");
+        Check(LoaderService.Newest(["1.20.1-47.4.5"], "1.20-") == null, "1.20 does not match 1.20.1");
+        var releases = OptifineService.ParseCatalog("x OptiFine_1.20.1_HD_U_I6.jar y preview_OptiFine_1.21_HD_U_J1_pre9.jar OptiFine_1.20.1_HD_U_I6.jar");
+        Check(releases.Length == 2 && releases[0].Profile == "1.20.1-OptiFine_HD_U_I6" && releases[1].Preview, "OptiFine catalog");
+        Check(Throws<InvalidDataException>(() => OptifineService.ParseFileName("../OptiFine_1.20.1_HD_U_I6.jar")), "OptiFine file names are strict");
+        var manifest = VersionCatalog.Parse("{\"latest\":{\"release\":\"26.4.1\",\"snapshot\":\"27w01a\"},\"versions\":[{\"id\":\"27w01a\",\"type\":\"snapshot\",\"releaseTime\":\"2026-12-20T10:00:00+00:00\"}]}");
+        Check(manifest.LatestRelease == "26.4.1" && manifest.Versions[0].TypeText == "Snapshot", "Mojang's version list");
+    }
+
+    private static void Archives(string scratch)
+    {
+        Check(Throws<InvalidDataException>(() => AppPaths.ResolveInside(scratch, "../out.txt")) && Throws<InvalidDataException>(() => AppPaths.ResolveInside(scratch, "C:/out.txt")), "paths that leave the folder are refused");
+        string zip = Path.Combine(scratch, "Ilha.zip");
+        using (var file = ZipFile.Open(zip, ZipArchiveMode.Create)) { file.CreateEntry("level.dat"); file.CreateEntry("region/r.0.0.mca"); }
+        CatalogSource.ExtractWorld(zip, Path.Combine(scratch, "saves"));
+        Check(File.Exists(Path.Combine(scratch, "saves", "Ilha", "level.dat")), "a world without its own folder gets one");
+
+        string index = "{\"name\":\"Pack\",\"dependencies\":{\"minecraft\":\"1.20.1\",\"fabric-loader\":\"0.16.0\"},\"files\":[" +
+            "{\"path\":\"mods/a.jar\",\"downloads\":[\"https://cdn.modrinth.com/a.jar\"],\"hashes\":{\"sha1\":\"1\",\"sha512\":\"2\"}}," +
+            "{\"path\":\"mods/b.jar\",\"env\":{\"client\":\"unsupported\"},\"downloads\":[\"https://cdn.modrinth.com/b.jar\"],\"hashes\":{\"sha1\":\"1\",\"sha512\":\"2\"}}]}";
+        var pack = ModpackService.ReadModrinth(index);
+        Check(pack is { Minecraft: "1.20.1", Loader: Loader.Fabric, LoaderEdition: "0.16.0", Files.Count: 1 }, "reads a Modrinth pack and skips server files");
+        Check(Throws<InvalidDataException>(() => ModpackService.ReadModrinth(index.Replace("https://cdn.modrinth.com/a.jar", "https://evil.example/a.jar"))), "packs can't download from any site");
+    }
+
+    private static void Skins()
+    {
+        foreach (int height in new[] { 64, 32 })
+        {
+            var skin = SkinService.Validate(Png(64, height));
+            Check(skin.PixelHeight == height && SkinService.DrawFront(skin, false) is { Width: 16, Height: 32 }, $"skin 64 x {height}");
+        }
+        Check(Throws<InvalidDataException>(() => SkinService.Validate(Png(32, 32))) && Throws<InvalidDataException>(() => SkinService.Validate(new byte[64])), "other pictures are refused as skin");
+    }
+
+    internal static byte[] Png(int width, int height, byte[]? pixels = null)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels ?? new byte[width * height * 4], width * 4)));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    private static void Horizon()
+    {
+        Check(HorizonService.HasItems("{\"installed\":[\"v1\"]}", "installed") && !HorizonService.HasItems("{\"accounts\":[]}", "accounts") && !HorizonService.HasItems("oops", "accounts"), "reads Horizon's answers");
+        var asset = HorizonService.FindAsset("[{\"assets\":[{\"name\":\"other.zip\"}]},{\"assets\":[{\"name\":\"horizon-launcher-windows-x64.zip\",\"digest\":\"sha256:ab\",\"browser_download_url\":\"https://github.com/x.zip\"}]}]");
+        Check(asset == ("https://github.com/x.zip", "ab"), "finds Horizon's Windows package");
+    }
+
+    private static void Discord()
+    {
+        var item = new Installation { Id = "a", Name = "Aventura", Minecraft = "1.20.1", Loader = Loader.Fabric };
+        var since = new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Utc);
+        var presence = DiscordService.Playing(item, since);
+        Check(presence.Details == "Minecraft 1.20.1" && presence.State == "Fabric" && presence.Timestamps.Start == since, "Discord shows version, loader and play time");
+        Check(DiscordService.IsValidId("123456789012345678") && !DiscordService.IsValidId("abc") && !DiscordService.IsValidId(""), "Discord Application ID format");
+        using var off = new DiscordService(new LauncherSettings { DiscordApplicationId = "" });
+        off.Refresh(); off.ShowPlaying(item); off.ShowMenu();
+        Check(off.User == null, "Discord stays quiet without an Application ID");
+    }
+}

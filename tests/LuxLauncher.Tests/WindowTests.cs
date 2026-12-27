@@ -1,0 +1,140 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using LuxLauncher.Core;
+using LuxLauncher.Pages;
+using static LuxLauncher.Tests.Program;
+
+namespace LuxLauncher.Tests;
+
+/// <summary>Opens the real window outside the screen and takes a picture of every page.</summary>
+internal static class WindowTests
+{
+    internal static async Task RunAsync(string pictures)
+    {
+        using var launcher = new Launcher();
+        launcher.Settings.Nickname = "zmalux";
+        if (!launcher.Installations.Items.Any(x => x.RunsMods))
+        {
+            var fabric = launcher.Installations.Add("Aventura com shaders", "fabric-loader-0.16.0-1.21.11", "1.21.11", Loader.Fabric);
+            for (int i = 0; i < 24; i++) Touch(fabric, $"mods/mod{i}.jar");
+            Touch(fabric, "saves/Casa/level.dat"); Touch(fabric, "saves/Ilha/level.dat");
+            fabric.LastPlayed = DateTimeOffset.Now; fabric.SecondsPlayed = 3600 * 41;
+            var forge = launcher.Installations.Add("Create 1.20.1", "1.20.1-forge-47.4.32", "1.20.1", Loader.Forge);
+            for (int i = 0; i < 112; i++) Touch(forge, $"mods/mod{i}.jar");
+            forge.LastPlayed = DateTimeOffset.Now.AddDays(-1); forge.SecondsPlayed = 3600 * 9;
+            launcher.Installations.Add("PvP clássico", "1.8.9-OptiFine_HD_U_M5", "1.8.9", Loader.OptiFine).LastPlayed = DateTimeOffset.Now.AddDays(-6);
+            launcher.Installations.Save();
+            launcher.Select(fabric);
+        }
+
+        var window = new MainWindow(launcher) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -8000, Top = 0, ShowInTaskbar = false, ShowActivated = false };
+        window.Show();
+        await Task.Delay(2500);
+        var root = (FrameworkElement)window.FindName("Root");
+        var play = (Button)Page(window).FindName("PlayButton");
+        Check(play.IsEnabled, "Jogar is ready");
+
+        foreach (var (width, height) in new[] { (1200, 780), (980, 640), (1600, 1000) })
+        {
+            (window.Width, window.Height) = (width, height);
+            foreach (string name in new[] { "Home", "Installations", "Explore", "Skin", "Settings" })
+            {
+                ((RadioButton)window.FindName(name + "Nav")).IsChecked = true;
+                await Task.Delay(name == "Explore" && width == 1200 ? 2500 : 350);
+                if (name == "Skin" && width == 1200) { string file = Path.Combine(pictures, "skin.png"); File.WriteAllBytes(file, SampleSkin()); ((SkinPage)Page(window)).Load(file); await Task.Delay(100); }
+                Save(root, Path.Combine(pictures, $"{name}-{width}.png"));
+                Check(Overflowing(Page(window)) is not { } bad, $"{name} fits {width} x {height}" + (Overflowing(Page(window)) is { } found ? ": " + found : ""));
+            }
+        }
+
+        (window.Width, window.Height) = (1200, 780);
+        ((RadioButton)window.FindName("HomeNav")).IsChecked = true;
+        foreach (var (name, dialog) in new (string, UserControl)[] { ("accounts", new AccountsDialog(launcher, window)), ("new", new NewInstallationDialog(launcher, window)), ("import", new ImportDialog(launcher, window)), ("options", new InstallationDialog(launcher, window, launcher.Installations.Items.First(x => x.RunsMods))) })
+        {
+            window.ShowOverlay(dialog);
+            await Task.Delay(name == "new" ? 2500 : 400);
+            Save(root, Path.Combine(pictures, $"dialog-{name}.png"));
+            window.CloseOverlay();
+        }
+
+        var running = launcher.RunJobAsync(async (progress, token) => { progress.Report(new("Baixando Minecraft: 1204 de 3911 arquivos", 31)); await Task.Delay(Timeout.Infinite, token); });
+        await Task.Delay(200);
+        Check(launcher.IsBusy && !play.IsEnabled, "Jogar is locked during a download");
+        Save(root, Path.Combine(pictures, "job.png"));
+        Check(!await launcher.RunJobAsync((_, _) => Task.CompletedTask), "two jobs never run together");
+        launcher.CancelJob();
+        Check(!await running && !launcher.IsBusy && play.IsEnabled, "cancelling frees the launcher");
+        await launcher.RunJobAsync((_, _) => throw new IOException("Disco cheio."));
+        await Task.Delay(100);
+        Check(((TextBlock)window.FindName("NoticeText")).Text == "Disco cheio.", "errors appear in the window");
+        Save(root, Path.Combine(pictures, "notice.png"));
+        window.Close();
+    }
+
+    private static FrameworkElement Page(MainWindow window) => (FrameworkElement)((ContentControl)window.FindName("Page")).Content;
+
+    private static void Touch(Installation item, string file)
+    {
+        string path = Path.Combine(item.Directory, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, []);
+    }
+
+    /// <summary>A visible button or field that starts or ends outside the page's width.</summary>
+    private static string? Overflowing(FrameworkElement page)
+    {
+        foreach (var control in Children(page).OfType<Control>().Where(x => x is Button or TextBox or ComboBox or RadioButton && x.IsVisible && x.ActualWidth > 0))
+        {
+            var area = control.TransformToAncestor(page).TransformBounds(new Rect(control.RenderSize));
+            if (area.Left < -1 || area.Right > page.ActualWidth + 1) return $"{control.GetType().Name} {control.Name} {area}";
+        }
+        return null;
+    }
+
+    private static IEnumerable<DependencyObject> Children(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            yield return child;
+            foreach (var inner in Children(child)) yield return inner;
+        }
+    }
+
+    private static void Save(FrameworkElement root, string path)
+    {
+        root.UpdateLayout();
+        var bitmap = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        var visual = new DrawingVisual();
+        using (var draw = visual.RenderOpen())
+        {
+            var area = new Rect(0, 0, root.ActualWidth, root.ActualHeight);
+            draw.DrawRectangle((Brush)Application.Current.FindResource("Night"), null, area);
+            draw.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None }, null, area);
+        }
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
+    }
+
+    /// <summary>A purple character painted here, so no one's skin is stored in the repository.</summary>
+    private static byte[] SampleSkin()
+    {
+        var pixels = new byte[64 * 64 * 4];
+        void Fill(int x, int y, int w, int h, uint c)
+        {
+            for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) { int at = (j * 64 + i) * 4; (pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]) = ((byte)c, (byte)(c >> 8), (byte)(c >> 16), 255); }
+        }
+        Fill(8, 8, 8, 8, 0xF2C7A8); Fill(8, 8, 8, 3, 0x5B2FA8); Fill(8, 8, 1, 7, 0x5B2FA8); Fill(15, 8, 1, 7, 0x5B2FA8);
+        Fill(10, 12, 1, 2, 0x2A1650); Fill(13, 12, 1, 2, 0x2A1650); Fill(9, 14, 1, 1, 0xFF9BD4); Fill(14, 14, 1, 1, 0xFF9BD4);
+        Fill(20, 20, 8, 12, 0xA66BFF); Fill(23, 22, 2, 6, 0xFFE9B8); Fill(21, 24, 6, 2, 0xFFE9B8);
+        foreach (var (x, y) in new[] { (44, 20), (36, 52) }) { Fill(x, y, 4, 12, 0x7C46DB); Fill(x, y + 9, 4, 3, 0xF2C7A8); }
+        foreach (var (x, y) in new[] { (4, 20), (20, 52) }) { Fill(x, y, 4, 12, 0x34205E); Fill(x, y + 9, 4, 3, 0xFF9BD4); }
+        return CoreTests.Png(64, 64, pixels);
+    }
+}

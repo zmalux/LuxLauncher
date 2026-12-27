@@ -1,12 +1,15 @@
-# Security Policy
+# Segurança
 
-## Security Maintainer
-This project is maintained and security-managed by **@wkosh**.
+O LuxLauncher é mantido por [@zmalux](https://github.com/zmalux).
 
-## Reporting a Vulnerability
-If you discover a security vulnerability within KoshLauncher, please send an email to the maintainer or submit a report through GitHub.
+## Como avisar sobre uma falha
 
-* **Security Contact / Maintainer:** @wkosh
-* **GitHub Profile:** https://github.com/wkosh
+Abra uma issue dizendo só que encontrou uma falha de segurança, sem os detalhes, para combinarmos um contato privado. Não publique em uma issue algo que possa expor contas de outras pessoas.
 
-All security vulnerabilities will be addressed promptly.
+## O que o launcher faz para proteger você
+
+- O login acontece na janela da própria Microsoft. O launcher nunca recebe sua senha.
+- As sessões ficam em `%LOCALAPPDATA%\LuxLauncher\accounts.protected`, cifradas para o seu usuário do Windows (DPAPI).
+- Os tokens são retirados dos registros do jogo antes de irem para o disco.
+- Downloads só são aceitos por HTTPS, e os do Modrinth têm o hash conferido.
+- Arquivos de modpacks e mundos não conseguem gravar fora da pasta da instalação.

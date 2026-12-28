@@ -17,7 +17,7 @@
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="Play_Click" AutomationProperties.Name="{Binding Name, StringFormat=Jogar {0}}">Jogar</Button>
                                     <Button x:Name="Options" DockPanel.Dock="Right" Style="{StaticResource Bare}" Margin="0,0,14,0" Click="Options_Click" ToolTip="Mods, mundos e opções" AutomationProperties.Name="{Binding Name, StringFormat=Gerenciar {0}}"><Path Data="{ui:Icon gear}" Style="{StaticResource Icon}"/></Button>
                                     <Button x:Name="Folder" DockPanel.Dock="Right" Style="{StaticResource Bare}" Margin="0,0,2,0" Click="Folder_Click" ToolTip="Abrir pasta" AutomationProperties.Name="{Binding Name, StringFormat=Abrir a pasta de {0}}"><Path Data="{ui:Icon folder}" Style="{StaticResource Icon}"/></Button>
-                                    <Button x:Name="Manage" DockPanel.Dock="Right" Visibility="Collapsed" Margin="0,0,12,0" Click="Manage_Click">Abrir janela</Button>
+                                    <Button x:Name="Manage" DockPanel.Dock="Right" Visibility="Collapsed" Margin="0,0,12,0" Click="Update_Click" AutomationProperties.Name="{Binding Name, StringFormat=Atualizar {0}}">Atualizar</Button>
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding LastPlayedText}" Foreground="{StaticResource Soft}" VerticalAlignment="Center" Margin="16,0"/>
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="16" TextTrimming="CharacterEllipsis"/>
@@ -27,22 +27,14 @@
                             </ui:PixelBorder>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding IsHorizon}" Value="True">
-                                    <Setter TargetName="Options" Property="Visibility" Value="Collapsed"/><Setter TargetName="Folder" Property="Visibility" Value="Collapsed"/><Setter TargetName="Manage" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="Options" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                                <DataTrigger Binding="{Binding CanUpdate}" Value="True">
+                                    <Setter TargetName="Manage" Property="Visibility" Value="Visible"/>
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <ui:PixelBorder x:Name="HorizonOffer" Fill="#2F1748" Stroke="#8A4A86" Thickness="2" Padding="20,16" Margin="0,12,0,8">
-                    <DockPanel>
-                        <Path DockPanel.Dock="Left" Data="{ui:Icon rust}" Fill="{StaticResource Pink}" Stretch="Uniform" Width="36" Height="36" Margin="0,0,20,0"/>
-                        <Button DockPanel.Dock="Right" Click="Horizon_Click" Margin="20,0,0,0" VerticalAlignment="Center">Baixar o Horizon</Button>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock FontWeight="Bold" FontSize="16">Minecraft em Rust, sem Java</TextBlock>
-                            <TextBlock Style="{StaticResource Muted}" Margin="0,3,0,0">O Horizon reescreveu o Minecraft 26.3 em Rust. Ele pede a conta Microsoft que tem o Minecraft Java e não roda mods de Java.</TextBlock>
-                        </StackPanel>
-                    </DockPanel>
-                </ui:PixelBorder>
                 <Rectangle Height="20"/>
             </StackPanel>
         </ScrollViewer>

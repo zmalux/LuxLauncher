@@ -22,7 +22,7 @@ internal sealed class Launcher : IDisposable
         Discord = new(Settings);
         Modpacks = new(Game, Loaders, Installations);
         CurseForge = CurseForgeSource.FromEnvironment();
-        Horizon = HorizonService.Find();
+        Rust = new(Game);
         Installations.Changed += RaiseChanged;
         Accounts.Changed += RaiseChanged;
         Discord.Changed += RaiseChanged;
@@ -39,9 +39,10 @@ internal sealed class Launcher : IDisposable
     internal ModrinthSource Modrinth { get; } = new();
     internal CurseForgeSource? CurseForge { get; }
     internal DiscordService Discord { get; }
-    internal IReadOnlyList<Installation> Horizon { get; private set; }
+    internal HorizonService Rust { get; }
+    internal UpdateService Updates { get; } = new();
 
-    internal IEnumerable<Installation> All => Installations.Recent.Concat(Horizon);
+    internal IEnumerable<Installation> All => Installations.Recent.Concat(HorizonService.Installations);
     internal Installation? Selected => All.FirstOrDefault(x => x.Id == Settings.InstallationId) ?? All.FirstOrDefault();
 
     internal bool IsBusy => cancel != null;
@@ -209,34 +210,51 @@ internal sealed class Launcher : IDisposable
 
     private async Task PlayHorizonAsync(Installation item)
     {
-        string program = item.Program!;
-        try
+        if (Accounts.Current == null && !Demo) { Notify(new("As versões em Rust pedem uma conta Microsoft que tenha o Minecraft: Java Edition. Entre com ela no menu da conta.", true)); return; }
+        var build = HorizonService.Of(item);
+        GameRun? run = null;
+        await RunJobAsync(async (progress, token) =>
         {
-            if (!(await HorizonService.CheckAsync(program, CancellationToken.None)).Ready)
-            {
-                Notify(new("Falta preparar o Horizon: entre com a conta que tem o Minecraft Java e baixe o jogo na janela dele.", false, "Abrir o Horizon", () => HorizonService.OpenWindow(program)));
-                return;
-            }
-            Begin(item);
-            await HorizonService.PlayAsync(program, CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { Notify(new(Explain(ex), true, "Abrir o Horizon", () => HorizonService.OpenWindow(program))); }
-        finally { if (Running != null) End(); }
+            var session = await OwnerAsync(build, progress, token);
+            if (!await HorizonService.IsReadyAsync(build, token)) await Rust.InstallAsync(build, session?.UUID ?? "", progress, token);
+            progress.Report(new("Abrindo o jogo..."));
+            run = HorizonService.Start(build, item, session, Settings);
+        });
+        if (run != null) await FollowAsync(item, run);
     }
 
-    internal Task<bool> InstallHorizonAsync() => RunJobAsync(async (progress, token) =>
+    /// <summary>The session of an account that owns the game. Null only in the tests.</summary>
+    private async Task<MSession?> OwnerAsync(HorizonBuild build, IProgress<JobProgress> progress, CancellationToken token)
     {
-        await HorizonService.InstallAsync(progress, token);
-        RefreshHorizon();
-        if (Horizon.FirstOrDefault() is { } item) Select(item);
-        Notify(new("Horizon instalado. Na janela dele, entre com a conta que tem o Minecraft Java."));
-        if (Horizon.FirstOrDefault()?.Program is { } program) HorizonService.OpenWindow(program);
-    });
+        if (Demo) return null;
+        progress.Report(new("Conferindo sua conta Microsoft..."));
+        MSession session;
+        try { session = await Accounts.RenewAsync(token) ?? throw new InvalidOperationException("Entre com uma conta Microsoft."); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { throw new InvalidOperationException("Não foi possível usar sua conta. " + AccountService.Explain(ex), ex); }
+        await HorizonService.RequireOwnerAsync(build, session, token);
+        return session;
+    }
 
-    internal void RefreshHorizon()
+    internal async Task UpdateHorizonAsync(Installation item)
     {
-        Horizon = HorizonService.Find();
-        RaiseChanged();
+        if (Running == item) { Notify(new("Feche o jogo antes de atualizar.", true)); return; }
+        var build = HorizonService.Of(item);
+        await RunJobAsync(async (progress, token) =>
+        {
+            var session = await OwnerAsync(build, progress, token);
+            Notify(new(await Rust.InstallAsync(build, session?.UUID ?? "", progress, token) ? $"{item.Name} atualizado." : $"{item.Name} já está na versão mais nova."));
+        });
+    }
+
+    /// <summary>Looks for a new launcher now and every hour. Without internet it tries again later.</summary>
+    internal async Task KeepUpdatedAsync(Action restart)
+    {
+        while (Updates.IsInstalled)
+        {
+            try { if (await Updates.DownloadAsync()) Notify(new($"O {AppInfo.Name} {Updates.ReadyVersion} está pronto. Ele entra quando você fechar o launcher.", false, "Atualizar agora", restart)); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { }
+            await Task.Delay(TimeSpan.FromHours(1));
+        }
     }
 
     private void Begin(Installation item)

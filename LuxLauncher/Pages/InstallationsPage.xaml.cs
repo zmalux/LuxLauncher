@@ -18,18 +18,13 @@ public partial class InstallationsPage : UserControl
         Refresh();
     }
 
-    private void Refresh()
-    {
-        List.ItemsSource = launcher.All.ToArray();
-        HorizonOffer.Visibility = launcher.Horizon.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
-    }
+    private void Refresh() => List.ItemsSource = launcher.All.ToArray();
 
     private static Installation Item(object sender) => (Installation)((FrameworkElement)sender).DataContext;
 
     private async void Play_Click(object sender, RoutedEventArgs e) => await launcher.PlayAsync(Item(sender));
     private void New_Click(object sender, RoutedEventArgs e) => window.ShowOverlay(new NewInstallationDialog(launcher, window));
-    private void Manage_Click(object sender, RoutedEventArgs e) => HorizonService.OpenWindow(Item(sender).Program!);
-    private async void Horizon_Click(object sender, RoutedEventArgs e) => await launcher.InstallHorizonAsync();
+    private async void Update_Click(object sender, RoutedEventArgs e) => await launcher.UpdateHorizonAsync(Item(sender));
 
     private void Folder_Click(object sender, RoutedEventArgs e)
     {

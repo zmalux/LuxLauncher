@@ -10,3 +10,4 @@ XboxAuthNet/3.1.0 — https://www.nuget.org/packages/XboxAuthNet/3.1.0
 XboxAuthNet.Game/1.5.0 — https://www.nuget.org/packages/XboxAuthNet.Game/1.5.0
 DiscordRichPresence/1.6.1.70 — https://www.nuget.org/packages/DiscordRichPresence/1.6.1.70
 Newtonsoft.Json/13.0.1 — https://www.nuget.org/packages/Newtonsoft.Json/13.0.1
+Velopack/1.2.0 — https://www.nuget.org/packages/Velopack/1.2.0

@@ -26,13 +26,13 @@ internal static class Http
     }
 
     internal static async Task DownloadAsync(string url, string destination, CancellationToken token,
-        string? sha1 = null, string? sha512 = null, Action<double>? progress = null)
+        string? sha1 = null, string? sha512 = null, Action<double>? progress = null, string? sha256 = null)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidDataException("O endereço do download não é seguro.");
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         for (int attempt = 1; ; attempt++)
-            try { await TryDownloadAsync(uri, destination, token, sha1, sha512, progress); return; }
+            try { await TryDownloadAsync(uri, destination, token, sha1, sha512, sha256, progress); return; }
             catch (Exception ex) when (attempt < 3 && ConnectionDropped(ex) && !token.IsCancellationRequested) { await Task.Delay(attempt * 1500, token); }
     }
 
@@ -40,7 +40,7 @@ internal static class Http
     private static bool ConnectionDropped(Exception ex) =>
         ex is HttpIOException || ex is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError };
 
-    private static async Task TryDownloadAsync(Uri uri, string destination, CancellationToken token, string? sha1, string? sha512, Action<double>? progress)
+    private static async Task TryDownloadAsync(Uri uri, string destination, CancellationToken token, string? sha1, string? sha512, string? sha256, Action<double>? progress)
     {
         string temporary = destination + ".download";
         try
@@ -63,6 +63,7 @@ internal static class Http
             }
             await using (var check = File.OpenRead(temporary))
             {
+                if (sha256 != null && !Matches(await SHA256.HashDataAsync(check, token), sha256)) throw new InvalidDataException("O download chegou corrompido. Tente novamente.");
                 if (sha512 != null && !Matches(await SHA512.HashDataAsync(check, token), sha512) ||
                     sha512 == null && sha1 != null && !Matches(await SHA1.HashDataAsync(check, token), sha1))
                     throw new InvalidDataException("O download chegou corrompido. Tente novamente.");

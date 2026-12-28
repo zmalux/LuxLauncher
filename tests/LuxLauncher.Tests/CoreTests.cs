@@ -250,9 +250,14 @@ internal static class CoreTests
 
     private static void Horizon()
     {
-        Check(HorizonService.HasItems("{\"installed\":[\"v1\"]}", "installed") && !HorizonService.HasItems("{\"accounts\":[]}", "accounts") && !HorizonService.HasItems("oops", "accounts"), "reads Horizon's answers");
-        var asset = HorizonService.FindAsset("[{\"assets\":[{\"name\":\"other.zip\"}]},{\"assets\":[{\"name\":\"horizon-launcher-windows-x64.zip\",\"digest\":\"sha256:ab\",\"browser_download_url\":\"https://github.com/x.zip\"}]}]");
-        Check(asset == ("https://github.com/x.zip", "ab"), "finds Horizon's Windows package");
+        Check(HorizonService.Owns("{\"items\":[{\"name\":\"product_minecraft\"}]}") && !HorizonService.Owns("{\"items\":[]}") && !HorizonService.Owns("oops"), "the Rust versions are for accounts that own the game");
+        var (newest, old) = (HorizonService.Builds[0], HorizonService.Builds[1]);
+        string Release(string sha) => $"{{\"assets\":[{{\"name\":\"other.zip\"}},{{\"name\":\"horizon-windows-x64.zip\",\"digest\":\"sha256:{sha}\"}}]}}";
+        Check(HorizonService.Digest(Release("ab"), newest) == "ab" && HorizonService.Digest(Release("ab"), old) == null && HorizonService.Digest(Release(old.Sha256), old) == old.Sha256, "26.4.1 follows Horizon, 26.3 accepts only its known build");
+        Check(HorizonService.Builds.Select(x => x.Minecraft).SequenceEqual(["26.4.1", "26.3"]) && HorizonService.Installations.All(x => x.Subtitle.Contains("instala na primeira vez")), "26.4.1 and 26.3 are offered in Rust");
+        var session = new CmlLib.Core.Auth.MSession("Lua", "sentinel-token", "0123") { Xuid = "9" };
+        var arguments = HorizonService.Arguments(old, HorizonService.Installations[1], session, new LauncherSettings());
+        Check(arguments.Contains("--session-stdin") && !arguments.Any(x => x.Contains("sentinel") || x.Contains("developer")) && (string?)JsonNode.Parse(HorizonService.Session(session))!["access_token"] == "sentinel-token", "the account never goes on the game's command line");
     }
 
     private static void Discord()

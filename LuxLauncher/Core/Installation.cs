@@ -26,15 +26,15 @@ public sealed class Installation
     public int? MaximumRamMb { get; set; }
     /// <summary>Java arguments only for this installation. Null uses the ones in Ajustes.</summary>
     public string? JvmArguments { get; set; }
-    /// <summary>Horizon only: the program that starts it.</summary>
-    [JsonIgnore] public string? Program { get; set; }
 
     [JsonIgnore] public string Directory => Path.Combine(AppPaths.Instances, Id);
     internal const string PictureName = "lux-icon.png";
     [JsonIgnore] public string PicturePath => Path.Combine(Directory, PictureName);
     [JsonIgnore] public bool IsHorizon => Loader == Loader.Horizon;
+    /// <summary>The Rust version that follows Horizon's newest build.</summary>
+    [JsonIgnore] public bool CanUpdate => IsHorizon && HorizonService.Of(this) is { Tag: "nightly", IsInstalled: true };
     [JsonIgnore] public bool RunsMods => Loader is Loader.Fabric or Loader.Quilt or Loader.Forge or Loader.NeoForge;
-    [JsonIgnore] public string LoaderText => Loader switch { Loader.Vanilla => "Vanilla", Loader.Horizon => "Em Rust, sem Java", _ => Loader.ToString() };
+    [JsonIgnore] public string LoaderText => Loader switch { Loader.Vanilla => "Vanilla", Loader.Horizon => "Em Rust", _ => Loader.ToString() };
 
     [JsonIgnore] public int ModCount => Count("mods", "*.jar");
     [JsonIgnore] public int WorldCount
@@ -56,7 +56,7 @@ public sealed class Installation
     {
         get
         {
-            if (IsHorizon) return "Minecraft " + Minecraft + (Id == "horizon-legacy" ? " em Rust, com entrada em servidores 1.18.2 e 1.17.1" : " em Rust, sem Java");
+            if (IsHorizon) return HorizonService.Of(this).IsInstalled ? "Horizon, pronto para jogar" : "Horizon, instala na primeira vez que você jogar";
             var parts = new List<string> { (Loader == Loader.Vanilla ? "Minecraft" : Loader.ToString()) + " " + Minecraft };
             if (Channel != "release") parts.Add(ChannelText.ToLowerInvariant());
             if (RunsMods && ModCount is > 0 and var mods) parts.Add(mods == 1 ? "1 mod" : mods + " mods");

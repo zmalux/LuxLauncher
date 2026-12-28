@@ -4,6 +4,12 @@
 
 ![Página Jogar do LuxLauncher, com um gatinho num jardim noturno em pixel art e o botão Jogar](docs/jogar.png)
 
+## Instalar
+
+Baixe o [`LuxLauncher.App-win-Setup.exe`](https://github.com/zmalux/LuxLauncher/releases/latest/download/LuxLauncher.App-win-Setup.exe) e abra. Ele instala, cria o atalho e abre o launcher. As próximas versões chegam sozinhas: baixam enquanto você usa e entram quando você fecha.
+
+O instalador não tem assinatura digital paga, então o Windows pode mostrar "O Windows protegeu o computador". Clique em **Mais informações** e em **Executar assim mesmo**. Seus mundos ficam em `%LOCALAPPDATA%\LuxLauncher`, uma pasta separada do programa, que a desinstalação não apaga.
+
 ## O que ele faz
 
 - **Todas as versões do Minecraft Java**, da primeira de 2009 à snapshot mais nova, com o Java certo baixado sozinho.
@@ -14,7 +20,7 @@
 - **Uma página para cada instalação**: ligue, desligue, atualize e remova mods, faça backup dos mundos, veja capturas e registros, e mude memória, imagem e versão.
 - **Discord**: seu perfil mostra Minecraft, a versão, o loader e há quanto tempo você está jogando, sem configurar nada.
 - **Skins** com prévia, na conta Microsoft ou só no seu PC.
-- **Minecraft em Rust**, pelo [Horizon](https://github.com/horizon-rust/horizon).
+- **Minecraft 26.4.1 e 26.3 em Rust**, com o jogo do [Horizon](https://github.com/horizon-rust/horizon).
 
 | Explorar | Nova instalação |
 | --- | --- |
@@ -22,11 +28,12 @@
 
 ## Minecraft em Rust
 
-O Horizon é um projeto independente que reescreveu o **Minecraft 26.3** em Rust, sem Java. O LuxLauncher encontra o Horizon no seu PC, ou baixa do GitHub oficial, e abre o jogo por ele.
+O [Horizon](https://github.com/horizon-rust/horizon) é um projeto independente que reescreveu o Minecraft em Rust. O LuxLauncher baixa o jogo do GitHub oficial deles, confere o arquivo, prepara tudo com o seu Minecraft e abre com a sua conta, sem precisar do launcher deles.
 
-- Só a versão 26.3 existe em Rust. As outras continuam rodando em Java.
+- Existem a **26.4.1**, que acompanha as novidades do Horizon, e a **26.3**. As outras versões rodam em Java.
+- É preciso entrar com uma conta Microsoft que tenha o Minecraft: Java Edition. Essa é a regra do Horizon para todo launcher.
+- O jogo roda sem Java. O Java só é usado uma vez, para preparar os arquivos, e cada versão ocupa cerca de 1 GB.
 - Mods de Java não funcionam nele.
-- O Horizon tem o próprio login e pede uma conta que tenha o Minecraft: Java Edition.
 
 ## Criar um modpack
 
@@ -48,11 +55,7 @@ Precisa do Windows 10 ou 11 e do [SDK do .NET 10](https://dotnet.microsoft.com/d
 dotnet run --project LuxLauncher
 ```
 
-Para gerar um único `.exe`, que não pede o .NET instalado:
-
-```powershell
-dotnet publish LuxLauncher -c Release -p:PublishProfile=SingleFile -o publish
-```
+Para publicar uma versão, mude `<Version>` em [`LuxLauncher.csproj`](LuxLauncher/LuxLauncher.csproj) e conte as novidades no [`CHANGELOG.md`](CHANGELOG.md). Depois do push na `main`, o GitHub testa, monta o instalador com o [Velopack](https://velopack.io) e publica.
 
 Os testes rodam sem tocar nos seus dados e salvam uma imagem de cada página:
 

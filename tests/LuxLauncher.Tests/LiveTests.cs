@@ -60,6 +60,36 @@ internal static class LiveTests
         window.Close();
     }
 
+    /// <summary>Installs and opens each Rust version from the launcher, in Horizon's single-player without an account.</summary>
+    internal static async Task RustAsync()
+    {
+        using var launcher = new Launcher { Demo = true };
+        string notice = "", shown = "";
+        launcher.Noticed += x => notice = x.Text;
+        launcher.JobChanged += () => { if (launcher.Job.Text != shown && !launcher.Job.Text.StartsWith("Baixando Minecraft")) Console.WriteLine("     " + (shown = launcher.Job.Text)); };
+        foreach (var item in HorizonService.Installations)
+        {
+            var build = HorizonService.Of(item);
+            foreach (string round in new[] { "installs and opens", "opens again without preparing" })
+            {
+                (notice, shown) = ("", "");
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var play = launcher.PlayAsync(item);
+                while (launcher.Running == null && !play.IsCompleted) await Task.Delay(200);
+                var game = System.Diagnostics.Process.GetProcessesByName("horizon-client").FirstOrDefault(x => x.MainModule!.FileName.StartsWith(AppPaths.Root, StringComparison.OrdinalIgnoreCase));
+                Check(launcher.Running == item && game != null && build.IsInstalled, $"{item.Name} {round} in {watch.Elapsed.TotalSeconds:0} s {notice}");
+                string log = Path.Combine(item.Directory, "launcher-logs");
+                for (int i = 0; i < 40 && !Said("first frame"); i++) await Task.Delay(500);
+                Check(Said("first frame"), $"{item.Name} shows its first frame");
+                game!.Kill();
+                await play;
+                Check(launcher.Running == null && item.Subtitle.Contains("pronto"), $"{item.Name} returns to the launcher");
+
+                bool Said(string words) => Directory.GetFiles(log).Any(x => { using var reader = new StreamReader(new FileStream(x, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)); return reader.ReadToEnd().Contains(words); });
+            }
+        }
+    }
+
     /// <summary>Builds a real modpack as a player would: old mod, update, more mods, export, and import again.</summary>
     internal static async Task ModpackAsync()
     {

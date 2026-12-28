@@ -109,15 +109,20 @@ internal sealed class GameRun
         Finished = WatchAsync();
     }
 
-    internal static GameRun Start(Process process, string logFolder)
+    /// <param name="input">Text for the game's standard input, such as the account of the Rust version.</param>
+    internal static GameRun Start(Process process, string logFolder, string? input = null)
     {
         process.StartInfo.UseShellExecute = false;
         process.StartInfo.CreateNoWindow = true;
         process.StartInfo.RedirectStandardOutput = process.StartInfo.RedirectStandardError = true;
+        process.StartInfo.RedirectStandardInput = input != null;
+        if (input != null) process.StartInfo.StandardInputEncoding = new System.Text.UTF8Encoding(false);
         Directory.CreateDirectory(logFolder);
         foreach (var old in new DirectoryInfo(logFolder).GetFiles("*.log").OrderByDescending(x => x.LastWriteTimeUtc).Skip(9))
             try { old.Delete(); } catch (IOException) { }
         if (!process.Start()) throw new IOException("O jogo não abriu.");
+        // A game that closed already has nothing to read; its exit code tells why.
+        if (input != null) try { process.StandardInput.Write(input); process.StandardInput.Close(); } catch (IOException) { }
         return new(process, Path.Combine(logFolder, DateTime.Now.ToString("yyyy-MM-dd-HHmmss") + ".log"));
     }
 

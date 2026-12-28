@@ -34,7 +34,14 @@ public partial class App : Application
         }
         var window = new MainWindow(launcher);
         ThreadPool.RegisterWaitForSingleObject(showSignal, (_, _) => Dispatcher.InvokeAsync(window.BringBack), null, Timeout.Infinite, false);
-        window.Closed += (_, _) => { launcher.Dispose(); Shutdown(); };
+        bool reopen = false;
+        window.Closed += (_, _) =>
+        {
+            launcher.Dispose();
+            try { launcher.Updates.ApplyWhenClosed(reopen); } catch (Exception ex) when (ex is not OutOfMemoryException) { } // The next start tries again.
+            Shutdown();
+        };
         window.Show();
+        _ = launcher.KeepUpdatedAsync(() => { reopen = true; window.Close(); });
     }
 }

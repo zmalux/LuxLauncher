@@ -14,13 +14,54 @@ jobs:
       - run: dotnet run --project tests/LuxLauncher.Tests -c Release --no-build
         env:
           LUX_PICTURES: ${{ github.workspace }}/pictures
-      - run: dotnet publish LuxLauncher -c Release -p:PublishProfile=SingleFile -o publish
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LuxLauncher
-          path: publish/LuxLauncher.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pictures
           path: pictures
+
+  # A new number in LuxLauncher.csproj becomes a release, which every installed launcher downloads by itself.
+  release:
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    concurrency: release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        run: |
+          $version = ([xml](Get-Content LuxLauncher/LuxLauncher.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          $published = gh api "repos/$env:GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name'
+          if ($LASTEXITCODE) { exit 1 }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "new=$($published -notcontains "v$version")".ToLower() >> $env:GITHUB_OUTPUT
+          $notes = ((Get-Content CHANGELOG.md -Raw -Encoding utf8) -split '(?m)^## ' | Where-Object { $_.StartsWith($version) }) -replace '^\S+\s*', ''
+          if (!$notes) { throw "CHANGELOG.md has nothing about $version" }
+          $notes | Out-File notes.md -Encoding utf8
+      - if: steps.version.outputs.new == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - if: steps.version.outputs.new == 'true'
+        run: |
+          dotnet tool install vpk --version 1.2.0 --tool-path tools
+          dotnet publish LuxLauncher -p:PublishProfile=Installer -o publish
+      # The last version makes the next download small. The first release has none.
+      - if: steps.version.outputs.new == 'true'
+        continue-on-error: true
+        run: tools/vpk download github --repoUrl $env:REPO --token $env:GH_TOKEN -o releases
+      - if: steps.version.outputs.new == 'true'
+        run: >
+          tools/vpk pack -u LuxLauncher.App -v ${{ steps.version.outputs.version }} -p publish -e LuxLauncher.exe
+          --packTitle LuxLauncher --packAuthors zmalux -i LuxLauncher/Assets/LuxLauncher.ico
+          -s LuxLauncher/Assets/installer.png --splashProgressColor "#B98AFF" --releaseNotes notes.md -o releases
+      - if: steps.version.outputs.new == 'true'
+        run: >
+          tools/vpk upload github --repoUrl $env:REPO --token $env:GH_TOKEN --publish
+          --tag v${{ steps.version.outputs.version }} --releaseName "LuxLauncher ${{ steps.version.outputs.version }}"
+          --targetCommitish ${{ github.sha }} -o releases

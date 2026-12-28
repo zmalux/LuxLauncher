@@ -1,0 +1,54 @@
+name: Horizon copies
+# Horizon deletes its dated builds after a week. This keeps the exact ones LuxLauncher knows (HorizonService.cs),
+# unchanged and with their source, as pre-releases so they are never taken for a new LuxLauncher.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/horizon-copies.yml]
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - minecraft: 26.4.1
+            tag: nightly
+            commit: 32847fd831fbc510add5a2596e3350a8df2d0790
+            sha256: 37978981c1e18eda36fec1d8e9ea755264ee81e1ffbdb19956c82b904e66ae85
+          - minecraft: '26.3'
+            tag: nightly-2026-12-20
+            commit: c666da0ce8ba97d5542e9d321d40f9df10455e29
+            sha256: 0bc9b6953a1de74ce973a91fd2e025158d3552fa7a0dfa10c295c5a40a8def4b
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      MINECRAFT: ${{ matrix.minecraft }}
+      TAG: ${{ matrix.tag }}
+      COMMIT: ${{ matrix.commit }}
+      SHA256: ${{ matrix.sha256 }}
+    steps:
+      - run: |
+          set -euo pipefail
+          if gh release view "horizon-$MINECRAFT" > /dev/null 2>&1; then echo "Already kept"; exit 0; fi
+          curl -fsSL --retry 3 -o horizon-windows-x64.zip "https://github.com/horizon-rust/horizon/releases/download/$TAG/horizon-windows-x64.zip"
+          echo "$SHA256  horizon-windows-x64.zip" | sha256sum -c -
+          curl -fsSL --retry 3 -o "horizon-source-${COMMIT:0:7}.tar.gz" "https://github.com/horizon-rust/horizon/archive/$COMMIT.tar.gz"
+          tar -xzf "horizon-source-${COMMIT:0:7}.tar.gz" --strip-components=1 "horizon-$COMMIT/LICENSE" "horizon-$COMMIT/LICENSES" "horizon-$COMMIT/THIRD_PARTY_NOTICES.md"
+          cp LICENSE LICENSE-LGPL-3.0.txt; cp LICENSES/GPL-3.0.txt LICENSE-GPL-3.0.txt; cp LICENSES/MIT.txt LICENSE-MIT.txt
+          cat > notes.md <<EOF
+          Cópia **sem alterações** do [Horizon](https://github.com/horizon-rust/horizon), o Minecraft $MINECRAFT reescrito em Rust pela equipe do Horizon e seus colaboradores. Ela existe porque o projeto apaga os pacotes antigos, e o LuxLauncher só a usa quando o original não está mais no ar.
+
+          Não é um lançamento do LuxLauncher nem do projeto Horizon. Para jogar, use o [LuxLauncher](https://github.com/$GH_REPO/releases/latest) ou o [launcher oficial do Horizon](https://playhorizon.dev/download).
+
+          - Pacote original: \`$TAG\`, commit [\`${COMMIT:0:7}\`](https://github.com/horizon-rust/horizon/tree/$COMMIT)
+          - SHA-256 de \`horizon-windows-x64.zip\`: \`$SHA256\`
+          - Licença: GNU LGPL 3.0 ou posterior, com partes em MIT. Os textos, os avisos de terceiros e o código-fonte completo desse commit estão abaixo.
+
+          Não é um produto oficial do Minecraft e não é aprovado nem associado à Mojang ou à Microsoft. O pacote não contém arquivos do Minecraft.
+          EOF
+          gh release create "horizon-$MINECRAFT" --prerelease --latest=false --target "$GITHUB_SHA" --title "Horizon para Minecraft $MINECRAFT (cópia)" --notes-file notes.md \
+            horizon-windows-x64.zip "horizon-source-${COMMIT:0:7}.tar.gz" LICENSE-LGPL-3.0.txt LICENSE-GPL-3.0.txt LICENSE-MIT.txt THIRD_PARTY_NOTICES.md

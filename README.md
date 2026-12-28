@@ -34,6 +34,7 @@ O [Horizon](https://github.com/horizon-rust/horizon) é um projeto independente 
 - É preciso entrar com uma conta Microsoft que tenha o Minecraft: Java Edition. Essa é a regra do Horizon para todo launcher.
 - O jogo roda sem Java. O Java só é usado uma vez, para preparar os arquivos, e cada versão ocupa cerca de 1 GB.
 - Mods de Java não funcionam nele.
+- O Horizon apaga os pacotes antigos depois de uma semana. Por isso há [cópias sem alterações](https://github.com/zmalux/LuxLauncher/releases) dos dois pacotes testados, com a licença e o código-fonte deles, que o launcher só usa se o original sair do ar.
 
 ## Criar um modpack
 

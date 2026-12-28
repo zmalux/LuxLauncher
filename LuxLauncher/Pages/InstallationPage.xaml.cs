@@ -21,6 +21,7 @@ public partial class InstallationPage : UserControl
         (this.launcher, this.window, this.item) = (launcher, window, item);
         InitializeComponent();
         Memory.Maximum = Math.Max(2048, (SystemMemory.TotalMb - 2048) / 512 * 512);
+        Picture.Item = item;
         NameBox.Text = item.Name;
         Jvm.Text = item.JvmArguments ?? "";
         filling = false;
@@ -189,6 +190,7 @@ public partial class InstallationPage : UserControl
         if (LogBox.SelectedItem is not InstallationFiles.Log log) return;
         try { LogText.Text = await InstallationFiles.ReadEndAsync(log.Path); }
         catch (IOException) { LogText.Text = "Este registro não pôde ser lido."; }
+        LogText.UpdateLayout();
         LogText.ScrollToEnd();
     }
 

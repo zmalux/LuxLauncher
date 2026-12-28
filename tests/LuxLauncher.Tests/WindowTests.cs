@@ -5,6 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LuxLauncher.Core;
 using LuxLauncher.Pages;
+using LuxLauncher.UI;
 using static LuxLauncher.Tests.Program;
 
 namespace LuxLauncher.Tests;
@@ -60,6 +61,29 @@ internal static class WindowTests
             window.CloseOverlay();
         }
 
+        var full = launcher.Installations.Items.First(x => x.RunsMods);
+        File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(full.Directory, "screenshots")).FullName, "2026-12-27.png"), CoreTests.Png(64, 64, Enumerable.Repeat((byte)200, 64 * 64 * 4).ToArray()));
+        Touch(full, "launcher-logs/2026-12-27.log");
+        File.WriteAllText(Path.Combine(full.Directory, "launcher-logs", "2026-12-27.log"), string.Join('\n', Enumerable.Range(0, 60).Select(x => $"[19:0{x % 10}:00] [Render thread/INFO]: Loading mod {x}")));
+        InstallationPicture.Save(full, CoreTests.Png(64, 64, Enumerable.Repeat((byte)170, 64 * 64 * 4).ToArray()));
+        foreach (string tab in new[] { "Content", "Worlds", "Pictures", "Logs", "Options" })
+            foreach (var (width, height) in new[] { (1200, 780), (980, 640) })
+            {
+                (window.Width, window.Height) = (width, height);
+                window.OpenInstallation(full, tab);
+                await Task.Delay(500);
+                Save(root, Path.Combine(pictures, $"installation-{tab}-{width}.png"));
+                Check(Overflowing(Page(window)) is not { } bad, $"{tab} fits {width} x {height}");
+            }
+        Check(((InstallationIcon)Page(window).FindName("Picture")).Item == full, "the page shows the installation's picture");
+        window.GoToExplore(full);
+        await Task.Delay(300);
+        Check(Page(window) is ExplorePage explore && ((ComboBox)explore.FindName("Target")).SelectedItem == full, "adding content aims at the installation");
+        window.GoToInstallations();
+        Check(Page(window) is InstallationsPage, "the list comes back");
+        ((RadioButton)window.FindName("HomeNav")).IsChecked = true;
+        play = (Button)Page(window).FindName("PlayButton");
+
         var running = launcher.RunJobAsync(async (progress, token) => { progress.Report(new("Baixando Minecraft: 1204 de 3911 arquivos", 31)); await Task.Delay(Timeout.Infinite, token); });
         await Task.Delay(200);
         Check(launcher.IsBusy && !play.IsEnabled, "Jogar is locked during a download");
@@ -113,7 +137,7 @@ internal static class WindowTests
         {
             var area = new Rect(0, 0, root.ActualWidth, root.ActualHeight);
             draw.DrawRectangle((Brush)Application.Current.FindResource("Night"), null, area);
-            draw.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None }, null, area);
+            draw.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = area }, null, area);
         }
         bitmap.Render(visual);
         var encoder = new PngBitmapEncoder();

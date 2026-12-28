@@ -85,7 +85,7 @@
             </DockPanel>
 
             <ScrollViewer x:Name="OptionsPanel" Visibility="Collapsed">
-                <StackPanel MaxWidth="720" HorizontalAlignment="Left" Margin="0,0,10,24">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition MaxWidth="720"/></Grid.ColumnDefinitions><StackPanel Margin="0,0,10,24">
                     <ui:PixelBorder Fill="{StaticResource Card}" Padding="22,18" Margin="0,0,0,12"><StackPanel>
                         <TextBlock Margin="0,0,0,7" FontWeight="SemiBold">Nome</TextBlock>
                         <DockPanel Margin="0,0,0,18"><Button DockPanel.Dock="Right" Margin="10,0,0,0" Click="Rename_Click">Salvar nome</Button><TextBox x:Name="NameBox" MaxLength="40" AutomationProperties.Name="Nome da instalação"/></DockPanel>
@@ -99,7 +99,7 @@
                         <TextBox x:Name="Jvm" Tag="Vazio usa os de Ajustes" LostFocus="Jvm_LostFocus" AutomationProperties.Name="Argumentos do Java desta instalação"/>
                     </StackPanel></ui:PixelBorder>
                     <WrapPanel><Button Margin="0,0,10,8" Click="Folder_Click">Abrir pasta</Button><Button Margin="0,0,10,8" Click="Duplicate_Click">Duplicar</Button><Button Foreground="{StaticResource Alert}" Margin="0,0,10,8" Click="Remove_Click">Remover instalação</Button></WrapPanel>
-                </StackPanel>
+                </StackPanel></Grid>
             </ScrollViewer>
         </Grid>
     </DockPanel>

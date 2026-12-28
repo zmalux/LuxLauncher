@@ -60,6 +60,53 @@ internal static class LiveTests
         window.Close();
     }
 
+    /// <summary>Builds a real modpack as a player would: old mod, update, more mods, export, and import again.</summary>
+    internal static async Task ModpackAsync()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var launcher = new Launcher();
+        var quiet = new Progress<JobProgress>();
+        string profile = await launcher.Loaders.InstallAsync(Loader.Fabric, "1.20.1", null, launcher.Game, quiet, limit.Token);
+        var item = launcher.Installations.Add("Pacote da Lua", profile, "1.20.1", Loader.Fabric);
+        const string Old = "https://cdn.modrinth.com/data/AANobbMI/versions/vgceLbdH/sodium-fabric-mc1.20-0.4.10%2Bbuild.27.jar";
+        await Http.DownloadAsync(Old, Path.Combine(item.Directory, "mods", "sodium-old.jar"), limit.Token, "b11e18bb09f06c3f8028fa2c090072976fa326d0");
+
+        var content = InstallationFiles.Content(item);
+        await launcher.Content.DescribeAsync(content, limit.Token);
+        await launcher.Content.FindUpdatesAsync(content, item, limit.Token);
+        Check(content is [{ Title: "Sodium", IconUrl: not null, Update: { IsRelease: true } }], "recognises an old mod and finds its update");
+        await ContentService.UpdateAsync(content[0], quiet, limit.Token);
+        content = InstallationFiles.Content(item);
+        await launcher.Content.DescribeAsync(content, limit.Token);
+        await launcher.Content.FindUpdatesAsync(content, item, limit.Token);
+        Check(content is [{ Update: null, Title: "Sodium" }] && !File.Exists(Path.Combine(item.Directory, "mods", "sodium-old.jar")), "the update replaces the old file");
+
+        var menu = (await launcher.Modrinth.SearchAsync("mod menu", CatalogKind.Mod, "1.20.1", Loader.Fabric, CatalogSort.Relevance, 0, limit.Token)).First(x => x.Name == "Mod Menu");
+        await launcher.Modrinth.InstallAsync(menu, item, quiet, limit.Token);
+        var shader = (await launcher.Modrinth.SearchAsync("complementary", CatalogKind.Shader, "1.20.1", null, CatalogSort.Downloads, 0, limit.Token))[0];
+        await launcher.Modrinth.InstallAsync(shader, item, quiet, limit.Token);
+        var second = await launcher.Modrinth.SearchAsync("", CatalogKind.Mod, "1.20.1", Loader.Fabric, CatalogSort.Downloads, CatalogSource.PageSize, limit.Token);
+        Check(second.Count == CatalogSource.PageSize && second.All(x => x.Id != menu.Id || x.Name == "Mod Menu"), "the catalog has a second page");
+        void Write(string name, string text) { string path = Path.Combine(item.Directory, name); Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path, text); }
+        Write("config/menu.json", "{}"); Write("mods/meu.jar", "own"); Write("mods/off.jar.disabled", "off"); Write("options.txt", "fov:1"); Write("logs/latest.log", "private");
+        var parts = ModpackExport.Parts(item);
+        Check(parts.Where(x => x.Usual).Select(x => x.Name).SequenceEqual(["mods", "config", "shaderpacks"]) && parts.Any(x => x is { Name: "options.txt", Usual: false }) && parts.All(x => x.Name != "logs"), "personal files stay out unless chosen");
+
+        string file = Path.Combine(AppPaths.Root, "pacote.mrpack");
+        var result = await ModpackExport.SaveAsync(item, new("Pacote da Lua", "1.0.0", "Teste"), parts.Where(x => x.Usual).Select(x => x.Name), file, launcher.Content, quiet, limit.Token);
+        int linked = item.ModCount - 1 + 1;
+        Check(result == new PackResult(linked, 2), $"exports links to Modrinth and keeps the rest inside: {result}");
+        var again = await launcher.Modpacks.InstallFileAsync(file, null, null, quiet, limit.Token);
+        string[] Files(Installation x, string folder) => [.. Directory.GetFiles(Path.Combine(x.Directory, folder)).Select(y => Path.GetFileName(y)).Where(y => !y.EndsWith(".disabled")).Order()];
+        Check(again.Name == "Pacote da Lua" && again.Profile == profile && Files(again, "mods").SequenceEqual(Files(item, "mods")) && Files(again, "shaderpacks").SequenceEqual(Files(item, "shaderpacks")) && File.Exists(Path.Combine(again.Directory, "config", "menu.json")) && !File.Exists(Path.Combine(again.Directory, "options.txt")),
+            "importing it gives the same modpack");
+        await launcher.DuplicateAsync(again);
+        Check(launcher.Installations.Items.Any(x => x.Name == "Pacote da Lua (cópia)" && x.ModCount == again.ModCount), "an installation can be duplicated");
+        var pack = (await launcher.Modrinth.SearchAsync("simply optimized", CatalogKind.Modpack, "1.20.1", null, CatalogSort.Relevance, 0, limit.Token))[0];
+        var ready = await launcher.Modpacks.InstallAsync(launcher.Modrinth, pack, "1.20.1", quiet, limit.Token);
+        Check(ready.ModCount > 3 && File.Exists(ready.PicturePath), $"a modpack from Modrinth installs with its picture: {ready.Name}, {ready.ModCount} mods");
+    }
+
     internal static async Task RunAsync(string[] args)
     {
         var game = new GameService();

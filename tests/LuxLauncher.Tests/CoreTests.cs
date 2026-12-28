@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Compression;
+using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -37,6 +38,7 @@ internal static class CoreTests
     internal static async Task RunAsync(string scratch)
     {
         await SignIn();
+        await DiscordTalks();
         string log = Path.Combine(scratch, "log.txt");
         var seen = new List<string>();
         using (var reader = Reader("--accessToken SECRET\nhello\n")) await GameRun.CopyLogAsync(reader, log, seen.Add);
@@ -107,6 +109,35 @@ internal static class CoreTests
         }
     }
 
+    /// <summary>Answers like Discord would and reads what the launcher tells it.</summary>
+    private static async Task DiscordTalks()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await using var pipe = new NamedPipeServerStream("discord-ipc-7", PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        using var discord = new DiscordService(new LauncherSettings()) { Pipe = 7 };
+        discord.Refresh();
+        discord.ShowPlaying(new Installation { Id = "a", Name = "Aventura", Minecraft = "1.20.1", Loader = Loader.Fabric });
+        await pipe.WaitForConnectionAsync(limit.Token);
+        var hello = await ReadAsync();
+        Check((string?)hello["client_id"] == "356875570916753438", "Discord is told the game is Minecraft");
+        byte[] ready = Encoding.UTF8.GetBytes("""{"cmd":"DISPATCH","evt":"READY","data":{"v":1,"config":{"cdn_host":"cdn.discordapp.com","api_endpoint":"//discord.com/api","environment":"production"},"user":{"id":"1","username":"lux","discriminator":"0","avatar":null}},"nonce":null}""");
+        await pipe.WriteAsync((byte[])[.. BitConverter.GetBytes(1), .. BitConverter.GetBytes(ready.Length), .. ready], limit.Token);
+        JsonNode said;
+        do said = await ReadAsync(); while ((string?)said["cmd"] != "SET_ACTIVITY");
+        var activity = said["args"]!["activity"]!;
+        Check((string?)activity["details"] == "Minecraft 1.20.1" && (string?)activity["state"] == "Fabric" && activity["timestamps"]?["start"] != null, "the profile shows version, loader and time");
+        Check(discord.User == "lux", "Ajustes shows who is connected");
+
+        async Task<JsonNode> ReadAsync()
+        {
+            byte[] head = new byte[8];
+            await pipe.ReadExactlyAsync(head, limit.Token);
+            byte[] body = new byte[BitConverter.ToInt32(head, 4)];
+            await pipe.ReadExactlyAsync(body, limit.Token);
+            return JsonNode.Parse(body)!;
+        }
+    }
+
     private static StreamReader Reader(string text) => new(new MemoryStream(Encoding.UTF8.GetBytes(text)));
 
     private static void Settings()
@@ -143,6 +174,13 @@ internal static class CoreTests
         Check(ProfileName.Describe("1.20.1-forge-47.4.0") == ("1.20.1", Loader.Forge), "reads a Forge profile");
         Check(ProfileName.Describe("quilt-loader-0.29.1-26.2") == ("26.2", Loader.Quilt), "reads a Quilt profile");
         Check(ProfileName.Describe("1.20.1-OptiFine_HD_U_I6") == ("1.20.1", Loader.OptiFine), "reads an OptiFine profile");
+        Check(ProfileName.Edition("fabric-loader-0.16.0-1.20.1", "1.20.1") == "0.16.0" && ProfileName.Edition("quilt-loader-0.30.0-beta.1-1.20.1", "1.20.1") == "0.30.0-beta.1"
+            && ProfileName.Edition("1.20.1-forge-47.4.32", "1.20.1") == "47.4.32" && ProfileName.Edition("1.8.9-forge1.8.9-11.15.1.2318-1.8.9", "1.8.9") == "11.15.1.2318"
+            && ProfileName.Edition("neoforge-21.1.269", "1.21.1") == "21.1.269", "reads the loader's version for modpacks");
+        var own = new Installation { MaximumRamMb = 3072, JvmArguments = "-Dlux=1" };
+        var options = GameService.Options(own, CmlLib.Core.Auth.MSession.CreateOfflineSession("Lua"), new LauncherSettings { MaximumRamMb = 2048 });
+        Check(!options.IsDemo && !GameService.Options(new Installation(), CmlLib.Core.Auth.MSession.CreateOfflineSession("Lua"), new LauncherSettings()).IsDemo, "Jogar opens the complete game, never the demo");
+        Check(options.MaximumRamMb == 3072 && options.ExtraJvmArguments.Any(x => x.Values.Contains("-Dlux=1")), "an installation can have its own memory and Java arguments");
         Check(ProfileName.Describe("26.4.1") == ("26.4.1", Loader.Vanilla), "reads a version named by year");
     }
 

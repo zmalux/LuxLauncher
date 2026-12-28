@@ -2,7 +2,8 @@
     <DockPanel Margin="36,28,26,0">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,10,20">
             <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="New_Click"><StackPanel Orientation="Horizontal"><Path Data="{ui:Icon plus}" Style="{StaticResource Icon}" Width="12" Height="12" Margin="0,0,10,0"/><TextBlock>Nova instalação</TextBlock></StackPanel></Button>
-            <Button DockPanel.Dock="Right" Margin="0,0,10,0" Click="Import_Click" ToolTip="Aceita .mrpack do Modrinth e .zip do CurseForge"><StackPanel Orientation="Horizontal"><Path Data="{ui:Icon import}" Style="{StaticResource Icon}" Width="13" Height="13" Margin="0,0,10,0"/><TextBlock>Importar modpack</TextBlock></StackPanel></Button>
+            <Button DockPanel.Dock="Right" Margin="0,0,10,0" Click="Modpack_Click"><StackPanel Orientation="Horizontal"><Path Data="{ui:Icon star}" Style="{StaticResource Icon}" Width="13" Height="13" Margin="0,0,10,0"/><TextBlock>Criar modpack</TextBlock></StackPanel></Button>
+            <Button DockPanel.Dock="Right" Margin="0,0,10,0" Click="Import_Click" ToolTip="Aceita .mrpack do Modrinth e .zip do CurseForge"><StackPanel Orientation="Horizontal"><Path Data="{ui:Icon import}" Style="{StaticResource Icon}" Width="13" Height="13" Margin="0,0,10,0"/><TextBlock>Importar</TextBlock></StackPanel></Button>
             <TextBlock Style="{StaticResource Title}">Instalações</TextBlock>
         </DockPanel>
         <ScrollViewer Padding="0,0,10,0">
@@ -11,10 +12,10 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <ui:PixelBorder Fill="{StaticResource Card}" Padding="18,13" Margin="0,0,0,8">
-                                <DockPanel>
-                                    <Path DockPanel.Dock="Left" Data="{Binding Loader, Converter={StaticResource LoaderIcon}}" Fill="{Binding Loader, Converter={StaticResource LoaderBrush}}" Stretch="Uniform" Width="34" Height="34" Margin="0,0,18,0"/>
+                                <DockPanel Background="Transparent" MouseLeftButtonUp="Row_Click">
+                                    <ui:InstallationIcon DockPanel.Dock="Left" Item="{Binding}" Width="34" Height="34" Margin="0,0,18,0" VerticalAlignment="Center"/>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="Play_Click" AutomationProperties.Name="{Binding Name, StringFormat=Jogar {0}}">Jogar</Button>
-                                    <Button x:Name="Options" DockPanel.Dock="Right" Style="{StaticResource Bare}" Margin="0,0,14,0" Click="Options_Click" ToolTip="Opções" AutomationProperties.Name="{Binding Name, StringFormat=Opções de {0}}"><Path Data="{ui:Icon gear}" Style="{StaticResource Icon}"/></Button>
+                                    <Button x:Name="Options" DockPanel.Dock="Right" Style="{StaticResource Bare}" Margin="0,0,14,0" Click="Options_Click" ToolTip="Mods, mundos e opções" AutomationProperties.Name="{Binding Name, StringFormat=Gerenciar {0}}"><Path Data="{ui:Icon gear}" Style="{StaticResource Icon}"/></Button>
                                     <Button x:Name="Folder" DockPanel.Dock="Right" Style="{StaticResource Bare}" Margin="0,0,2,0" Click="Folder_Click" ToolTip="Abrir pasta" AutomationProperties.Name="{Binding Name, StringFormat=Abrir a pasta de {0}}"><Path Data="{ui:Icon folder}" Style="{StaticResource Icon}"/></Button>
                                     <Button x:Name="Manage" DockPanel.Dock="Right" Visibility="Collapsed" Margin="0,0,12,0" Click="Manage_Click">Abrir janela</Button>
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding LastPlayedText}" Foreground="{StaticResource Soft}" VerticalAlignment="Center" Margin="16,0"/>

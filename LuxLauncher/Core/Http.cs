@@ -17,12 +17,31 @@ internal static class Http
         return client;
     }
 
+    internal static async Task<string> PostJsonAsync(string url, object body, CancellationToken token)
+    {
+        using var content = new StringContent(System.Text.Json.JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json");
+        using var response = await Client.PostAsync(url, content, token);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(token);
+    }
+
     internal static async Task DownloadAsync(string url, string destination, CancellationToken token,
         string? sha1 = null, string? sha512 = null, Action<double>? progress = null)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidDataException("O endereço do download não é seguro.");
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        for (int attempt = 1; ; attempt++)
+            try { await TryDownloadAsync(uri, destination, token, sha1, sha512, progress); return; }
+            catch (Exception ex) when (attempt < 3 && ConnectionDropped(ex) && !token.IsCancellationRequested) { await Task.Delay(attempt * 1500, token); }
+    }
+
+    /// <summary>A lost connection or a busy server may work the next time; a missing file will not.</summary>
+    private static bool ConnectionDropped(Exception ex) =>
+        ex is HttpIOException || ex is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError };
+
+    private static async Task TryDownloadAsync(Uri uri, string destination, CancellationToken token, string? sha1, string? sha512, Action<double>? progress)
+    {
         string temporary = destination + ".download";
         try
         {

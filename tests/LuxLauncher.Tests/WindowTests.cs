@@ -52,10 +52,10 @@ internal static class WindowTests
 
         (window.Width, window.Height) = (1200, 780);
         ((RadioButton)window.FindName("HomeNav")).IsChecked = true;
-        foreach (var (name, dialog) in new (string, UserControl)[] { ("accounts", new AccountsDialog(launcher, window)), ("new", new NewInstallationDialog(launcher, window)), ("import", new ImportDialog(launcher, window)), ("options", new InstallationDialog(launcher, window, launcher.Installations.Items.First(x => x.RunsMods))) })
+        foreach (var (name, dialog) in new (string, UserControl)[] { ("accounts", new AccountsDialog(launcher, window)), ("new", new NewInstallationDialog(launcher, window)), ("import", new ImportDialog(launcher, window)), ("modpack", new NewInstallationDialog(launcher, window, modpack: true)), ("export", new ExportDialog(launcher, window, launcher.Installations.Items.First(x => x.RunsMods))) })
         {
             window.ShowOverlay(dialog);
-            await Task.Delay(name == "new" ? 2500 : 400);
+            await Task.Delay(name is "new" or "modpack" ? 2500 : 400);
             Save(root, Path.Combine(pictures, $"dialog-{name}.png"));
             window.CloseOverlay();
         }

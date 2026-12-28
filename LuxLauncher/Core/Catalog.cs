@@ -8,8 +8,12 @@ namespace LuxLauncher.Core;
 
 public enum CatalogKind { Mod, Modpack, ResourcePack, Shader, World }
 
+public enum CatalogSort { Relevance, Downloads, Updated, Newest }
+
 public sealed record CatalogItem(string Id, string Name, string Author, string Summary, string? IconUrl, double Downloads, CatalogKind Kind, string PageUrl)
 {
+    /// <summary>The installation being filled already has it.</summary>
+    public bool IsInstalled { get; init; }
     public string DownloadsText => Downloads switch
     {
         >= 1_000_000 => $"{Downloads / 1_000_000:0.#} mi de downloads", >= 1_000 => $"{Downloads / 1_000:0.#} mil downloads", _ => $"{Downloads:0} downloads"
@@ -22,7 +26,7 @@ internal sealed record CatalogFile(string Name, string Url, string? Sha1, string
 internal abstract class CatalogSource
 {
     internal abstract string Name { get; }
-    internal abstract Task<IReadOnlyList<CatalogItem>> SearchAsync(string query, CatalogKind kind, string? minecraft, Loader? loader, CancellationToken token);
+    internal abstract Task<IReadOnlyList<CatalogItem>> SearchAsync(string query, CatalogKind kind, string? minecraft, Loader? loader, CatalogSort sort, int skip, CancellationToken token);
     internal abstract Task<CatalogFile> GetFileAsync(string id, CatalogKind kind, string? minecraft, Loader? loader, CancellationToken token);
 
     internal async Task<string> DownloadAsync(CatalogFile file, string folder, Action<double>? progress, CancellationToken token)
@@ -35,10 +39,7 @@ internal abstract class CatalogSource
     /// <summary>Puts the item in the installation, along with the mods it requires. Returns how many files were added.</summary>
     internal async Task<int> InstallAsync(CatalogItem item, Installation into, IProgress<JobProgress> progress, CancellationToken token)
     {
-        string folder = Path.Combine(into.Directory, item.Kind switch
-        {
-            CatalogKind.ResourcePack => "resourcepacks", CatalogKind.Shader => "shaderpacks", CatalogKind.World => "saves", _ => "mods"
-        });
+        string folder = Path.Combine(into.Directory, InstallationFiles.FolderOf(item.Kind));
         Directory.CreateDirectory(folder);
         if (item.Kind == CatalogKind.World)
         {
@@ -80,7 +81,7 @@ internal abstract class CatalogSource
         }
     }
 
-    protected static string LoaderId(Loader loader) => loader.ToString().ToLowerInvariant();
+    internal const int PageSize = 40;
 }
 
 internal sealed class ModrinthSource : CatalogSource
@@ -88,19 +89,22 @@ internal sealed class ModrinthSource : CatalogSource
     private const string Api = "https://api.modrinth.com/v2/";
     internal override string Name => "Modrinth";
 
+    /// <summary>Quilt also runs Fabric mods.</summary>
+    internal static string[] LoaderIds(Loader loader) => loader == Loader.Quilt ? ["quilt", "fabric"] : [loader.ToString().ToLowerInvariant()];
+
     private static string TypeOf(CatalogKind kind) => kind switch
     {
         CatalogKind.Modpack => "modpack", CatalogKind.ResourcePack => "resourcepack", CatalogKind.Shader => "shader", CatalogKind.Mod => "mod",
         _ => throw new NotSupportedException("O Modrinth não tem mundos.")
     };
 
-    internal override async Task<IReadOnlyList<CatalogItem>> SearchAsync(string query, CatalogKind kind, string? minecraft, Loader? loader, CancellationToken token)
+    internal override async Task<IReadOnlyList<CatalogItem>> SearchAsync(string query, CatalogKind kind, string? minecraft, Loader? loader, CatalogSort sort, int skip, CancellationToken token)
     {
         var facets = new List<string[]> { new[] { "project_type:" + TypeOf(kind) } };
         if (minecraft != null) facets.Add(["versions:" + minecraft]);
-        if (kind == CatalogKind.Mod && loader is { } wanted) facets.Add(wanted == Loader.Quilt ? ["categories:quilt", "categories:fabric"] : ["categories:" + LoaderId(wanted)]);
+        if (kind == CatalogKind.Mod && loader is { } wanted) facets.Add([.. LoaderIds(wanted).Select(x => "categories:" + x)]);
         using var json = JsonDocument.Parse(await Http.Client.GetStringAsync(
-            $"{Api}search?limit=40&index={(query.Trim().Length == 0 ? "downloads" : "relevance")}&query={Uri.EscapeDataString(query.Trim())}&facets={Uri.EscapeDataString(JsonSerializer.Serialize(facets))}", token));
+            $"{Api}search?limit={PageSize}&offset={skip}&index={(sort == CatalogSort.Relevance && query.Trim().Length == 0 ? "downloads" : sort.ToString().ToLowerInvariant())}&query={Uri.EscapeDataString(query.Trim())}&facets={Uri.EscapeDataString(JsonSerializer.Serialize(facets))}", token));
         return json.RootElement.GetProperty("hits").EnumerateArray().Select(x => new CatalogItem(
             x.GetProperty("project_id").GetString()!, x.GetProperty("title").GetString() ?? "", x.GetProperty("author").GetString() ?? "",
             x.GetProperty("description").GetString() ?? "", x.TryGetProperty("icon_url", out var icon) && icon.GetString() is { Length: > 0 } url ? url : null,
@@ -112,7 +116,7 @@ internal sealed class ModrinthSource : CatalogSource
         var filters = new List<string>();
         if (minecraft != null) filters.Add("game_versions=" + Uri.EscapeDataString(JsonSerializer.Serialize(new[] { minecraft })));
         if (kind == CatalogKind.Mod && loader is { } wanted)
-            filters.Add("loaders=" + Uri.EscapeDataString(JsonSerializer.Serialize(wanted == Loader.Quilt ? ["quilt", "fabric"] : new[] { LoaderId(wanted) })));
+            filters.Add("loaders=" + Uri.EscapeDataString(JsonSerializer.Serialize(LoaderIds(wanted))));
         using var json = JsonDocument.Parse(await Http.Client.GetStringAsync($"{Api}project/{Uri.EscapeDataString(id)}/version?{string.Join('&', filters)}", token));
         var versions = json.RootElement.EnumerateArray().ToArray();
         if (versions.Length == 0) throw new InvalidOperationException($"\"{id}\" não tem um arquivo para Minecraft {minecraft}" + (loader is { } l ? " com " + l : "") + ".");
@@ -160,9 +164,10 @@ internal sealed class CurseForgeSource(string key) : CatalogSource
 
     private static string VersionFilter(string? minecraft) => minecraft == null ? "" : "&gameVersion=" + Uri.EscapeDataString(minecraft);
 
-    internal override async Task<IReadOnlyList<CatalogItem>> SearchAsync(string query, CatalogKind kind, string? minecraft, Loader? loader, CancellationToken token)
+    internal override async Task<IReadOnlyList<CatalogItem>> SearchAsync(string query, CatalogKind kind, string? minecraft, Loader? loader, CatalogSort sort, int skip, CancellationToken token)
     {
-        using var json = await GetAsync($"mods/search?gameId=432&classId={ClassOf(kind)}&sortField=2&sortOrder=desc&pageSize=40&searchFilter={Uri.EscapeDataString(query.Trim())}" +
+        int field = sort switch { CatalogSort.Downloads => 6, CatalogSort.Updated => 3, CatalogSort.Newest => 11, _ => 2 };
+        using var json = await GetAsync($"mods/search?gameId=432&classId={ClassOf(kind)}&sortField={field}&sortOrder=desc&pageSize={PageSize}&index={skip}&searchFilter={Uri.EscapeDataString(query.Trim())}" +
             VersionFilter(minecraft) + (minecraft == null ? "" : LoaderFilter(kind, loader)), token);
         return json.RootElement.GetProperty("data").EnumerateArray().Select(x => new CatalogItem(
             x.GetProperty("id").GetInt32().ToString(), x.GetProperty("name").GetString() ?? "",

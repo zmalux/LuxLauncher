@@ -37,7 +37,9 @@ public partial class InstallationsPage : UserControl
         launcher.OpenPath(Item(sender).Directory);
     }
 
-    private void Options_Click(object sender, RoutedEventArgs e) => window.ShowOverlay(new InstallationDialog(launcher, window, Item(sender)));
+    private void Options_Click(object sender, RoutedEventArgs e) => window.OpenInstallation(Item(sender));
+    private void Row_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) { if (!Item(sender).IsHorizon) window.OpenInstallation(Item(sender)); }
+    private void Modpack_Click(object sender, RoutedEventArgs e) => window.ShowOverlay(new NewInstallationDialog(launcher, window, modpack: true));
 
     private async void Import_Click(object sender, RoutedEventArgs e)
     {

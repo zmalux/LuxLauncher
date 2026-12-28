@@ -22,10 +22,16 @@ public sealed class Installation
     public DateTimeOffset Created { get; set; } = DateTimeOffset.Now;
     public DateTimeOffset? LastPlayed { get; set; }
     public long SecondsPlayed { get; set; }
+    /// <summary>Memory only for this installation. Null uses the one in Ajustes.</summary>
+    public int? MaximumRamMb { get; set; }
+    /// <summary>Java arguments only for this installation. Null uses the ones in Ajustes.</summary>
+    public string? JvmArguments { get; set; }
     /// <summary>Horizon only: the program that starts it.</summary>
     [JsonIgnore] public string? Program { get; set; }
 
     [JsonIgnore] public string Directory => Path.Combine(AppPaths.Instances, Id);
+    internal const string PictureName = "lux-icon.png";
+    [JsonIgnore] public string PicturePath => Path.Combine(Directory, PictureName);
     [JsonIgnore] public bool IsHorizon => Loader == Loader.Horizon;
     [JsonIgnore] public bool RunsMods => Loader is Loader.Fabric or Loader.Quilt or Loader.Forge or Loader.NeoForge;
     [JsonIgnore] public string LoaderText => Loader switch { Loader.Vanilla => "Vanilla", Loader.Horizon => "Em Rust, sem Java", _ => Loader.ToString() };
@@ -179,6 +185,15 @@ internal static class ProfileName
         string minecraft = matches.Count == 0 ? profile
             : loader is Loader.Fabric or Loader.Quilt || lower.StartsWith("kosh-") ? matches[^1].Value : matches[0].Value;
         return (minecraft, loader);
+    }
+
+    /// <summary>The loader's own version, as modpacks write it.</summary>
+    internal static string? Edition(string profile, string minecraft)
+    {
+        string game = Regex.Escape(minecraft);
+        // fabric-loader-0.16.0-1.20.1, 1.20.1-forge-47.4.0, 1.8.9-forge1.8.9-11.15.1.2318-1.8.9, neoforge-21.1.269
+        var match = Regex.Match(profile, $@"^(?:fabric|quilt)-loader-(.+)-{game}$|^neoforge-(.+)$|(?i:forge)-?(?:{game}-)?(\d[\d.]*)");
+        return match.Success ? match.Groups.Cast<Group>().Skip(1).First(x => x.Success).Value : null;
     }
 
     internal static string Friendly(string profile)

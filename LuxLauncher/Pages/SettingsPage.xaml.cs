@@ -21,8 +21,6 @@ public partial class SettingsPage : UserControl
         FullScreen.IsChecked = s.FullScreen;
         WhilePlayingBox.SelectedIndex = (int)s.WhilePlaying;
         Presence.IsChecked = s.DiscordPresence;
-        DiscordId.Text = s.DiscordApplicationId;
-        DiscordIdPanel.Visibility = AppInfo.DiscordApplicationId.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         Animate.IsChecked = s.AnimateScene ?? SystemParameters.ClientAreaAnimation;
         ImportButton.Visibility = LegacyImport.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
         About.Text = $"LuxLauncher {AppInfo.Version}, feito por zmalux. Não é um produto oficial do Minecraft e não tem ligação com a Mojang ou a Microsoft.";
@@ -42,8 +40,7 @@ public partial class SettingsPage : UserControl
     }
 
     private void ShowDiscord() => DiscordStatus.Text = !launcher.Settings.DiscordPresence ? "Desligado."
-        : launcher.Discord.User is { } user ? $"Conectado como {user}."
-        : !DiscordService.IsValidId(launcher.Discord.ApplicationId) ? "Falta o Application ID. Crie um aplicativo chamado LuxLauncher no site do Discord e cole aqui o número dele."
+        : launcher.Discord.User is { } user ? $"Conectado como {user}. Seu perfil mostra Minecraft, a versão e o tempo de jogo."
         : "Esperando o Discord abrir neste PC.";
 
     private void Save()
@@ -57,11 +54,8 @@ public partial class SettingsPage : UserControl
         s.FullScreen = FullScreen.IsChecked == true;
         s.WhilePlaying = (WhilePlaying)WhilePlayingBox.SelectedIndex;
         s.AnimateScene = Animate.IsChecked == true;
-        string id = DiscordId.Text.Trim();
-        if (id.Length > 0 && !DiscordService.IsValidId(id)) { launcher.Notify(new("O Application ID tem só números, de 17 a 20.", true)); id = s.DiscordApplicationId; }
-        bool discord = s.DiscordPresence != (Presence.IsChecked == true) || s.DiscordApplicationId != id;
+        bool discord = s.DiscordPresence != (Presence.IsChecked == true);
         s.DiscordPresence = Presence.IsChecked == true;
-        s.DiscordApplicationId = id;
         s.Save();
         ShowValues();
         if (discord) launcher.Discord.Refresh();
@@ -72,7 +66,6 @@ public partial class SettingsPage : UserControl
     private void Save_Click(object sender, RoutedEventArgs e) => Save();
     private void Save_LostFocus(object sender, RoutedEventArgs e) => Save();
     private void Save_SelectionChanged(object sender, SelectionChangedEventArgs e) => Save();
-    private void Portal_Click(object sender, RoutedEventArgs e) => launcher.OpenPath("https://discord.com/developers/applications");
     private void Data_Click(object sender, RoutedEventArgs e) => launcher.OpenPath(AppPaths.Root);
     private void Site_Click(object sender, RoutedEventArgs e) => launcher.OpenPath(AppInfo.Repository);
 

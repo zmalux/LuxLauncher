@@ -92,7 +92,7 @@ internal static class LiveTests
         }
 
         var modrinth = new ModrinthSource();
-        var found = await modrinth.SearchAsync("iris", CatalogKind.Mod, "1.20.1", Loader.Fabric, limit.Token);
+        var found = await modrinth.SearchAsync("iris", CatalogKind.Mod, "1.20.1", Loader.Fabric, CatalogSort.Relevance, 0, limit.Token);
         var iris = found.First(x => x.Name.StartsWith("Iris"));
         var target = new Installation { Id = "live-mods-" + Guid.NewGuid().ToString("N")[..8], Name = "Live", Minecraft = "1.20.1", Loader = Loader.Fabric };
         int added = await modrinth.InstallAsync(iris, target, progress, limit.Token);

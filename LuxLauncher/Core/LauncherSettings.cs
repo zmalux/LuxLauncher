@@ -19,7 +19,6 @@ public sealed class LauncherSettings
     public bool FullScreen { get; set; }
     public WhilePlaying WhilePlaying { get; set; } = WhilePlaying.Minimize;
     public bool DiscordPresence { get; set; } = true;
-    public string DiscordApplicationId { get; set; } = "";
     /// <summary>Null follows the animation setting of Windows.</summary>
     public bool? AnimateScene { get; set; }
     public bool LegacyImportAnswered { get; set; }

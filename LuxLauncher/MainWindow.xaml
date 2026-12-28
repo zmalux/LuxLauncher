@@ -11,7 +11,8 @@
     <Grid x:Name="Root">
         <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <DockPanel Background="{StaticResource Rail}" LastChildFill="False">
-            <Path Data="{ui:Word LuxLauncher}" Fill="{StaticResource Text}" Stretch="Uniform" Height="14" Margin="16,0" VerticalAlignment="Center" AutomationProperties.Name="LuxLauncher"/>
+            <Image Source="Assets/cat.png" Width="24" Height="24" Margin="14,0,0,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <Path Data="{ui:Word LuxLauncher}" Fill="{StaticResource Text}" Stretch="Uniform" Height="14" Margin="10,0" VerticalAlignment="Center" AutomationProperties.Name="LuxLauncher"/>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
                 <Button Style="{StaticResource Chrome}" Click="Minimize_Click" AutomationProperties.Name="Minimizar"><Path Data="{ui:Icon minimize}" Style="{StaticResource Icon}" Width="10" Height="2" Stretch="Fill"/></Button>
                 <Button Style="{StaticResource Chrome}" Click="Maximize_Click" AutomationProperties.Name="Maximizar ou restaurar"><Path Data="{ui:Icon maximize}" Style="{StaticResource Icon}" Width="10" Height="10"/></Button>
@@ -22,7 +23,7 @@
             <Grid.ColumnDefinitions><ColumnDefinition Width="96"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <DockPanel Background="{StaticResource Rail}" LastChildFill="False">
                 <RadioButton x:Name="HomeNav" DockPanel.Dock="Top" Style="{StaticResource RailItem}" Tag="{ui:Icon home}" Content="Jogar" Checked="Nav_Checked" GroupName="Nav"/>
-                <RadioButton x:Name="InstallationsNav" DockPanel.Dock="Top" Style="{StaticResource RailItem}" Tag="{ui:Icon boxes}" Content="Instalações" Checked="Nav_Checked" GroupName="Nav"/>
+                <RadioButton x:Name="InstallationsNav" DockPanel.Dock="Top" Style="{StaticResource RailItem}" Tag="{ui:Icon boxes}" Content="Instalações" Checked="Nav_Checked" Click="Nav_Checked" GroupName="Nav"/>
                 <RadioButton x:Name="ExploreNav" DockPanel.Dock="Top" Style="{StaticResource RailItem}" Tag="{ui:Icon compass}" Content="Explorar" Checked="Nav_Checked" GroupName="Nav"/>
                 <RadioButton x:Name="SkinNav" DockPanel.Dock="Top" Style="{StaticResource RailItem}" Tag="{ui:Icon shirt}" Content="Skin" Checked="Nav_Checked" GroupName="Nav"/>
                 <RadioButton x:Name="SettingsNav" DockPanel.Dock="Bottom" Style="{StaticResource RailItem}" Tag="{ui:Icon gear}" Content="Ajustes" Checked="Nav_Checked" GroupName="Nav" Margin="8,3,8,10"/>

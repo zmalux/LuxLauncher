@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyTitle>LuxLauncher</AssemblyTitle>
     <Product>LuxLauncher</Product>
-    <Version>2.0.1</Version>
+    <Version>2.1.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Resource Include="Assets\LuxLauncher.ico" />
+    <Resource Include="Assets\cat.png" />
     <EmbeddedResource Include="Helpers\LuxOptifineBridge.class" LogicalName="LuxOptifineBridge.class" />
     <InternalsVisibleTo Include="LuxLauncher.Tests" />
   </ItemGroup>

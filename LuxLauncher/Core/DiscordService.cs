@@ -2,59 +2,55 @@ using DiscordRPC;
 
 namespace LuxLauncher.Core;
 
-/// <summary>Shows on Discord what is being played. Stays quiet when Discord is closed or there is no Application ID.</summary>
+/// <summary>Shows Minecraft on the player's Discord profile while a game is open. Stays quiet when Discord is closed.</summary>
 internal sealed class DiscordService(LauncherSettings settings) : IDisposable
 {
     private DiscordRpcClient? client;
-    private RichPresence presence = Menu();
+    private RichPresence? presence;
 
-    internal static bool IsValidId(string id) => id.Length is >= 17 and <= 20 && id.All(char.IsAsciiDigit);
-    internal string ApplicationId => settings.DiscordApplicationId.Length > 0 ? settings.DiscordApplicationId : AppInfo.DiscordApplicationId;
+    /// <summary>Which Discord to talk to; -1 finds it. The tests answer on a number of their own.</summary>
+    internal int Pipe { get; init; } = -1;
     internal string? User { get; private set; }
     internal event Action? Changed;
 
-    /// <summary>Applies the settings again: connects, reconnects with another ID, or disconnects.</summary>
+    /// <summary>Applies the setting again: connects or disconnects.</summary>
     internal void Refresh()
     {
-        bool wanted = settings.DiscordPresence && IsValidId(ApplicationId);
-        if (client != null && (!wanted || client.ApplicationID != ApplicationId)) Disconnect();
-        if (wanted && client == null)
+        if (client != null && !settings.DiscordPresence) Disconnect();
+        if (client == null && settings.DiscordPresence)
         {
-            client = new DiscordRpcClient(ApplicationId);
+            client = new DiscordRpcClient(AppInfo.DiscordApplicationId, Pipe);
             client.OnReady += (_, ready) => { User = ready.User.Username; Changed?.Invoke(); };
             client.OnClose += (_, _) => { User = null; Changed?.Invoke(); };
             client.Initialize();
-            client.SetPresence(presence);
+            if (presence != null) client.SetPresence(presence);
         }
         Changed?.Invoke();
     }
 
-    internal void ShowMenu() => Show(Menu());
-    internal void ShowPlaying(Installation item) => Show(Playing(item, DateTime.UtcNow));
-
-    private void Show(RichPresence next)
+    /// <summary>The profile says Minecraft, so it shows nothing until a game is really open.</summary>
+    internal void ShowNothing()
     {
-        presence = next;
-        client?.SetPresence(next);
+        presence = null;
+        client?.ClearPresence();
     }
 
-    private static Assets Art(string text) => new() { LargeImageKey = AppInfo.DiscordImage, LargeImageText = text };
-    private static Button[] Links() => [new Button { Label = "Conhecer o LuxLauncher", Url = AppInfo.Repository }];
-
-    private static RichPresence Menu() => new() { Details = "No launcher", State = "Escolhendo o que jogar", Assets = Art("LuxLauncher"), Buttons = Links() };
+    internal void ShowPlaying(Installation item)
+    {
+        presence = Playing(item, DateTime.UtcNow);
+        client?.SetPresence(presence);
+    }
 
     internal static RichPresence Playing(Installation item, DateTime since) => new()
     {
         Details = "Minecraft " + item.Minecraft,
         State = item.Loader switch
         {
-            Loader.Horizon => item.Name + ", em Rust",
+            Loader.Horizon => "Em Rust",
             Loader.Vanilla => item.ChannelText,
-            _ => item.RunsMods && item.ModCount > 0 ? $"{item.Loader} com {item.ModCount} mods" : item.Loader.ToString()
+            _ => item.RunsMods && item.ModCount > 0 ? $"{item.Loader}, {(item.ModCount == 1 ? "1 mod" : item.ModCount + " mods")}" : item.Loader.ToString()
         },
-        Timestamps = new Timestamps(since),
-        Assets = Art("LuxLauncher"),
-        Buttons = Links()
+        Timestamps = new Timestamps(since)
     };
 
     private void Disconnect()

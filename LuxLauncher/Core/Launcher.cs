@@ -35,6 +35,7 @@ internal sealed class Launcher : IDisposable
     internal LoaderService Loaders { get; } = new();
     internal GameService Game { get; } = new();
     internal ModpackService Modpacks { get; }
+    internal ContentService Content { get; } = new();
     internal ModrinthSource Modrinth { get; } = new();
     internal CurseForgeSource? CurseForge { get; }
     internal DiscordService Discord { get; }
@@ -117,13 +118,61 @@ internal sealed class Launcher : IDisposable
         _ => ex.Message
     };
 
-    internal Task<bool> CreateAsync(string name, GameVersion version, Loader loader, OptifineRelease? optifine, string? optifineFile = null) => RunJobAsync(async (progress, token) =>
+    private async Task<string> PrepareAsync(GameVersion version, Loader loader, OptifineRelease? optifine, string? optifineFile, IProgress<JobProgress> progress, CancellationToken token) => loader switch
     {
-        string profile = version.Id;
-        if (loader == Loader.OptiFine) profile = await OptifineService.InstallAsync(optifine ?? throw new InvalidOperationException("Escolha uma edição do OptiFine."), optifineFile, Game, progress, token);
-        else if (loader != Loader.Vanilla) profile = await Loaders.InstallAsync(loader, version.Id, null, Game, progress, token);
-        Select(Installations.Add(name, profile, version.Id, loader, version.Type));
-        Notify(new($"{name} está pronta para jogar."));
+        Loader.Vanilla => version.Id,
+        Loader.OptiFine => await OptifineService.InstallAsync(optifine ?? throw new InvalidOperationException("Escolha uma edição do OptiFine."), optifineFile, Game, progress, token),
+        _ => await Loaders.InstallAsync(loader, version.Id, null, Game, progress, token)
+    };
+
+    /// <summary>Creates an installation. Null when it failed or was cancelled.</summary>
+    internal async Task<Installation?> CreateAsync(string name, GameVersion version, Loader loader, OptifineRelease? optifine, string? optifineFile = null)
+    {
+        Installation? made = null;
+        await RunJobAsync(async (progress, token) =>
+        {
+            string profile = await PrepareAsync(version, loader, optifine, optifineFile, progress, token);
+            Select(made = Installations.Add(name, profile, version.Id, loader, version.Type));
+            Notify(new($"{name} está pronta para jogar."));
+        });
+        return made;
+    }
+
+    /// <summary>Moves an installation to another game version or loader. Worlds and mods stay where they are.</summary>
+    internal Task<bool> ChangeVersionAsync(Installation item, GameVersion version, Loader loader, OptifineRelease? optifine) => RunJobAsync(async (progress, token) =>
+    {
+        string profile = await PrepareAsync(version, loader, optifine, null, progress, token);
+        (item.Profile, item.Minecraft, item.Loader, item.Channel, item.FollowsLatest) = (profile, version.Id, loader, version.Type, false);
+        Installations.Save();
+        Notify(new($"{item.Name} agora usa {(loader == Loader.Vanilla ? "Minecraft" : loader)} {version.Id}." + (item.ModCount > 0 ? " Atualize os mods em Conteúdo." : "")));
+    });
+
+    internal Task<bool> DuplicateAsync(Installation item) => RunJobAsync(async (progress, token) =>
+    {
+        string staging = AppPaths.NewStaging();
+        try
+        {
+            string[] files = Directory.Exists(item.Directory) ? Directory.GetFiles(item.Directory, "*", SearchOption.AllDirectories) : [];
+            await Task.Run(() =>
+            {
+                for (int i = 0; i < files.Length; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (Path.GetFileName(files[i]) == "session.lock") continue;
+                    string target = Path.Combine(staging, Path.GetRelativePath(item.Directory, files[i]));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    File.Copy(files[i], target);
+                    if (i % 10 == 0) progress.Report(new("Copiando " + item.Name, i * 100.0 / files.Length));
+                }
+            }, token);
+            var copy = Installations.Add(item.Name + " (cópia)", item.Profile, item.Minecraft, item.Loader, item.Channel);
+            (copy.MaximumRamMb, copy.JvmArguments) = (item.MaximumRamMb, item.JvmArguments);
+            Directory.Delete(copy.Directory);
+            Directory.Move(staging, copy.Directory);
+            Installations.Save();
+            Notify(new($"{copy.Name} está em Instalações."));
+        }
+        finally { AppPaths.DeleteQuietly(staging); }
     });
 
     internal async Task PlayAsync(Installation item)
@@ -201,7 +250,7 @@ internal sealed class Launcher : IDisposable
     private void End()
     {
         Running = null;
-        Discord.ShowMenu();
+        Discord.ShowNothing();
         GameEnded?.Invoke();
         RaiseChanged();
     }

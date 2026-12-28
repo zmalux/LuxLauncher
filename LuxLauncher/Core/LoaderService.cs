@@ -97,7 +97,9 @@ internal sealed class LoaderService
         }
 
         string root = loader == Loader.Forge ? ForgeMaven : NeoForgeMaven;
-        string full = edition != null ? (loader == Loader.Forge ? minecraft + "-" + edition : edition)
+        string full = edition != null ? loader != Loader.Forge ? edition
+                // Forge for 1.7 to 1.9 repeats the game version at the end of its name.
+                : (await PublishedAsync(loader)).FirstOrDefault(x => x == $"{minecraft}-{edition}" || x.StartsWith($"{minecraft}-{edition}-")) ?? $"{minecraft}-{edition}"
             : Newest(await PublishedAsync(loader), Prefix(loader, minecraft))
               ?? throw Unpublished(loader, minecraft);
         // The installer patches the original game, so the game and its Java come first.

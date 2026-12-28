@@ -16,7 +16,7 @@ public sealed class PixelScene : FrameworkElement
     private readonly List<(int X, int Y, int Phase, bool Big)> stars = [];
     private readonly List<(int X, int Y)> windows = [];
     private readonly List<(double X, double Y, double Speed, double Sway, uint Color)> petals = [];
-    private int width, height, horizon, moonX, moonY, tick;
+    private int width, height, horizon, moonX, moonY, catX, tick;
 
     public PixelScene()
     {
@@ -133,6 +133,7 @@ public sealed class PixelScene : FrameworkElement
         Tree(width * 79 / 100, 15, random);
         Tree(width * 46 / 100, 13, random);
         Lantern(width * 66 / 100);
+        catX = width * 61 / 100 + 14;
         for (int i = 0; i < width / 9; i++)
             petals.Add((random.NextDouble() * width, random.NextDouble() * height, 0.25 + random.NextDouble() * 0.45, random.NextDouble() * 6, random.Next(3) == 0 ? 0xFFD3EAu : 0xFF9BD4u));
     }
@@ -188,6 +189,20 @@ public sealed class PixelScene : FrameworkElement
         windows.Add((x - 1, ground - 21));
     }
 
+    /// <summary>The launcher's kitten sits by the lantern, blinks and moves its tail.</summary>
+    private void Cat()
+    {
+        string[] body = [".o.....o...", "ooo...ooo..", "opooooopo..", "ooooooooo..", "oeooooeoo..", "ookwnwkoo..", ".oowwwoo...", "..ooooo....", ".ooooooo...", ".oowwwoo...", ".oowwwoo...", "ooowwwooo..", "oowowowoo.."];
+        bool blink = tick % 47 < 2;
+        int top = Ground(catX + 4) + 1 - body.Length, wave = tick / 6 % 4;
+        for (int y = 0; y < body.Length; y++)
+            for (int x = 0; x < body[y].Length; x++)
+                if (body[y][x] is not '.' and var c)
+                    Put(frame, catX + x, top + y, c switch { 'p' or 'k' or 'n' => 0xFF9BD4u, 'w' => 0xF4E9FFu, 'e' => blink ? 0x9D6EF0u : 0x2B1458u, _ => 0xC39BFFu });
+        int[] bend = wave switch { 0 => [0, 1, 2, 2, 2], 1 or 3 => [0, 1, 2, 2, 3], _ => [0, 1, 2, 3, 4] };
+        for (int i = 0; i < bend.Length; i++) for (int j = 0; j < 2; j++) Put(frame, catX + 8 + bend[i] + j, top + body.Length - 2 - i, i == 4 ? 0xF4E9FFu : 0xA97BF2u);
+    }
+
     private void Paint()
     {
         if (bitmap == null) return;
@@ -220,6 +235,7 @@ public sealed class PixelScene : FrameworkElement
                 if ((uint)(x + a) < width && (uint)(y + b) < height) Put(frame, x + a, y + b, Mix(frame[(y + b) * width + x + a], 0xFFC98A, 0.45));
         }
 
+        Cat();
         foreach (var (x, y, speed, sway, color) in petals)
         {
             double drop = (y + tick * speed) % height;

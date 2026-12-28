@@ -11,12 +11,31 @@ public partial class NewInstallationDialog : UserControl
     private IReadOnlyList<GameVersion> all = [];
     private Task<OptifineRelease[]>? optifine;
     private Loader loader = Loader.Vanilla;
+    private readonly Installation? change;
+    private readonly bool modpack;
     private bool nameIsMine, naming;
 
-    internal NewInstallationDialog(Launcher launcher, MainWindow window)
+    /// <param name="modpack">Starts a modpack: a loader is needed, and the content comes next.</param>
+    /// <param name="change">Moves this installation to another version instead of creating one.</param>
+    internal NewInstallationDialog(Launcher launcher, MainWindow window, bool modpack = false, Installation? change = null)
     {
-        (this.launcher, this.window) = (launcher, window);
+        (this.launcher, this.window, this.modpack, this.change) = (launcher, window, modpack, change);
         InitializeComponent();
+        if (modpack)
+        {
+            Heading.Text = "Novo modpack";
+            Create.Content = "Criar modpack";
+            foreach (RadioButton choice in LoaderChoices.Children) if (LoaderOf(choice) is Loader.Vanilla or Loader.OptiFine) choice.Visibility = Visibility.Collapsed;
+            Choose(Loader.Fabric);
+        }
+        if (change != null)
+        {
+            Heading.Text = "Mudar versão";
+            Create.Content = "Mudar versão";
+            NamePanel.Visibility = Visibility.Collapsed;
+            Channel.SelectedItem = Channel.Items.Cast<ComboBoxItem>().FirstOrDefault(x => (string)x.Tag == change.Channel) ?? Channel.SelectedItem;
+            Choose(change.Loader);
+        }
         Loaded += async (_, _) => await LoadAsync();
         UpdateName();
     }
@@ -27,6 +46,7 @@ public partial class NewInstallationDialog : UserControl
         {
             all = (await launcher.Versions.GetAsync()).Versions;
             ShowVersions();
+            if (change != null && all.FirstOrDefault(x => x.Id == change.Minecraft) is { } now) { Versions.SelectedItem = now; Versions.ScrollIntoView(now); }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException) { LoaderStatus.Text = "A lista de versões não carregou. " + Launcher.Explain(ex); }
     }
@@ -60,10 +80,13 @@ public partial class NewInstallationDialog : UserControl
         Optifine.SelectedIndex = editions.Length > 0 ? 0 : -1;
         if (editions.Length > 0) available.Add(Loader.OptiFine);
         foreach (RadioButton choice in LoaderChoices.Children) choice.IsEnabled = available.Contains(LoaderOf(choice));
-        if (!available.Contains(loader)) ((RadioButton)LoaderChoices.Children[0]).IsChecked = true;
-        LoaderStatus.Text = available.Count == 1 ? "Nenhum loader de mods foi publicado para esta versão." : "";
+        if (modpack) available.ExceptWith([Loader.Vanilla, Loader.OptiFine]);
+        if (!available.Contains(loader) && available.Count > 0) Choose(available.OrderBy(x => x).First());
+        Create.IsEnabled = available.Count > 0;
+        LoaderStatus.Text = !available.Any(x => x is not (Loader.Vanilla or Loader.OptiFine)) ? "Nenhum loader de mods foi publicado para esta versão." : "";
     }
 
+    private void Choose(Loader wanted) => LoaderChoices.Children.Cast<RadioButton>().First(x => LoaderOf(x) == wanted).IsChecked = true;
     private static Loader LoaderOf(object choice) => Enum.Parse<Loader>((string)((RadioButton)choice).Tag);
 
     private void Loader_Checked(object sender, RoutedEventArgs e)
@@ -79,7 +102,7 @@ public partial class NewInstallationDialog : UserControl
         Create.IsEnabled = Version != null;
         if (nameIsMine || Version == null) return;
         naming = true;
-        NameBox.Text = loader == Loader.Vanilla ? "Minecraft " + Version.Id : $"{loader} {Version.Id}";
+        NameBox.Text = modpack ? "Meu modpack" : loader == Loader.Vanilla ? "Minecraft " + Version.Id : $"{loader} {Version.Id}";
         naming = false;
     }
 
@@ -105,6 +128,7 @@ public partial class NewInstallationDialog : UserControl
         string name = NameBox.Text.Trim().Length > 0 ? NameBox.Text.Trim() : "Minecraft " + version.Id;
         var edition = Optifine.SelectedItem as OptifineRelease;
         window.CloseOverlay();
-        await launcher.CreateAsync(name, version, loader, edition);
+        if (change != null) { await launcher.ChangeVersionAsync(change, version, loader, edition); return; }
+        if (await launcher.CreateAsync(name, version, loader, edition) is { } made && modpack) window.OpenInstallation(made);
     }
 }

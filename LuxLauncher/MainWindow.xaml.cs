@@ -52,8 +52,25 @@ public partial class MainWindow : Window
         Page.Content = page;
     }
 
-    internal void GoToInstallations() => InstallationsNav.IsChecked = true;
-    internal void GoToExplore() => ExploreNav.IsChecked = true;
+    internal void GoToInstallations()
+    {
+        InstallationsNav.IsChecked = true;
+        Page.Content = pages[InstallationsNav];
+    }
+
+    internal void GoToExplore(Installation item)
+    {
+        ExploreNav.IsChecked = true;
+        ((ExplorePage)pages[ExploreNav]).Fill(item);
+    }
+
+    internal void OpenInstallation(Installation item, string tab = "Content")
+    {
+        GoToInstallations();
+        var page = new InstallationPage(launcher, this, item);
+        page.Show(tab);
+        Page.Content = page;
+    }
 
     internal void ShowOverlay(UserControl content)
     {

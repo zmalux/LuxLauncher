@@ -19,7 +19,9 @@ internal sealed class ModpackService(GameService game, LoaderService loaders, In
         {
             var file = await source.GetFileAsync(item.Id, CatalogKind.Modpack, minecraft, null, token);
             string archive = await source.DownloadAsync(file, staging, p => progress.Report(new("Baixando " + item.Name, p)), token);
-            return await InstallFileAsync(archive, item.Name, source as CurseForgeSource, progress, token);
+            var pack = await InstallFileAsync(archive, item.Name, source as CurseForgeSource, progress, token);
+            await InstallationPicture.DownloadAsync(pack, item.IconUrl, token);
+            return pack;
         }
         finally { AppPaths.DeleteQuietly(staging); }
     }

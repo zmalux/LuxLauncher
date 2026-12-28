@@ -61,16 +61,16 @@ internal static class CoreTests
         var mine = store.Add("Backup", "1.20.1", "1.20.1", Loader.Fabric);
         string jar = Path.Combine(scratch, "mod.jar");
         File.WriteAllText(jar, "mod");
-        Check(InstallationFiles.AddMods(mine, [jar, jar, log]) == 1 && mine.ModCount == 1, "adds mods from the PC once");
-        InstallationFiles.Switch(InstallationFiles.Mods(mine)[0]);
-        Check(mine.ModCount == 0 && InstallationFiles.Mods(mine) is [{ Enabled: false, Name: "mod" }], "a mod can be turned off");
-        InstallationFiles.Switch(InstallationFiles.Mods(mine)[0]);
+        Check(InstallationFiles.Add(mine, [jar, jar, log]) == 1 && mine.ModCount == 1, "adds mods from the PC once");
+        InstallationFiles.Switch(InstallationFiles.Content(mine)[0]);
+        Check(mine.ModCount == 0 && InstallationFiles.Content(mine) is [{ Enabled: false, Title: "mod" }], "a mod can be turned off");
+        InstallationFiles.Switch(InstallationFiles.Content(mine)[0]);
         Check(mine.ModCount == 1, "and on again");
         string world = Path.Combine(mine.Directory, "saves", "Casa");
         Directory.CreateDirectory(world);
         File.WriteAllText(Path.Combine(world, "level.dat"), "world"); File.WriteAllText(Path.Combine(world, "session.lock"), "x");
         string backup = Path.Combine(scratch, "backup.zip");
-        await InstallationFiles.BackupWorldsAsync(mine, backup, new Progress<JobProgress>(), CancellationToken.None);
+        await InstallationFiles.BackupWorldsAsync(mine, null, backup, new Progress<JobProgress>(), CancellationToken.None);
         using (var zip = ZipFile.OpenRead(backup)) Check(zip.Entries.Select(x => x.FullName).SequenceEqual(["Casa/level.dat"]), "worlds are backed up as ZIP");
         foreach (var each in store.Items.ToArray()) { Directory.Delete(each.Directory, true); store.Remove(each); }
 
@@ -223,9 +223,8 @@ internal static class CoreTests
         var since = new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Utc);
         var presence = DiscordService.Playing(item, since);
         Check(presence.Details == "Minecraft 1.20.1" && presence.State == "Fabric" && presence.Timestamps.Start == since, "Discord shows version, loader and play time");
-        Check(DiscordService.IsValidId("123456789012345678") && !DiscordService.IsValidId("abc") && !DiscordService.IsValidId(""), "Discord Application ID format");
-        using var off = new DiscordService(new LauncherSettings { DiscordApplicationId = "" });
-        off.Refresh(); off.ShowPlaying(item); off.ShowMenu();
-        Check(off.User == null, "Discord stays quiet without an Application ID");
+        using var off = new DiscordService(new LauncherSettings { DiscordPresence = false });
+        off.Refresh(); off.ShowPlaying(item); off.ShowNothing();
+        Check(off.User == null, "Discord stays quiet when turned off");
     }
 }

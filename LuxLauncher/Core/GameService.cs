@@ -57,12 +57,22 @@ internal sealed class GameService
         var launcher = CreateLauncher(item.Directory);
         await InstallAsync(launcher, item.Profile, progress, token);
         progress.Report(new("Abrindo o jogo..."));
+        var process = await launcher.BuildProcessAsync(item.Profile, Options(item, session, settings, demo), token);
+        process.StartInfo.WorkingDirectory = item.Directory;
+        return GameRun.Start(process, Path.Combine(item.Directory, "launcher-logs"));
+    }
+
+    /// <summary>The game opens complete. Only the tests, which have no account, ask for the demo.</summary>
+    internal static MLaunchOption Options(Installation item, MSession session, LauncherSettings settings, bool demo = false)
+    {
+        int memory = Math.Clamp(item.MaximumRamMb ?? settings.MaximumRamMb, 1024, Math.Max(1024, SystemMemory.TotalMb));
+        string java = item.JvmArguments ?? settings.JvmArguments;
         var option = new MLaunchOption
         {
             Session = session,
             IsDemo = demo,
-            MaximumRamMb = settings.MaximumRamMb,
-            MinimumRamMb = Math.Min(512, settings.MaximumRamMb),
+            MaximumRamMb = memory,
+            MinimumRamMb = Math.Min(512, memory),
             ScreenWidth = settings.ScreenWidth,
             ScreenHeight = settings.ScreenHeight,
             FullScreen = settings.FullScreen,
@@ -70,11 +80,9 @@ internal sealed class GameService
             GameLauncherVersion = AppInfo.Version,
             VersionType = AppInfo.Name
         };
-        if (!string.IsNullOrWhiteSpace(settings.JvmArguments))
-            option.ExtraJvmArguments = [.. MLaunchOption.DefaultExtraJvmArguments, MArgument.FromCommandLine(settings.JvmArguments)];
-        var process = await launcher.BuildProcessAsync(item.Profile, option, token);
-        process.StartInfo.WorkingDirectory = item.Directory;
-        return GameRun.Start(process, Path.Combine(item.Directory, "launcher-logs"));
+        if (!string.IsNullOrWhiteSpace(java))
+            option.ExtraJvmArguments = [.. MLaunchOption.DefaultExtraJvmArguments, MArgument.FromCommandLine(java)];
+        return option;
     }
 
     private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>

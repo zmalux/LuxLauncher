@@ -49,7 +49,7 @@
                     <DataTemplate>
                         <Button Style="{StaticResource CardButton}" Margin="6,0" Click="Recent_Click" AutomationProperties.Name="{Binding Name}">
                             <DockPanel>
-                                <Path DockPanel.Dock="Left" Data="{Binding Loader, Converter={StaticResource LoaderIcon}}" Fill="{Binding Loader, Converter={StaticResource LoaderBrush}}" Stretch="Uniform" Width="30" Height="30" Margin="0,0,13,0" VerticalAlignment="Center"/>
+                                <ui:InstallationIcon DockPanel.Dock="Left" Item="{Binding}" Width="30" Height="30" Margin="0,0,13,0" VerticalAlignment="Center"/>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="15" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding Subtitle}" Foreground="{StaticResource Soft}" FontSize="12.5" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>

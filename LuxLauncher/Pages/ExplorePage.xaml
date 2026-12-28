@@ -13,20 +13,18 @@
                 <RadioButton x:Name="WorldKind" Style="{StaticResource Choice}" Tag="World" Checked="Kind_Checked" GroupName="Kind">Mundos</RadioButton>
             </WrapPanel>
             <Grid Margin="0,4,0,0">
-                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBox x:Name="Query" Tag="Buscar pelo nome" KeyDown="Query_KeyDown" AutomationProperties.Name="Buscar pelo nome"/>
                 <Button Grid.Column="1" Margin="8,0,0,0" Padding="14,9" Click="Search_Click" AutomationProperties.Name="Buscar"><Path Data="{ui:Icon search}" Style="{StaticResource Icon}"/></Button>
-                <StackPanel x:Name="TargetPanel" Grid.Column="2" Orientation="Horizontal" Margin="22,0,0,0">
+                <ComboBox x:Name="Sort" Grid.Column="2" Width="160" Margin="10,0,0,0" SelectedIndex="0" SelectionChanged="Filter_Changed" AutomationProperties.Name="Ordem"><ComboBoxItem>Mais relevantes</ComboBoxItem><ComboBoxItem>Mais baixados</ComboBoxItem><ComboBoxItem>Atualizados</ComboBoxItem><ComboBoxItem>Mais novos</ComboBoxItem></ComboBox>
+                <StackPanel x:Name="TargetPanel" Grid.Column="3" Orientation="Horizontal" Margin="16,0,0,0">
                     <TextBlock Foreground="{StaticResource Soft}" VerticalAlignment="Center" Margin="0,0,10,0">Instalar em</TextBlock>
-                    <ComboBox x:Name="Target" Width="230" SelectionChanged="Filter_Changed" DisplayMemberPath="Name" AutomationProperties.Name="Instalar em"/>
+                    <ComboBox x:Name="Target" Width="200" SelectionChanged="Filter_Changed" DisplayMemberPath="Name" AutomationProperties.Name="Instalar em"/>
                 </StackPanel>
             </Grid>
             <TextBlock x:Name="Status" Style="{StaticResource Muted}" Margin="2,14,0,0"/>
         </StackPanel>
-        <ListBox x:Name="Results" Margin="0,0,0,8" Focusable="False">
-            <ListBox.ItemContainerStyle>
-                <Style TargetType="ListBoxItem"><Setter Property="Focusable" Value="False"/><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem"><ContentPresenter HorizontalAlignment="Stretch"/></ControlTemplate></Setter.Value></Setter></Style>
-            </ListBox.ItemContainerStyle>
+        <ListBox x:Name="Results" Margin="0,0,0,8" Focusable="False" ItemContainerStyle="{StaticResource PlainRow}" ScrollViewer.ScrollChanged="Results_ScrollChanged">
             <ListBox.ItemTemplate>
                 <DataTemplate>
                     <ui:PixelBorder Fill="{StaticResource Card}" Padding="14,12,16,12" Margin="0,0,10,8">
@@ -34,7 +32,7 @@
                             <ui:PixelBorder DockPanel.Dock="Left" Width="56" Height="56" Fill="#34205E" ClipsChild="True" Margin="0,0,16,0" VerticalAlignment="Top">
                                 <Grid><Path Data="{ui:Icon cube}" Fill="{StaticResource LineStrong}" Stretch="Uniform" Margin="16"/><Image Source="{Binding IconUrl, Converter={StaticResource WebImage}, ConverterParameter=112}" Stretch="UniformToFill"/></Grid>
                             </ui:PixelBorder>
-                            <Button DockPanel.Dock="Right" Click="Install_Click" Margin="16,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name, StringFormat=Instalar {0}}">Instalar</Button>
+                            <Button x:Name="Install" DockPanel.Dock="Right" Click="Install_Click" Margin="16,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name, StringFormat=Instalar {0}}">Instalar</Button>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock TextTrimming="CharacterEllipsis"><Hyperlink Click="Open_Click" Foreground="{StaticResource Text}" TextDecorations="None" ToolTip="Ver a página do projeto"><Run Text="{Binding Name, Mode=OneWay}" FontWeight="Bold" FontSize="16"/></Hyperlink><Run Text="  "/><Run Text="{Binding Author, Mode=OneWay}" Foreground="{StaticResource Soft}"/></TextBlock>
                                 <TextBlock Text="{Binding Summary}" Style="{StaticResource Muted}" MaxHeight="40" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
@@ -42,6 +40,7 @@
                             </StackPanel>
                         </DockPanel>
                     </ui:PixelBorder>
+                    <DataTemplate.Triggers><DataTrigger Binding="{Binding IsInstalled}" Value="True"><Setter TargetName="Install" Property="Content" Value="Instalado"/><Setter TargetName="Install" Property="IsEnabled" Value="False"/></DataTrigger></DataTemplate.Triggers>
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>

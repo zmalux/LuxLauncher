@@ -27,10 +27,6 @@
                     <TextBlock Style="{StaticResource Section}" Margin="0,0,0,14">Discord</TextBlock>
                     <CheckBox x:Name="Presence" Click="Save_Click">Mostrar no meu perfil o que estou jogando</CheckBox>
                     <TextBlock x:Name="DiscordStatus" Style="{StaticResource Muted}" FontSize="12.5" Margin="0,6,0,0"/>
-                    <StackPanel x:Name="DiscordIdPanel" Margin="0,14,0,0">
-                        <TextBlock Margin="0,0,0,7">Application ID</TextBlock>
-                        <DockPanel><Button DockPanel.Dock="Right" Margin="10,0,0,0" Click="Portal_Click">Criar no Discord</Button><TextBox x:Name="DiscordId" Tag="Só os números do Application ID" LostFocus="Save_LostFocus" AutomationProperties.Name="Application ID"/></DockPanel>
-                    </StackPanel>
                 </StackPanel>
             </ui:PixelBorder>
             <ui:PixelBorder Style="{StaticResource Group}">

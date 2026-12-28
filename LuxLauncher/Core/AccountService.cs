@@ -1,9 +1,12 @@
 using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using CmlLib.Core.Auth;
 using CmlLib.Core.Auth.Microsoft;
 using CmlLib.Core.Auth.Microsoft.Sessions;
 using XboxAuthNet.Game.Accounts;
+using XboxAuthNet.Game.Authenticators;
 using XboxAuthNet.OAuth.CodeFlow;
 using XboxAuthNet.OAuth.CodeFlow.Parameters;
 
@@ -22,10 +25,15 @@ internal sealed class AccountService
         this.settings = settings;
         // The sign-in window would otherwise write its browser profile next to the executable.
         Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", AppPaths.WebView);
-        handler = new JELoginHandlerBuilder()
-            .WithAccountManager(new JsonXboxGameAccountManager(new ProtectedAccountStorage(AppPaths.Accounts),
-                JEGameAccount.FromSessionStorage, JsonXboxGameAccountManager.DefaultSerializerOption))
-            .Build();
+        handler = new JELoginHandlerBuilder().WithAccountManager(OpenAccounts()).Build();
+    }
+
+    /// <summary>The library's own list of types leaves out the Minecraft token and profile, and saving an account fails without them.</summary>
+    private static JsonXboxGameAccountManager OpenAccounts()
+    {
+        var known = JsonXboxGameAccountManager.DefaultSerializerOption;
+        var options = new JsonSerializerOptions(known) { TypeInfoResolver = JsonTypeInfoResolver.Combine(known.TypeInfoResolver, new DefaultJsonTypeInfoResolver()) };
+        return new(new ProtectedAccountStorage(AppPaths.Accounts), JEGameAccount.FromSessionStorage, options);
     }
 
     internal event Action? Changed;
@@ -53,14 +61,22 @@ internal sealed class AccountService
         Changed?.Invoke();
     }
 
-    internal async Task<AccountInfo> SignInAsync(CancellationToken token)
+    internal Task<AccountInfo> SignInAsync(CancellationToken token) => SignInAsync(steps =>
     {
-        var authenticator = handler.CreateAuthenticator(handler.AccountManager.NewAccount(), token);
         // Always offer the account picker, so a second account can be added.
-        authenticator.AddForceMicrosoftOAuthForJE(oauth => oauth.Interactive(
+        steps.AddForceMicrosoftOAuthForJE(oauth => oauth.Interactive(
             new CodeFlowAuthorizationParameter { Prompt = MicrosoftOAuthPromptModes.SelectAccount }));
-        authenticator.AddXboxAuthForJE(xbox => xbox.Basic());
-        authenticator.AddForceJEAuthenticator();
+        steps.AddXboxAuthForJE(xbox => xbox.Basic());
+        steps.AddForceJEAuthenticator();
+    }, token);
+
+    /// <summary>Runs the steps of a sign-in and keeps the account. The tests bring steps that need no browser.</summary>
+    internal async Task<AccountInfo> SignInAsync(Action<NestedAuthenticator> addSteps, CancellationToken token)
+    {
+        // Reading the list for the first time drops an account that is still being added, so it is read before.
+        handler.AccountManager.GetAccounts();
+        var authenticator = handler.CreateAuthenticator(handler.AccountManager.NewAccount(), token);
+        addSteps(authenticator);
         var session = await authenticator.ExecuteForLauncherAsync();
         var account = Accounts.FirstOrDefault(x => x.Name == session.Username)
             ?? throw new InvalidOperationException("A conta entrou, mas não foi possível salvá-la.");
@@ -74,6 +90,8 @@ internal sealed class AccountService
         if (settings.AccountId == null) return null;
         var account = Stored.FirstOrDefault(x => x.Identifier == settings.AccountId)
             ?? throw new InvalidOperationException("Esta conta não está mais salva. Entre com ela de novo.");
+        // A game session lasts a day. While it does, playing needs neither the wait nor the internet.
+        if (account.Token is { AccessToken.Length: > 0 } saved && saved.ExpiresOn.ToUniversalTime() > DateTime.UtcNow.AddHours(2)) return account.ToLauncherSession();
         var session = await handler.AuthenticateSilently(account, token);
         Changed?.Invoke();
         return session;

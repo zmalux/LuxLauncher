@@ -3,7 +3,7 @@ namespace LuxLauncher.Core;
 internal static class AppInfo
 {
     internal const string Name = "LuxLauncher";
-    internal const string Version = "2.0.0";
+    internal const string Version = "2.0.1";
     internal const string Repository = "https://github.com/zmalux/LuxLauncher";
     internal const string UserAgent = Name + "/" + Version + " (+" + Repository + ")";
 

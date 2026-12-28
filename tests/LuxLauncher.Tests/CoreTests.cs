@@ -5,7 +5,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using CmlLib.Core.Auth.Microsoft.Sessions;
 using LuxLauncher.Core;
+using XboxAuthNet.Game;
+using XboxAuthNet.Game.Authenticators;
+using XboxAuthNet.Game.OAuth;
 using static LuxLauncher.Tests.Program;
 
 namespace LuxLauncher.Tests;
@@ -32,6 +36,7 @@ internal static class CoreTests
 
     internal static async Task RunAsync(string scratch)
     {
+        await SignIn();
         string log = Path.Combine(scratch, "log.txt");
         var seen = new List<string>();
         using (var reader = Reader("--accessToken SECRET\nhello\n")) await GameRun.CopyLogAsync(reader, log, seen.Add);
@@ -72,6 +77,34 @@ internal static class CoreTests
         bool refused = false;
         try { await Http.DownloadAsync("http://example.com/file", Path.Combine(scratch, "file"), CancellationToken.None); } catch (InvalidDataException) { refused = true; }
         Check(refused, "downloads without HTTPS are refused");
+    }
+
+    /// <summary>A whole sign-in, with Microsoft's window replaced by a step that hands over what the real one would.</summary>
+    private static async Task SignIn()
+    {
+        var settings = new LauncherSettings();
+        var service = new AccountService(settings);
+        var signedIn = await service.SignInAsync(steps => steps.AddAuthenticatorWithoutValidator(new SampleSignIn()), CancellationToken.None);
+        Check(signedIn is { Name: "LuaMc", Slim: true, SkinUrl: "https://textures.minecraft.net/a" } && settings.AccountId == signedIn.Id, "a Microsoft sign-in is kept");
+        Check(!Encoding.UTF8.GetString(File.ReadAllBytes(AppPaths.Accounts)).Contains("sentinel"), "the saved account is encrypted");
+        var later = new AccountService(settings);
+        Check(later.Current?.Name == "LuaMc" && (await later.RenewAsync(CancellationToken.None))?.AccessToken == "sentinel-token", "the account still plays after the launcher is closed");
+        await later.SignOutAsync(signedIn.Id);
+        Check(new AccountService(settings).Accounts.Count == 0 && settings.AccountId == null, "signing out forgets it");
+        File.Delete(AppPaths.Accounts);
+        File.Delete(AppPaths.Settings);
+    }
+
+    private sealed class SampleSignIn : IAuthenticator
+    {
+        public ValueTask ExecuteAsync(AuthenticateContext context)
+        {
+            MicrosoftOAuthSessionSource.Default.Set(context.SessionStorage, new XboxAuthNet.OAuth.MicrosoftOAuthResponse { AccessToken = "sentinel-ms", RawRefreshToken = "M.R3_BAY.sentinel-refresh", ExpireIn = 3600, ExpiresOn = DateTimeOffset.UtcNow.AddHours(1) });
+            JETokenSource.Default.Set(context.SessionStorage, new JEToken { AccessToken = "sentinel-token", Username = "x", ExpiresIn = 86400, ExpiresOn = DateTime.UtcNow.AddDays(1) });
+            JEProfileSource.Default.Set(context.SessionStorage, JsonSerializer.Deserialize<JEProfile>(
+                """{"id":"0123456789abcdef0123456789abcdef","name":"LuaMc","skins":[{"id":"1","state":"ACTIVE","url":"http://textures.minecraft.net/a","variant":"SLIM"}]}"""));
+            return ValueTask.CompletedTask;
+        }
     }
 
     private static StreamReader Reader(string text) => new(new MemoryStream(Encoding.UTF8.GetBytes(text)));
@@ -125,6 +158,7 @@ internal static class CoreTests
         Check(AccountService.IsValidNickname("Lua_27") && !AccountService.IsValidNickname("ab") && !AccountService.IsValidNickname("tem espaço"), "nickname rules");
         var service = new AccountService(new LauncherSettings { Nickname = "Lua" });
         Check(service.Accounts.Count == 0 && service.Current == null && service.PlayerName == "Lua", "without accounts the nickname plays");
+
     }
 
     private static void Loaders()

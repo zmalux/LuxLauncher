@@ -12,6 +12,7 @@ namespace LuxLauncher.Tests;
 /// dotnet run --project tests/LuxLauncher.Tests -- --keep --play 1.20.1  opens installed profiles in demo mode and closes them
 /// dotnet run --project tests/LuxLauncher.Tests -- --modpack  creates, exports and imports a modpack with real mods
 /// dotnet run --project tests/LuxLauncher.Tests -- --keep --rust  installs and opens the Rust versions without an account
+/// dotnet run --project tests/LuxLauncher.Tests -- --rust-copies  installs them from the copies kept in this repository
 /// dotnet run --project tests/LuxLauncher.Tests -- --keep --flow  presses Jogar in the real window, as a player would
 /// </summary>
 internal static class Program
@@ -46,6 +47,7 @@ internal static class Program
         {
             if (args.Contains("--play")) { await LiveTests.PlayAsync(args.SkipWhile(x => x != "--play").Skip(1).ToArray()); return; }
             if (args.Contains("--flow")) { await LiveTests.FlowAsync(); return; }
+            if (args.Contains("--rust-copies")) { await LiveTests.RustCopiesAsync(); return; }
             if (args.Contains("--rust")) { await LiveTests.RustAsync(); return; }
             if (args.Contains("--modpack")) { await LiveTests.ModpackAsync(); return; }
             if (args.Contains("--live")) { await LiveTests.RunAsync(args); return; }

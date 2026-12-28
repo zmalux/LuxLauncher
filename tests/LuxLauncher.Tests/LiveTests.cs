@@ -60,6 +60,19 @@ internal static class LiveTests
         window.Close();
     }
 
+    /// <summary>Installs the Rust versions as if Horizon had already deleted its own releases.</summary>
+    internal static async Task RustCopiesAsync()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        var service = new HorizonService(new GameService());
+        foreach (var known in HorizonService.Builds)
+        {
+            var gone = known with { Tag = "lux-test-missing" };
+            await service.InstallAsync(gone, "", new Progress<JobProgress>(), limit.Token);
+            Check(gone.Read()?.Sha256 == known.Sha256 && await HorizonService.IsReadyAsync(known, limit.Token), $"Minecraft {known.Minecraft} em Rust installs from the kept copy");
+        }
+    }
+
     /// <summary>Installs and opens each Rust version from the launcher, in Horizon's single-player without an account.</summary>
     internal static async Task RustAsync()
     {

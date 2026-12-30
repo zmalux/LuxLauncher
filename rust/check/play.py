@@ -319,6 +319,32 @@ def held(game, x, z, version, brief):
     game.picture("ores-rays", 1100)
 
 
+def own_shadow(game):
+    """The player's shadow on the ground, seen from the player's eyes with the sun behind."""
+    game.command("gamemode creative")
+    game("time 1500", quiet=True)
+    game("look 90 38")
+    time.sleep(20)
+    game.picture("own-shadow-rays", 1100)
+    game.command("gamemode spectator")
+
+
+def shade(game, x, z):
+    """Shade by day, the thin dark line around the block that is looked at, and the player's own shadow."""
+    game.go(x + 107.5, 161, z + 33.5)
+    for line in f"fill {x + 82} 160 {z + 30} {x + 113} 160 {z + 52} grass_block", f"fill {x + 112} 161 {z + 30} {x + 113} 168 {z + 52} dirt", f"fill {x + 105} 161 {z + 36} {x + 105} 161 {z + 38} grass_block", f"fill {x + 90} 161 {z + 50} {x + 104} 163 {z + 52} dirt":
+        game.command(line, 0)
+    game.go(x + 107.5, 161, z + 33.5)
+    game.command("gamemode creative")
+    game("time 2500", quiet=True)
+    game("look 34 17")
+    game("key f1 tap", quiet=True)
+    time.sleep(20)
+    game.picture("shade-rays", 1100)
+    game("key f1 tap", quiet=True)
+    own_shadow(game)
+
+
 def rays_time(program, resources, folder, version):
     """Where the processor's part of a frame goes with rays and 12 chunks, as it is and with frames handed to the
     graphics card by a thread of their own."""
@@ -420,6 +446,10 @@ def rays(program, resources, folder, version):
             time.sleep(1)
     game("screen")
     time.sleep(10)
+    if "only shade" in (Path(__file__).parent / "rays.txt").read_text(encoding="utf-8"):
+        shade(game, x, z)
+        game("quit")
+        return print("exit code", game.process.wait(60))
     held(game, x, z, version, brief)
     if quick:
         game("stats reset", quiet=True)
@@ -434,6 +464,7 @@ def rays(program, resources, folder, version):
         game("look -12 7")
         time.sleep(20)
         game.picture("water-rays", 1100)
+        own_shadow(game)
         game("quit")
         print("exit code", game.process.wait(60))
         return game.said()
@@ -463,17 +494,7 @@ def rays(program, resources, folder, version):
     game.picture("f3-rays", 1100)
     game("key f3 tap", quiet=True)
     game("key f1 tap", quiet=True)
-    # Shade by day, and the thin dark line around the block that is looked at.
-    game.go(x + 107.5, 161, z + 33.5)
-    for line in f"fill {x + 82} 160 {z + 30} {x + 113} 160 {z + 52} grass_block", f"fill {x + 112} 161 {z + 30} {x + 113} 168 {z + 52} dirt", f"fill {x + 105} 161 {z + 36} {x + 105} 161 {z + 38} grass_block", f"fill {x + 90} 161 {z + 50} {x + 104} 163 {z + 52} dirt":
-        game.command(line, 0)
-    game.go(x + 107.5, 161, z + 33.5)
-    game("time 2500", quiet=True)
-    game("look 34 17")
-    game("key f1 tap", quiet=True)
-    time.sleep(20)
-    game.picture("shade-rays", 1100)
-    game("key f1 tap", quiet=True)
+    shade(game, x, z)
     # The water from beside it, and a room with a window and a torch.
     game("time 1700", quiet=True)
     game.go(x - 3, 161, z - 6)

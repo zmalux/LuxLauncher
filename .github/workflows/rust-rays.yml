@@ -13,6 +13,13 @@ defaults:
     shell: bash
 jobs:
   rays:
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        # After a build the oldest and the newest; on its own every one that changed something.
+        version: ${{ fromJSON(github.workflow != 'Rust game, ray tracing seen' && '["1.16.5", "26.4.1"]' || '["1.18.2", "1.21", "1.16.5", "1.17.1", "1.19.2", "1.19.4", "1.20.1", "1.20.4", "1.20.6", "1.21.3", "1.21.4", "1.21.5", "1.21.8", "1.21.10", "1.21.11", "26.1.2", "26.2", "26.3", "26.4.1"]') }}
+    name: rays ${{ matrix.version }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -52,7 +59,7 @@ jobs:
           save-if: false
       - working-directory: launcher
         env:
-          LUX_VERSION: 1.16.5
+          LUX_VERSION: ${{ matrix.version }}
         run: |
           export LUX_RUST_GAME="$(cygpath -w "$PWD/../luxlauncher-rust-windows-x64.zip")"
           cargo test -- --ignored --nocapture live::opens_the_rust_game
@@ -62,6 +69,11 @@ jobs:
           game="$(dirname "$rust"/*/horizon-client.exe)"
           cp /d/mesa/loader/vulkan-1.dll "$game/"
           export LUX_PATIENCE=6 LUX_DISTANCE=5
-          # On its own it looks at what is new, with the pack in rust/check/pack if there is one.
-          export LUX_QUICK="${{ github.workflow == 'Rust game, ray tracing seen' && '1' || '0' }}"
-          PYTHONUTF8=1 python rust/check/play.py 1.16.5 "$game/horizon-client.exe" "$rust/versions/1.16.5" "$RUNNER_TEMP/play" rays
+          version='${{ matrix.version }}'
+          resources="$rust/versions/$version"; [[ $version == 26.4.1 ]] && resources="$rust/resources"
+          # On its own it takes the pictures of two versions, and of the others only sees that rays light their world.
+          # A pack in rust/check/pack comes before the game's own.
+          if [[ '${{ github.workflow }}' == 'Rust game, ray tracing seen' ]]; then
+            [[ $version == 1.18.2 || $version == 1.21 ]] && export LUX_QUICK=1 || export LUX_QUICK=2
+          fi
+          PYTHONUTF8=1 python rust/check/play.py "$version" "$game/horizon-client.exe" "$resources" "$RUNNER_TEMP/play" rays

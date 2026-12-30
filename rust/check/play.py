@@ -91,7 +91,7 @@ class Game:
             self.fail(f"the game closed at: {line}")
         answer = json.loads(answer)
         if not quiet:
-            print(f"> {line}\n  {json.dumps(answer, ensure_ascii=False)[:700]}", flush=True)
+            print(f"> {line}\n  {json.dumps(answer, ensure_ascii=False)[:5000 if line == 'stats' else 700]}", flush=True)
         return answer
 
     def press(self, words):
@@ -271,7 +271,7 @@ def materials(x, z, old):
     yield f"setblock {x + 6} 161 {z + 7} cobblestone_wall"
 
 
-def held(game, x, z, version):
+def held(game, x, z, version, brief):
     """What shines in the hand, with ray tracing on: beside the wall of materials, and outside."""
     old = tuple(map(int, version.split("."))) < (1, 17)
     for line in materials(x + 60, z, old):
@@ -280,10 +280,12 @@ def held(game, x, z, version):
     game.go(x + 65, 161, z + 2)
     game.command("gamemode creative")
     game("look 0 4")
-    for item in "torch", "soul_torch", "air":
+    for item in ("torch",) if brief else ("torch", "soul_torch", "air"):
         game.command((f"replaceitem entity @s weapon.mainhand {item}" if old else f"item replace entity @s weapon.mainhand with {item}"))
         time.sleep(20)
         game.picture(f"held-{item}-rays", 1100)
+    if brief:
+        return
     game.command("replaceitem entity @s weapon.mainhand torch" if old else "item replace entity @s weapon.mainhand with torch")
     game.go(x + 1, 161, z - 9)
     game("look 10 12")
@@ -351,8 +353,9 @@ def rays(program, resources, folder, version):
         time.sleep(4)
         game("stats")
 
-    # Some of the pictures, to be quick: only what is new.
-    quick = os.environ.get("LUX_QUICK") == "1"
+    # Some of the pictures, to be quick: only what is new, or only whether there is light.
+    quick = os.environ.get("LUX_QUICK") in ("1", "2")
+    brief = os.environ.get("LUX_QUICK") == "2"
     if not quick:
         views("plain")
     game("options graphics")
@@ -368,13 +371,23 @@ def rays(program, resources, folder, version):
             time.sleep(1)
     game("screen")
     time.sleep(10)
-    held(game, x, z, version)
+    held(game, x, z, version, brief)
     if quick:
         game("stats reset", quiet=True)
         time.sleep(4)
         game("stats")
     else:
         views("rays")
+    if brief:
+        game.command("gamemode spectator")
+        game("time 1700", quiet=True)
+        game.go(x - 3, 161, z - 6)
+        game("look -12 7")
+        time.sleep(20)
+        game.picture("water-rays", 1100)
+        game("quit")
+        print("exit code", game.process.wait(60))
+        return game.said()
     # Mirrors, light through coloured glass, and what glows at night.
     game.go(x + 88, 163, z - 1)
     game("look 0 14")

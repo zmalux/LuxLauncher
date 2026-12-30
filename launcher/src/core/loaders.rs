@@ -151,7 +151,16 @@ fn run_installer(name: &str, installer: &Path, minecraft: &str, java: &Path, job
         paths::write_atomically(&profiles, r#"{"profiles":{},"settings":{},"version":3}"#)?;
     }
     let folder = paths::minecraft();
-    let (code, output) = game::run_java(java, &folder, &["-jar", &installer.to_string_lossy(), "--installClient", &folder.to_string_lossy()], job)?;
+    let run = || game::run_java(java, &folder, &["-jar", &installer.to_string_lossy(), "--installClient", &folder.to_string_lossy()], job);
+    let (mut code, mut output) = run()?;
+    // Their servers drop a library now and then. The installer keeps what it has, so another run only takes the rest.
+    for _ in 0..2 {
+        if code == 0 {
+            break;
+        }
+        job.say(&format!("A instalação do {name} parou. Tentando de novo..."));
+        (code, output) = run()?;
+    }
     if code != 0 {
         let tail: Vec<&str> = output.trim().lines().rev().take(6).collect();
         return Err(format!("{name} não concluiu a instalação.\n{}", tail.into_iter().rev().collect::<Vec<_>>().join("\n")).into());

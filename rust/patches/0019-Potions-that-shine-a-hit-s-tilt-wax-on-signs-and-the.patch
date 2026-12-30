@@ -1,0 +1,187 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:09:17 +0000
+Subject: [PATCH 19/21] Potions that shine, a hit's tilt, wax on signs and the
+ title's last row, as each version had them
+
+---
+ crates/horizon-assets/src/item_model.rs        |  9 +++++++++
+ .../horizon-client/src/game/interface/fov.rs   |  7 ++++++-
+ .../src/game/interface/sign_edit.rs            |  9 +++++++++
+ .../src/item_render/static_cache.rs            |  2 +-
+ .../horizon-client/src/title/preset_buttons.rs | 18 ++++++++++++++----
+ crates/horizon-core/src/lux.rs                 | 12 ++++++++++++
+ crates/horizon-items/src/item_data.rs          |  7 ++++++-
+ 7 files changed, 57 insertions(+), 7 deletions(-)
+
+diff --git a/crates/horizon-assets/src/item_model.rs b/crates/horizon-assets/src/item_model.rs
+index e0f8c15..56de31e 100644
+--- a/crates/horizon-assets/src/item_model.rs
++++ b/crates/horizon-assets/src/item_model.rs
+@@ -1609,6 +1609,15 @@ impl Resolve<'_> {
+         enchanted
+             || (self.stack.item == "minecraft:compass"
+                 && self.component("minecraft:lodestone_tracker").is_some())
++            || self
++                .component("minecraft:potion_contents")
++                .is_some_and(|holds| {
++                    // The codec takes a potion's name alone too.
++                    let potion = holds.as_str().or_else(|| holds["potion"].as_str());
++                    let effects = holds["custom_effects"].as_array();
++                    let effects = effects.is_some_and(|effects| !effects.is_empty());
++                    horizon_core::lux::potion_shines(&self.stack.item, potion, effects)
++                })
+     }
+     fn standard_foil(&self) -> FoilType {
+         if self.has_foil() {
+diff --git a/crates/horizon-client/src/game/interface/fov.rs b/crates/horizon-client/src/game/interface/fov.rs
+index b2f9ef7..f07c6c3 100644
+--- a/crates/horizon-client/src/game/interface/fov.rs
++++ b/crates/horizon-client/src/game/interface/fov.rs
+@@ -340,7 +340,12 @@ impl Game<'_> {
+         let mut hurt = HurtBob {
+             hurt_time: p.health.hurt_animation_time as f32 - partial,
+             hurt_duration: p.health.hurt.hurt_duration,
+-            hurt_dir: p.health.hurt_dir,
++            // The view tilted to the same side for every hit until 1.19.4.
++            hurt_dir: if horizon_core::lux::older_than([1, 19, 4]) {
++                0.0
++            } else {
++                p.health.hurt_dir
++            },
+             death_time: self.death_time().map(|t| t as f32 + partial),
+         };
+         let vanilla_strength = self.settings.file.double("damageTiltStrength");
+diff --git a/crates/horizon-client/src/game/interface/sign_edit.rs b/crates/horizon-client/src/game/interface/sign_edit.rs
+index 01a117c..2496094 100644
+--- a/crates/horizon-client/src/game/interface/sign_edit.rs
++++ b/crates/horizon-client/src/game/interface/sign_edit.rs
+@@ -400,6 +400,15 @@ impl Game<'_> {
+             return false;
+         }
+         let item = &*stack.item;
++        // Wax and ink came to signs after dyes.
++        let since = match item {
++            "minecraft:honeycomb" => [1, 20, 0],
++            "minecraft:glow_ink_sac" | "minecraft:ink_sac" => [1, 17, 0],
++            _ => [0; 3],
++        };
++        if horizon_core::lux::older_than(since) {
++            return false;
++        }
+         let dye = if item.ends_with("_dye") {
+             self.res
+                 .items()
+diff --git a/crates/horizon-client/src/item_render/static_cache.rs b/crates/horizon-client/src/item_render/static_cache.rs
+index 4dc8b48..324d483 100644
+--- a/crates/horizon-client/src/item_render/static_cache.rs
++++ b/crates/horizon-client/src/item_render/static_cache.rs
+@@ -244,7 +244,7 @@ impl ItemRenderer {
+             };
+             return Some(has_tracker);
+         }
+-        Some(false)
++        Some(stack.potion_shines())
+     }
+ 
+     fn static_stack_key(&self, stack: &crate::items::ItemStack) -> Option<StaticLookup> {
+diff --git a/crates/horizon-client/src/title/preset_buttons.rs b/crates/horizon-client/src/title/preset_buttons.rs
+index e376f07..c24862e 100644
+--- a/crates/horizon-client/src/title/preset_buttons.rs
++++ b/crates/horizon-client/src/title/preset_buttons.rs
+@@ -38,6 +38,10 @@ impl Title {
+                     y = y.min(h - 128.0 - extra * 24.0);
+                 }
+                 let shift = extra * 24.0;
++                // Until 26.2, and its friends, the language and accessibility buttons were on the
++                // two sides of the last row.
++                let sides = horizon_core::lux::older_than([26, 2, 0]);
++                let last = y + shift + if sides { 84.0 } else { 96.0 };
+                 let mut buttons = vec![
+                     b(
+                         cx - 100.0,
+@@ -114,10 +118,16 @@ impl Title {
+                 ]
+                 .into_iter()
+                 .enumerate()
++                .skip(usize::from(sides))
+                 {
++                    let (x, y) = match (sides, i) {
++                        (true, 1) => (cx - 124.0, last),
++                        (true, _) => (cx + 104.0, last),
++                        (false, _) => (cx - 34.0 + i as f32 * 24.0, y + 72.0 + shift),
++                    };
+                     let mut button = b(
+-                        cx - 34.0 + i as f32 * 24.0,
+-                        y + 72.0 + shift,
++                        x,
++                        y,
+                         20.0,
+                         &lang::get_or(key, plain),
+                         id != 5 || crate::net::joins_friends(),
+@@ -131,7 +141,7 @@ impl Title {
+                 buttons.push(
+                     b(
+                         cx - 100.0,
+-                        y + 96.0 + shift,
++                        last,
+                         98.0,
+                         &lang::get_or("menu.options", "Options..."),
+                         true,
+@@ -144,7 +154,7 @@ impl Title {
+                 buttons.push(
+                     b(
+                         cx + 2.0,
+-                        y + 96.0 + shift,
++                        last,
+                         98.0,
+                         &lang::get_or("menu.quit", "Quit Game"),
+                         true,
+diff --git a/crates/horizon-core/src/lux.rs b/crates/horizon-core/src/lux.rs
+index 7009080..a8e8b96 100644
+--- a/crates/horizon-core/src/lux.rs
++++ b/crates/horizon-core/src/lux.rs
+@@ -75,6 +75,18 @@ pub fn older_than(version: [u32; 3]) -> bool {
+     *PLAYED.get_or_init(|| numbers(&edition().name)) < version
+ }
+ 
++/// Whether `item`, holding `potion` or effects of its own, shines as if enchanted: until 1.19.4
++/// every potion that did something was like that.
++pub fn potion_shines(item: &str, potion: Option<&str>, own_effects: bool) -> bool {
++    let holds = matches!(
++        item.strip_prefix("minecraft:"),
++        Some("potion" | "splash_potion" | "lingering_potion")
++    );
++    let plain = ["water", "mundane", "thick", "awkward", "empty"];
++    let does = potion.is_some_and(|id| !plain.contains(&id.trim_start_matches("minecraft:")));
++    holds && (does || own_effects) && older_than([1, 19, 4])
++}
++
+ /// `1.16.5` as numbers. What isn't one counts as the newest.
+ fn numbers(name: &str) -> [u32; 3] {
+     let mut parts = name.split('.').map(|part| part.parse().unwrap_or(u32::MAX));
+diff --git a/crates/horizon-items/src/item_data.rs b/crates/horizon-items/src/item_data.rs
+index 508cd58..07ce66d 100644
+--- a/crates/horizon-items/src/item_data.rs
++++ b/crates/horizon-items/src/item_data.rs
+@@ -1090,6 +1090,11 @@ impl ItemStack {
+     pub fn has_any_enchantments(&self) -> bool {
+         !self.enchantments().is_empty() || !self.stored_enchantments().is_empty()
+     }
++    /// See [`horizon_core::lux::potion_shines`].
++    pub fn potion_shines(&self) -> bool {
++        let own = !self.custom_potion_effects().is_empty();
++        horizon_core::lux::potion_shines(&self.item, self.potion(), own)
++    }
+     /// `ItemStack.hasFoil`: an explicit `minecraft:enchantment_glint_override`
+     /// component wins, then the item's default override (`item_glint`), then a
+     /// `Item.isFoil` (enchantments, or a compass carrying a lodestone tracker).
+@@ -1109,7 +1114,7 @@ impl ItemStack {
+             self.data()
+                 .is_some_and(|data| data.other("minecraft:lodestone_tracker").is_some()),
+             !self.enchantments().is_empty(),
+-        );
++        ) || self.potion_shines();
+         crate::properties::foil(override_glint, item_foil)
+     }
+     pub fn repair_cost(&self) -> u32 {

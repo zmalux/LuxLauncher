@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:19:53 +0000
+Subject: [PATCH 21/21] lux-prepare: the commands know the version's own
+ biomes, structures, recipes and advancements
+
+---
+ .../src/game/interface/screens.rs             |  2 +-
+ crates/lux-versions/src/lib.rs                |  2 +
+ crates/lux-versions/src/registries.rs         | 59 +++++++++++++++++++
+ 3 files changed, 62 insertions(+), 1 deletion(-)
+ create mode 100644 crates/lux-versions/src/registries.rs
+
+diff --git a/crates/horizon-client/src/game/interface/screens.rs b/crates/horizon-client/src/game/interface/screens.rs
+index c6df562..856ad1e 100644
+--- a/crates/horizon-client/src/game/interface/screens.rs
++++ b/crates/horizon-client/src/game/interface/screens.rs
+@@ -1202,7 +1202,7 @@ fn pause_button_child_id(key: &'static str, id: u8) -> std::borrow::Cow<'static,
+ mod tests {
+     use super::{
+         ADDED_PAGES, PLAYER_REPORTING, SPLIT_SETTINGS, Screen, death_buttons, icon_label,
+-        pause_buttons, pause_icon_focus_ids, pause_icons,
++        pause_buttons, pause_buttons_with_words, pause_icon_focus_ids, pause_icons,
+     };
+ 
+     #[test]
+diff --git a/crates/lux-versions/src/lib.rs b/crates/lux-versions/src/lib.rs
+index d6eda06..2b6a4f3 100644
+--- a/crates/lux-versions/src/lib.rs
++++ b/crates/lux-versions/src/lib.rs
+@@ -16,6 +16,7 @@ mod loot;
+ mod old;
+ mod output;
+ mod recipes;
++mod registries;
+ mod world;
+ 
+ use old::Old;
+@@ -501,6 +502,7 @@ pub fn prepare(request: &Request, log: Log<'_>) -> Result<(), String> {
+     creative::write(edition, &old, &output)?;
+     log("Textures, names and sounds");
+     assets::write(edition, &mut old, &output)?;
++    registries::write(&output)?;
+     let mut lux = parse(edition.lux, "lux.json")?;
+     lux["name"] = edition.version.into();
+     lux["without"] = content::without(&old, &output)?;
+diff --git a/crates/lux-versions/src/registries.rs b/crates/lux-versions/src/registries.rs
+new file mode 100644
+index 0000000..4823e43
+--- /dev/null
++++ b/crates/lux-versions/src/registries.rs
+@@ -0,0 +1,59 @@
++//! What the commands complete and accept, as `command-registries.json` lists it: the base's file
++//! names what the newest version has, such as its biomes.
++use crate::{full, output::Output};
++use serde_json::json;
++
++const FILE: &str = "command-registries.json";
++
++/// Lists again what the version's own files say: the registries that are folders of data, and what
++/// the game asks of the recipes and the advancements.
++pub fn write(output: &Output) -> Result<(), String> {
++    if !output.exists(FILE) {
++        return Ok(());
++    }
++    let mut export = output.read_json(FILE)?;
++    let ids = |folder: &str| -> Result<Vec<String>, String> {
++        let names = output.list(&format!("data/minecraft/{folder}"), ".json")?;
++        Ok(names.iter().map(|name| full(name)).collect())
++    };
++    let registries = export["by_registry"].as_object_mut();
++    for (name, entry) in registries.into_iter().flatten() {
++        let folder = name.trim_start_matches("minecraft:");
++        let own = ids(folder)?;
++        if own.is_empty() {
++            continue;
++        }
++        entry["ids"] = own.into();
++        entry["tags"] = ids(&format!("tags/{folder}"))?.into();
++    }
++    if export["learnable_recipes"].is_array() {
++        let mut learnable = Vec::new();
++        for id in ids("recipe")? {
++            let recipe = output.read_json(&file("recipe", &id))?;
++            if !recipe["type"]
++                .as_str()
++                .unwrap_or_default()
++                .contains("special")
++            {
++                learnable.push(id);
++            }
++        }
++        export["learnable_recipes"] = learnable.into();
++    }
++    if export["advancement_criteria"].is_object() {
++        let mut all = json!({});
++        for id in ids("advancement")? {
++            let advancement = output.read_json(&file("advancement", &id))?;
++            let criteria = advancement["criteria"].as_object();
++            let criteria: Vec<&String> = criteria.into_iter().flat_map(|all| all.keys()).collect();
++            all[id] = json!(criteria);
++        }
++        export["advancement_criteria"] = all;
++    }
++    output.write_json(FILE, &export)
++}
++
++fn file(folder: &str, id: &str) -> String {
++    let name = id.trim_start_matches("minecraft:");
++    format!("data/minecraft/{folder}/{name}.json")
++}

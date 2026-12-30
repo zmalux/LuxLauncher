@@ -175,6 +175,8 @@ def main():
 
     for text in ["give @s copper_ingot", "give @s netherite_ingot", "setblock ~ ~3 ~ deepslate", "summon warden", "summon ravager ~20 ~ ~", "replaceitem entity @s hotbar.0 diamond 3", "fillbiome ~ ~ ~ ~ ~ ~ plains"]:
         game.command(text)
+    # From above, and without falling.
+    game.command("gamemode spectator")
     where = game.command("locate village" if old else "locate structure #minecraft:village")
     found = re.search(r"\[?(-?\d+), ~, (-?\d+)", where)
     if found:
@@ -187,10 +189,10 @@ def main():
     snow = "snowy_tundra" if numbers < (1, 18) else "snowy_plains"
     for biome in ["badlands", "jungle", "warm_ocean", snow, "dark_forest"]:
         where = game.command(f"locatebiome minecraft:{biome}" if old else f"locate biome minecraft:{biome}", 3)
-        found = re.search(r"\[?(-?\d+), ~, (-?\d+)", where)
+        found = re.search(r"\[(-?\d+), (?:~|-?\d+), (-?\d+)", where)
         if found:
             x, z = map(int, found.groups())
-            game.go(x, 110, z)
+            game.go(x, 120, z)
             game("look 30 30")
             time.sleep(2)
             game.picture(biome)
@@ -201,6 +203,7 @@ def main():
     time.sleep(5)
     game("stats")
     game("memory")
+    game.command("gamemode creative")
     game.command("execute in minecraft:the_nether run tp @s 0 80 0", 3)
     game.ready()
     game.command("spreadplayers 0 0 0 40 under 100 false @s", 3)

@@ -1,1 +1,1 @@
-Round clouds, the sun on water and shining ores: pack 3.2.0.
+Shade that is seen, and the line around a block: pack 3.3.0.

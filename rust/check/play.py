@@ -424,6 +424,17 @@ def rays(program, resources, folder, version):
     game.picture("f3-rays", 1100)
     game("key f3 tap", quiet=True)
     game("key f1 tap", quiet=True)
+    # Shade by day, and the thin dark line around the block that is looked at.
+    game.go(x + 107.5, 161, z + 33.5)
+    for line in f"fill {x + 82} 160 {z + 30} {x + 113} 160 {z + 52} grass_block", f"fill {x + 112} 161 {z + 30} {x + 113} 168 {z + 52} dirt", f"fill {x + 105} 161 {z + 36} {x + 105} 161 {z + 38} grass_block", f"fill {x + 90} 161 {z + 50} {x + 104} 163 {z + 52} dirt":
+        game.command(line, 0)
+    game.go(x + 107.5, 161, z + 33.5)
+    game("time 2500", quiet=True)
+    game("look 34 17")
+    game("key f1 tap", quiet=True)
+    time.sleep(20)
+    game.picture("shade-rays", 1100)
+    game("key f1 tap", quiet=True)
     # The water from beside it, and a room with a window and a torch.
     game("time 1700", quiet=True)
     game.go(x - 3, 161, z - 6)

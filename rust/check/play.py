@@ -33,7 +33,7 @@ PROTOCOLS = {
 
 
 class Game:
-    def __init__(self, program, resources, folder, version, rays=False):
+    def __init__(self, program, resources, folder, version, rays=False, small=False):
         self.folder = folder
         self.endpoint = folder / "control.json"
         environment = dict(os.environ)
@@ -41,13 +41,15 @@ class Game:
             environment["HORIZON_SERVER_PROTOCOL"] = PROTOCOLS[version]
         home = folder / "home"
         home.mkdir(parents=True)
-        (home / "options.txt").write_text("onboardAccessibility:false\ntutorialStep:none\n")
+        (home / "options.txt").write_text("onboardAccessibility:false\ntutorialStep:none\n" + ("maxFps:260\nenableVsync:false\n" if small else ""))
+        if small:
+            (home / "horizon-extras.txt").write_text("luxDefaults:1\ndynamicLights:true\ndynamicFps:false\n")
         if rays:
             # On, as Auto leaves a graphics card made of software without them.
             (home / "horizon-graphics.txt").write_text("rayTracing:auto\ngraphicsApi:vulkan\n")
             (home / "horizon-extras.txt").write_text("luxDefaults:1\ndynamicLights:true\n")
             environment["LUX_SOFTWARE_RAYS"] = "1"
-        arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", *((854, "--height", 480) if rays else (1280, "--height", 720))]
+        arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", *((320, "--height", 180) if small else (854, "--height", 480) if rays else (1280, "--height", 720))]
         arguments += ["--render-distance", int(os.environ.get("LUX_DISTANCE", 8)), "--developer-single-player", "--offscreen", "--control-socket", self.endpoint]
         self.log = open(folder / "output.txt", "w", encoding="utf-8", errors="replace")
         self.process = subprocess.Popen([program, *map(str, arguments)], cwd=home, env=environment, stdout=self.log, stderr=subprocess.STDOUT)
@@ -91,7 +93,7 @@ class Game:
             self.fail(f"the game closed at: {line}")
         answer = json.loads(answer)
         if not quiet:
-            print(f"> {line}\n  {json.dumps(answer, ensure_ascii=False)[:5000 if line == 'stats' else 700]}", flush=True)
+            print(f"> {line}\n  {json.dumps(answer, ensure_ascii=False)[:5000 if line in ('stats', 'status') else 700]}", flush=True)
         return answer
 
     def press(self, words):
@@ -433,8 +435,41 @@ def rays(program, resources, folder, version):
     game.said()
 
 
+def fps(program, resources, folder, version):
+    """Where a frame's time goes with 12 chunks and no limit, in a small picture so that the graphics card made of
+    software takes the least of it."""
+    game = Game(program, resources, folder, version, small=True)
+    game.title()
+    game("open Fps 20210115 creative")
+    game.ready()
+    game("time 3000", quiet=True)
+    game.command("gamemode spectator")
+    for name, where, look in ("ground", None, "45 5"), ("high", 140, "45 20"):
+        if where:
+            game.command(f"tp @s ~ {where} ~")
+            game.ready()
+        game(f"look {look}")
+        time.sleep(8)
+        game("stats reset", quiet=True)
+        game("profile client start --seconds 8 --wall")
+        time.sleep(10)
+        game("stats")
+        game("status")
+        newest = max((folder / "home" / "reports").glob("*.hzperf"), key=lambda f: f.stat().st_mtime)
+        text = base64.b64encode(newest.read_bytes()).decode()
+        print(f"PICTURE {name}.hzperf begins")
+        for at in range(0, len(text), 3000):
+            print("PIC " + text[at:at + 3000])
+        print(f"PICTURE {name}.hzperf ends", flush=True)
+    game("quit")
+    print("exit code", game.process.wait(60))
+    game.said()
+
+
 def main():
     version, program, resources, folder = sys.argv[1], Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), Path(sys.argv[4]).resolve()
+    if "fps" in sys.argv[5:]:
+        return fps(program, resources, folder, version)
     if "rays" in sys.argv[5:]:
         return rays(program, resources, folder, version)
     start = time.time()

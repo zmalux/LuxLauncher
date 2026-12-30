@@ -62,5 +62,6 @@ jobs:
           game="$(dirname "$rust"/*/horizon-client.exe)"
           cp /d/mesa/loader/vulkan-1.dll "$game/"
           export LUX_PATIENCE=6 LUX_DISTANCE=5
-          export LUX_PACK="$(cygpath -w "$PWD/.github/rays")"
+          export LUX_PACK="$(cygpath -w "$PWD/.github/rays/pack")"
           PYTHONUTF8=1 python .github/rays/play.py 1.16.5 "$game/horizon-client.exe" "$rust/versions/1.16.5" "$RUNNER_TEMP/play" rays
+# look 2

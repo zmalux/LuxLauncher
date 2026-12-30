@@ -32,7 +32,7 @@ class Game:
         home = folder / "home"
         home.mkdir(parents=True)
         arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", 1280, "--height", 720]
-        arguments += ["--render-distance", 8, "--developer-single-player", "--control-socket", self.endpoint]
+        arguments += ["--render-distance", 8, "--developer-single-player", "--offscreen", "--control-socket", self.endpoint]
         self.log = open(folder / "output.txt", "w", encoding="utf-8", errors="replace")
         self.process = subprocess.Popen([program, *map(str, arguments)], cwd=home, env=environment, stdout=self.log, stderr=subprocess.STDOUT)
         until = time.time() + 180
@@ -64,7 +64,13 @@ class Game:
 
     def picture(self, name, wide=800):
         file = self.folder / f"{name}.png"
-        self(f"screenshot {file}", quiet=True)
+        answer = self(f"screenshot {file}", quiet=True)
+        until = time.time() + 30
+        while not file.is_file() and time.time() < until:
+            time.sleep(0.2)
+        if not file.is_file():
+            print(f"NO PICTURE {name}: {json.dumps(answer)[:600]}", flush=True)
+            return
         image = Image.open(file).convert("RGB")
         image.thumbnail((wide, wide))
         out = io.BytesIO()

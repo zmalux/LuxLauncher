@@ -1,0 +1,54 @@
+name: Rust game, played
+# Prepares each version of the Rust game from Mojang's files, as the launcher does on the player's PC, and plays it.
+# After a build, or with the last build of the branch when only the way it is played changed.
+on:
+  workflow_call:
+  push:
+    paths: [rust/check/**, .github/workflows/rust-play.yml]
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    shell: bash
+jobs:
+  play:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "LUXLAUNCHER_DATA=$RUNNER_TEMP\\data" >> "$GITHUB_ENV"
+          here="repos/$GITHUB_REPOSITORY/actions"
+          run="$(gh api "$here/artifacts?name=game&per_page=50" --jq "[.artifacts[] | select(.workflow_run.head_branch == \"$GITHUB_REF_NAME\" and (.expired | not))][0].workflow_run.id")"
+          if gh api "$here/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].name' | grep -qx game; then run="$GITHUB_RUN_ID"; fi
+          echo "The game is from run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: game
+          run-id: ${{ steps.build.outputs.run }}
+          github-token: ${{ github.token }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher
+          shared-key: live-rust
+          cache-on-failure: true
+      - working-directory: launcher
+        run: |
+          export LUX_RUST_GAME="$(cygpath -w "$PWD/../luxlauncher-rust-windows-x64.zip")"
+          cargo test -- --ignored --nocapture live::opens_the_rust_game
+      - run: pip install pillow
+      - run: |
+          rust="$(cygpath "$LUXLAUNCHER_DATA")/Rust"
+          game="$(dirname "$rust"/*/horizon-client.exe)"
+          failed=0
+          for version in 1.16.5 26.4.1; do
+            resources="$rust/versions/$version"; [[ $version == 26.4.1 ]] && resources="$rust/resources"
+            PYTHONUTF8=1 python rust/check/play.py $version "$game/horizon-client.exe" "$resources" "$RUNNER_TEMP/play-$version" || failed=1
+          done
+          exit $failed

@@ -1,0 +1,554 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:25:45 +0000
+Subject: [PATCH 40/42] Ray tracing: 16x relief on every block from its own
+ texture, and light and shadows from what is held
+
+---
+ .../assets/lux/ray_tracing/common.wgsl        | 17 +++-
+ .../lux/ray_tracing/horizon-shaders.toml      | 39 ++++++++-
+ .../assets/lux/ray_tracing/material.wgsl      | 82 +++++++++++++++++--
+ .../assets/lux/ray_tracing/post/compose.wgsl  | 36 ++++----
+ .../assets/lux/ray_tracing/post/direct.wgsl   | 77 +++++++++++------
+ .../assets/lux/ray_tracing/rays.wgsl          | 52 ++++++++++--
+ .../assets/lux/ray_tracing/solid.wgsl         | 24 +++++-
+ 7 files changed, 271 insertions(+), 56 deletions(-)
+
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/common.wgsl b/crates/horizon-client/assets/lux/ray_tracing/common.wgsl
+index 5fe396f..47af22e 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/common.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/common.wgsl
+@@ -5,7 +5,7 @@ override fog_amount: f32 = 1.0;
+ 
+ const PI: f32 = 3.14159265;
+ // Torch light, and how strong a block's own glow is beside white.
+-const WARM: vec3<f32> = vec3<f32>(1.0, 0.57, 0.27);
++const WARM: vec3<f32> = vec3<f32>(1.0, 0.62, 0.33);
+ const GLOW: f32 = 3.2;
+ 
+ fn squared(x: f32) -> f32 {
+@@ -147,6 +147,21 @@ fn through_air(color: vec3<f32>, position: vec3<f32>) -> vec3<f32> {
+     return mix(color, far, max(haze, engine));
+ }
+ 
++// Any two directions across `normal`.
++fn across(normal: vec3<f32>) -> mat2x3<f32> {
++    let other = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(normal.x) > 0.7);
++    let side = normalize(cross(normal, other));
++    return mat2x3<f32>(side, cross(normal, side));
++}
++
++// A block's glow and which way one texel of it leans, in one number: 8 bits each, which a float holds whole.
++const MOST_GLOW: f32 = 8.0;
++fn keep_detail(normal: vec3<f32>, detail: vec3<f32>, glow: f32) -> f32 {
++    let sides = across(normal);
++    let lean = round(clamp(vec2<f32>(dot(detail, sides[0]), dot(detail, sides[1])), vec2<f32>(-1.0), vec2<f32>(1.0)) * 127.0) + 127.0;
++    return round(sqrt(clamp(glow / MOST_GLOW, 0.0, 1.0)) * 255.0) * 65536.0 + lean.x * 256.0 + lean.y;
++}
++
+ // Where `uv` and `depth` are, camera-relative.
+ fn place_of(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+     let view = frame.projection_inverse * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, max(depth, 1e-7), 1.0);
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+index a7424bc..082c8a6 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
++++ b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+@@ -1,7 +1,7 @@
+ schema = 1
+ id = "luxlauncher_ray_tracing"
+ name = "LuxLauncher Ray Tracing"
+-version = "3.0.1"
++version = "3.1.0"
+ api = "0.2"
+ description = "Ray traced sun, moon and torches, light through coloured glass, mirrors, clear water and glowing blocks. For NVIDIA RTX and AMD with ray tracing."
+ authors = ["LuxLauncher"]
+@@ -178,8 +178,33 @@ sprites = ["block/iron_ore", "block/gold_ore", "block/diamond_ore", "block/emera
+ id = "shining"
+ sprites = ["block/*_concrete", "block/*_terracotta"]
+ 
++[[tags]]
++id = "trim"
++sprites = ["block/iron_bars", "block/iron_door_*", "block/iron_trapdoor", "block/anvil*", "block/chipped_anvil_top", "block/damaged_anvil_top", "block/chain", "block/iron_chain", "block/lantern", "block/soul_lantern", "block/cauldron_*", "block/hopper_*", "block/rail*", "block/powered_rail*", "block/detector_rail*", "block/activator_rail*", "block/raw_iron_block", "block/heavy_core", "block/bell_*", "block/lightning_rod", "block/*_copper_bulb", "block/*_copper_grate"]
++
++[[tags]]
++id = "wood"
++sprites = ["block/*_planks", "block/bookshelf", "block/crafting_table_*", "block/stripped_*", "block/barrel_*", "block/lectern_*"]
++
++# What gives a light of its own colour in the hand.
++[[entity_materials]]
++id = 1
++items = ["soul_torch", "soul_lantern", "soul_campfire"]
++
++[[entity_materials]]
++id = 2
++items = ["redstone_torch"]
++
++[[entity_materials]]
++id = 3
++items = ["sea_lantern", "beacon", "conduit", "nether_star", "glow_ink_sac", "glow_lichen"]
++
++[[entity_materials]]
++id = 4
++items = ["end_rod", "crying_obsidian", "respawn_anchor", "ender_chest", "end_crystal"]
++
+ [[lights]]
+-color = [1.0, 0.76, 0.47]
++color = [1.0, 0.80, 0.54]
+ blocks = ["torch", "wall_torch", "lantern", "campfire", "fire", "glowstone", "jack_o_lantern", "shroomlight", "lava_cauldron", "furnace", "blast_furnace", "smoker", "redstone_lamp"]
+ 
+ [[lights]]
+@@ -228,6 +253,16 @@ min = 0.0
+ max = 1.0
+ step = 0.05
+ 
++[[options]]
++id = "relief_depth"
++name = "Relief"
++description = "How deep the 16x relief of every block is, made from its own texture: 0 is flat."
++type = "float"
++default = 1.0
++min = 0.0
++max = 2.0
++step = 0.1
++
+ [[options]]
+ id = "glowing"
+ name = "Glowing blocks"
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/material.wgsl b/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+index 9962c28..091bf3a 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+@@ -1,5 +1,6 @@
+ // LuxLauncher Ray Tracing: blocks as light finds them, and water.
+ override reflections: f32 = 1.0;
++override relief_depth: f32 = 1.0;
+ 
+ // How still water leans at `at`, a place in the world.
+ fn waves(at: vec2<f32>) -> vec2<f32> {
+@@ -88,26 +89,95 @@ fn glass(input: MaterialInput) -> Look {
+     return Look(paint * light, alpha, reflect(view, input.normal), clamp(part, 0.0, 1.0));
+ }
+ 
++// How high a texel stands: what is painted dark lies deep.
++fn height_at(uv: vec2<f32>, own: f32) -> f32 {
++    let paint = block_texture_level(fract(uv), 0.0);
++    return select(own, sqrt(dot(paint.rgb, frame.luminance)), paint.a > 0.5);
++}
++
++struct Relief {
++    detail: vec3<f32>,
++    open: f32,
++    height: f32,
++    level: f32,
++}
++
++// The relief of a block, from its own texture whatever it is: each of its 16 by 16 texels leans by those beside it, and
++// has edges where they are lower or higher.
++fn relief(input: MaterialInput) -> Relief {
++    let size = block_texture_size();
++    let lod = block_texture_lod();
++    let near = (1.0 - smoothstep(0.3, 1.8, lod)) * relief_depth;
++    let own = sqrt(dot(input.albedo.rgb, frame.luminance));
++    // Plants stand crosswise and are lit as the ground is.
++    let side = abs(input.normal);
++    if near <= 0.0 || input.fluid != 0u || max(side.x, max(side.y, side.z)) < 0.98 {
++        return Relief(input.normal, 1.0, own, own);
++    }
++    let across_uv = cross(input.normal, input.tangent.xyz) * input.tangent.w;
++    let one = 1.0 / size;
++    let at = (floor(input.uv * size) + 0.5) * one;
++    let here = height_at(at, own);
++    let left = height_at(at - vec2<f32>(one.x, 0.0), here);
++    let right = height_at(at + vec2<f32>(one.x, 0.0), here);
++    let above = height_at(at - vec2<f32>(0.0, one.y), here);
++    let below = height_at(at + vec2<f32>(0.0, one.y), here);
++    let level = (left + right + above + below + here) * 0.2;
++    let inside = fract(input.uv * size) - 0.5;
++    let toward = select(vec2<f32>(-1.0), vec2<f32>(1.0), inside > vec2<f32>(0.0));
++    let beside = select(vec2<f32>(left, above), vec2<f32>(right, below), inside > vec2<f32>(0.0));
++    let edge = smoothstep(vec2<f32>(0.22), vec2<f32>(0.42), abs(inside)) * (1.0 - smoothstep(0.0, 0.8, lod));
++    let slope = vec2<f32>(right - left, below - above) * 0.9 + (beside - here) * toward * edge * 2.6;
++    var lean = -slope * near;
++    let open = 1.0 - clamp((level - here) * 2.2, 0.0, 0.45) * near;
++    let long = length(lean);
++    lean *= min(long, 0.62) / max(long, 0.0001);
++    let detail = input.normal * sqrt(1.0 - dot(lean, lean)) + input.tangent.xyz * lean.x + across_uv * lean.y;
++    return Relief(normalize(detail), open, here, level);
++}
++
+ fn material(input: MaterialInput) -> Surface {
+     if input.fluid != 1u && !input.translucent {
+         let base = base_color(input.albedo.rgb, input.shaded_tint.rgb, input.normal, input.emission);
+         let glow = own_glow(input.albedo.rgb, input.emission, input.tags);
+-        // Metal and polished stone reflect, and so does what the rain made wet.
+-        var gloss = 0.0;
++        let form = relief(input);
++        var detail = form.detail;
++        // What stands out is worn smooth and what lies deep is rough.
++        let worn = clamp((form.height - form.level) * 1.5, -0.25, 0.25);
++        // Metal and polished stone reflect, and so does what the rain made wet. The rest shines a little in the sun.
++        var gloss = 0.16 + worn * 0.4;
++        var metal = false;
+         if (input.tags & MIRROR) != 0u {
+             gloss = 1.0;
++            metal = true;
++            detail = input.normal;
+         } else if (input.tags & METAL) != 0u {
+-            gloss = 0.92;
++            gloss = 0.88 + worn * 0.3;
++            metal = true;
++            detail = normalize(mix(input.normal, detail, 0.35));
++        } else if (input.tags & TRIM) != 0u {
++            gloss = 0.66 + worn * 0.4;
++            metal = true;
+         } else if (input.tags & (POLISHED | ICE)) != 0u {
+-            gloss = 0.7;
++            gloss = 0.7 + worn * 0.4;
++            detail = normalize(mix(input.normal, detail, 0.3));
++        } else if (input.tags & ORE) != 0u {
++            // The gems and not the stone around them.
++            let most = max(base.r, max(base.g, base.b));
++            let least = min(base.r, min(base.g, base.b));
++            gloss = mix(gloss, 0.7, smoothstep(0.25, 0.55, (most - least) / max(most, 0.02)) * smoothstep(0.02, 0.2, most));
++        } else if (input.tags & WOOD) != 0u {
++            gloss = 0.38 + worn * 0.5;
+         }
+         if frame.wetness > 0.0 && input.normal.y > 0.9 && input.light.y > 0.9 && frame.precipitation == 1u {
+             let place = input.position.xz + fract(frame.camera_position.xz / 256.0) * 256.0;
+             let puddle = smoothstep(0.42, 0.62, puffs(vec3<f32>(place * 0.31, 5.0)));
+             gloss = max(gloss, frame.wetness * (0.14 + 0.62 * puddle));
++            // Water fills what lies deep.
++            detail = normalize(mix(detail, input.normal, puddle * frame.wetness));
+         }
+-        set_surface(input.normal, gloss, glow);
+-        set_surface_albedo(base, input.light, 1.0);
++        set_surface(input.normal, clamp(gloss, 0.0, 1.0) + select(0.0, 2.0, metal), keep_detail(input.normal, detail, glow));
++        set_surface_albedo(base, input.light, form.open);
+         let lit = base * (plain_light(input.normal, input.light) + glow);
+         return Surface(vec4<f32>(through_air(lit, input.position), 1.0));
+     }
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl b/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl
+index 96611d8..3bfb1f7 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl
+@@ -27,17 +27,17 @@ fn bounced(uv: vec2<f32>, normal: vec3<f32>, distance: f32) -> vec3<f32> {
+ }
+ 
+ // Direct light without the grain that is left, over points on the same face.
+-fn direct(texel: vec2<i32>, solid: Solid) -> vec3<f32> {
++fn direct(texel: vec2<i32>, solid: Solid) -> vec4<f32> {
+     let size = vec2<i32>(textureDimensions(direct_light));
+-    var sum = vec3<f32>(0.0);
++    var sum = vec4<f32>(0.0);
+     var weights = 0.0;
+     for (var y = -1; y <= 1; y++) {
+         for (var x = -1; x <= 1; x++) {
+             let at = clamp(texel + vec2<i32>(x, y), vec2<i32>(0), size - 1);
+             let apart = abs(solid_depth(at) / solid.depth - 1.0);
+-            let same = f32(dot(solid_normal(at).xyz, solid.normal) > 0.9);
++            let same = f32(dot(solid_detail(at), solid.detail) > 0.975);
+             let weight = exp(-f32(x * x + y * y) * 0.6) * max(1.0 - apart * 30.0, 0.0) * same + 0.00001;
+-            sum += textureLoad(direct_light, at, 0).rgb * weight;
++            sum += textureLoad(direct_light, at, 0) * weight;
+             weights += weight;
+         }
+     }
+@@ -58,23 +58,31 @@ fn post(input: PostInput) -> vec4<f32> {
+     if solid.present && near > 0.0 {
+         let normal = solid.normal;
+         let plain = plain_light(normal, solid.light);
+-        var light = bounced(input.uv, normal, distance) * 0.9 + deep_light() * 0.5 + direct(texel, solid);
++        let straight = direct(texel, solid);
++        // What leans up sees more of the sky, and what lies deep less of everything.
++        let around = solid.open * (1.0 + 0.6 * (solid.detail.y - normal.y));
++        var light = (bounced(input.uv, normal, distance) * 0.9 + deep_light() * 0.5) * around + straight.rgb;
+         // What gives light without being a block of its own, like lava, still counts a little.
+         light += block_level(solid.light.x) * 0.22;
+         var lit = solid.albedo * (mix(plain, light, near) + solid.glow);
+-        if solid.smoothness > 0.02 && reflections > 0.0 {
+-            // A wet block's is rough, and that of metal, mirrors and polished stone as sharp as the world.
+-            let rough = max(0.6 - solid.smoothness, 0.0) * 0.12;
+-            let sides = across(normal);
++        // The spot of the sun or a torch on it, in the colour of its light, and of the metal it is on.
++        let hue = straight.rgb / max(dot(straight.rgb, frame.luminance), 0.001);
++        lit += min(hue, vec3<f32>(3.0)) * straight.a * select(vec3<f32>(1.0), solid.albedo * 1.15 + 0.12, solid.metal) * near;
++        let shines = smoothstep(0.46, 0.62, solid.smoothness);
++        if shines > 0.0 && reflections > 0.0 {
++            // Each texel throws it its own way, a wet block's roughly and that of metal, mirrors and polished stone sharply.
++            let rough = squared(1.0 - solid.smoothness) * 0.2;
++            let sides = across(solid.detail);
+             let turn = dither(input.pixel, 3.0) * 2.0 * PI;
+             let out = sqrt(dither(input.pixel, 4.0)) * rough;
+-            let mirror = normalize(reflect(view, normal) + (sides[0] * cos(turn) + sides[1] * sin(turn)) * out);
++            var mirror = normalize(reflect(view, solid.detail) + (sides[0] * cos(turn) + sides[1] * sin(turn)) * out);
++            mirror = normalize(mirror + normal * max(0.02 - dot(mirror, normal), 0.0));
+             let seen = mirrored(position + normal * (0.01 + 0.0012 * distance), mirror, solid.light.y).rgb;
+-            let along = pow(1.0 - clamp(-dot(view, normal), 0.0, 1.0), 4.0);
+-            let metal = smoothstep(0.84, 0.92, solid.smoothness);
+-            let whole = smoothstep(0.93, 1.0, solid.smoothness);
++            let along = pow(1.0 - clamp(-dot(view, solid.detail), 0.0, 1.0), 4.0);
++            let metal = f32(solid.metal);
++            let whole = smoothstep(0.96, 1.0, solid.smoothness) * metal;
+             let stone = (0.05 + 0.42 * squared(solid.smoothness)) * (1.0 - along) + along;
+-            let part = mix(mix(stone * solid.smoothness, 0.62 + 0.38 * along, metal), 0.97, whole) * reflections * near;
++            let part = mix(mix(stone * solid.smoothness, 0.62 + 0.38 * along, metal), 0.97, whole) * shines * reflections * near;
+             let paint = mix(mix(vec3<f32>(1.0), solid.albedo * 1.15 + 0.12, metal), vec3<f32>(1.0), whole);
+             lit = mix(lit, seen * paint, clamp(part, 0.0, 1.0));
+         }
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/post/direct.wgsl b/crates/horizon-client/assets/lux/ray_tracing/post/direct.wgsl
+index 9d67a29..06684d9 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/post/direct.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/post/direct.wgsl
+@@ -29,12 +29,33 @@ fn ray_step(c: RayCandidate, state: ptr<function, RayState>) -> u32 {
+     return RAY_PASS;
+ }
+ 
+-fn from_sun(pixel: vec2<f32>, origin: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
++// The spot of light that a surface throws back at the camera, beside what it scatters.
++fn glint(solid: Solid, view: vec3<f32>, light: vec3<f32>) -> f32 {
++    let facing = dot(solid.detail, light);
++    if facing <= 0.0 {
++        return 0.0;
++    }
++    let rough = clamp(squared(1.0 - solid.smoothness), 0.03, 1.0);
++    let middle = normalize(light - view);
++    let near = max(dot(solid.detail, middle), 0.0);
++    let spread = squared(rough);
++    let spot = spread / squared(near * near * (spread - 1.0) + 1.0);
++    let along = pow(1.0 - max(dot(light, middle), 0.0), 5.0);
++    let base = select(0.04, 0.6, solid.metal);
++    return min(spot * (base + (1.0 - base) * along) * 0.25 / max(rough, 0.25), 6.0) * facing;
++}
++
++fn from_sun(pixel: vec2<f32>, position: vec3<f32>, solid: Solid, view: vec3<f32>) -> vec4<f32> {
+     let light = frame.light_direction;
+-    let facing = dot(normal, light);
+-    if frame.has_skylight == 0u || light.y <= 0.0 || facing <= 0.0 {
+-        return vec3<f32>(0.0);
++    // Plants let the light through, so what counts for them is how high the sun is.
++    let side = abs(solid.normal);
++    let plant = max(side.x, max(side.y, side.z)) < 0.98;
++    let facing = select(max(dot(solid.detail, light), 0.0), 0.35 + 0.55 * light.y, plant);
++    if frame.has_skylight == 0u || light.y <= 0.0 || (!plant && (facing <= 0.0 || dot(solid.normal, light) <= 0.0)) {
++        return vec4<f32>(0.0);
+     }
++    let away = 0.008 + 0.0012 * length(position);
++    let origin = position + select(solid.normal, light * 2.0, plant) * away;
+     // Somewhere on the sun, for edges that soften away from what casts them.
+     let turn = dither(pixel, 0.0) * 2.0 * PI;
+     let out = sqrt(dither(pixel, 1.0)) * 0.014 * softness;
+@@ -48,7 +69,8 @@ fn from_sun(pixel: vec2<f32>, origin: vec3<f32>, normal: vec3<f32>) -> vec3<f32>
+         let line = 1.0 - abs(puffs(vec3<f32>(place * 0.9, frame.time * 0.5)) + puffs(vec3<f32>(place.yx * 1.3, frame.time * 0.4 + 7.0)) - 1.0);
+         state.light *= vec3<f32>(0.42, 0.74, 0.84) * (0.55 + 1.1 * pow(line, 7.0));
+     }
+-    return body_light() * facing * state.light;
++    let comes = body_light() * state.light;
++    return vec4<f32>(comes * facing, dot(comes, frame.luminance) * select(glint(solid, view, light), 0.0, plant));
+ }
+ 
+ // How far along `direction` a ray from `origin` enters the block around `center`.
+@@ -59,25 +81,26 @@ fn block_entry(origin: vec3<f32>, direction: vec3<f32>, center: vec3<f32>) -> f3
+     return max(max(near.x, near.y), near.z);
+ }
+ 
+-fn strength(source: RayLight, origin: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+-    let to = source.position - origin;
+-    let distance = max(length(to), 0.05);
+-    let left = max(1.0 - distance / max(source.level, 0.001), 0.0);
+-    let facing = max(dot(normal, to / distance), 0.0);
+-    return source.color * left * left * facing * (0.55 + 3.0 / (1.0 + distance * distance * 0.35));
+-}
+-
+ // Of all the lights near a point, one is chosen by what it would give, and stands for the rest.
+-fn from_blocks(pixel: vec2<f32>, origin: vec3<f32>, position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
++fn from_blocks(pixel: vec2<f32>, origin: vec3<f32>, position: vec3<f32>, solid: Solid, view: vec3<f32>) -> vec4<f32> {
+     let near = ray_lights_near(position);
+     var all_of_them = 0.0;
+     var chosen = vec3<f32>(0.0);
+     var weight = 0.0;
+     var center = vec3<f32>(0.0);
++    var in_hand = false;
+     var chance = dither(pixel, 2.0);
+-    for (var i = 0u; i < min(near.y, 16u); i++) {
+-        let source = ray_light(ray_light_at(near.x + i));
+-        let gives = strength(source, origin, normal);
++    let held_ones = min(frame.dynamic_light_count, 6u);
++    for (var i = 0u; i < min(near.y, 16u) + held_ones; i++) {
++        let held = i < held_ones;
++        var source: Held;
++        if held {
++            source = held_light(i);
++        } else {
++            let block = ray_light(ray_light_at(near.x + i - held_ones));
++            source = Held(block.position, block.level, block.color);
++        }
++        let gives = reaches(source.position - origin, source.level, source.color, solid.detail);
+         let much = dot(gives, vec3<f32>(0.34));
+         if much <= 0.0 {
+             continue;
+@@ -89,20 +112,25 @@ fn from_blocks(pixel: vec2<f32>, origin: vec3<f32>, position: vec3<f32>, normal:
+             chosen = gives;
+             weight = much;
+             center = source.position;
++            in_hand = held;
+         } else {
+             chance = (chance - share) / max(1.0 - share, 0.0001);
+         }
+     }
+     if all_of_them <= 0.002 {
+-        return vec3<f32>(0.0);
++        return vec4<f32>(0.0);
+     }
+     let spread = vec3<f32>(dither(pixel, 5.0), dither(pixel, 6.0), dither(pixel, 7.0)) - 0.5;
+-    let direction = normalize(center + spread * 0.25 - origin);
+-    let reach = block_entry(origin, direction, center) - 0.02;
++    let to = center + spread * select(0.25, 0.10, in_hand) - origin;
++    let direction = normalize(to);
++    // A block ends the ray at its side, and what is held has no block around it.
++    let reach = select(block_entry(origin, direction, center) - 0.02, length(to) - 0.02, in_hand);
+     if reach > 0.0 && trace_any(origin, direction, reach) {
+-        return vec3<f32>(0.0);
++        return vec4<f32>(0.0);
+     }
+-    return chosen * (all_of_them / weight) * torchlight * 1.5;
++    let comes = chosen * (all_of_them / weight) * torchlight * 1.5;
++    let facing = max(dot(solid.detail, direction), 0.05);
++    return vec4<f32>(comes, dot(comes, frame.luminance) / facing * glint(solid, view, direction));
+ }
+ 
+ fn post(input: PostInput) -> vec4<f32> {
+@@ -117,7 +145,8 @@ fn post(input: PostInput) -> vec4<f32> {
+     if max(abs(position.x), abs(position.z)) > frame.ray_distance {
+         return vec4<f32>(0.0);
+     }
++    let view = normalize(position);
+     let origin = position + solid.normal * (0.008 + 0.0012 * length(position));
+-    let sun = from_sun(input.pixel, origin, solid.normal);
+-    return vec4<f32>(sun + from_blocks(input.pixel, origin, position, solid.normal), 1.0);
++    // The light on it, and beside it how much of it is thrown right back.
++    return from_sun(input.pixel, position, solid, view) + from_blocks(input.pixel, origin, position, solid, view);
+ }
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl b/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl
+index 80259df..691a715 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl
+@@ -16,6 +16,8 @@ const STAINED: u32 = 16u;
+ const ICE: u32 = 32u;
+ const ORE: u32 = 64u;
+ const SHINING: u32 = 128u;
++const TRIM: u32 = 256u;
++const WOOD: u32 = 512u;
+ override glowing: f32 = 1.0;
+ 
+ // How much a texel gives of its own colour: what Minecraft lights, the gems of an ore, and bright concrete and
+@@ -34,6 +36,45 @@ fn own_glow(albedo: vec3<f32>, emission: f32, tags: u32) -> f32 {
+     return glow * glowing;
+ }
+ 
++// A torch or anything else that shines, in a hand, on the ground or on fire.
++struct Held {
++    position: vec3<f32>,
++    level: f32,
++    color: vec3<f32>,
++}
++
++fn held_light(i: u32) -> Held {
++    let kept = frame.dynamic_lights[i];
++    var held = Held(kept.xyz, kept.w, vec3<f32>(1.0, 0.66, 0.36));
++    if frame.first_person == 1u && dot(kept.xz, kept.xz) < 0.1 && abs(kept.y) < 1.3 {
++        // The player's own: at the hand and not before the eyes, so that its shadows are seen. It stays inside the
++        // room that a player takes, where no block is.
++        let right = frame.view_inverse[0].xyz;
++        let flat_right = normalize(vec3<f32>(right.x, 0.0, right.z) + vec3<f32>(1e-5, 0.0, 0.0));
++        let hand = select(-1.0, 1.0, (frame.held_item.x != 0u || frame.held_item.y == 0u) == (frame.right_handed == 1u));
++        held.position = flat_right * hand * 0.24 + vec3<f32>(0.0, min(kept.y, -0.12), 0.0);
++        let item = max(frame.held_item.x, frame.held_item.y);
++        if item == 1u {
++            held.color = vec3<f32>(0.2, 0.55, 1.0);
++        } else if item == 2u {
++            held.color = vec3<f32>(1.0, 0.30, 0.20);
++        } else if item == 3u {
++            held.color = vec3<f32>(0.62, 0.92, 1.0);
++        } else if item == 4u {
++            held.color = vec3<f32>(0.80, 0.55, 1.0);
++        }
++    }
++    return held;
++}
++
++// What a light gives to a face, before anything stands between them.
++fn reaches(to: vec3<f32>, level: f32, color: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
++    let distance = max(length(to), 0.05);
++    let left = max(1.0 - distance / max(level, 0.001), 0.0);
++    let facing = max(dot(normal, to / distance), 0.0);
++    return color * left * left * facing * (0.55 + 3.0 / (1.0 + distance * distance * 0.35));
++}
++
+ // The light of what a ray met, with a ray of its own to the sun.
+ fn met(hit: RayHit) -> vec3<f32> {
+     let base = base_color(hit.albedo.rgb, hit.shaded_tint.rgb, hit.normal, hit.emission);
+@@ -44,6 +85,10 @@ fn met(hit: RayHit) -> vec3<f32> {
+             light += body_light() * facing;
+         }
+     }
++    for (var i = 0u; i < min(frame.dynamic_light_count, 4u); i++) {
++        let held = held_light(i);
++        light += reaches(held.position - hit.position, held.level, held.color, hit.normal);
++    }
+     return base * (light + own_glow(hit.albedo.rgb, hit.emission, hit.tags));
+ }
+ 
+@@ -58,10 +103,3 @@ fn mirrored(origin: vec3<f32>, direction: vec3<f32>, sky: f32) -> vec4<f32> {
+     color = mix(color, veil.rgb, veil.a);
+     return vec4<f32>(mix(deep_light() * 0.4, color, smoothstep(0.1, 0.6, sky)), 0.0);
+ }
+-
+-// Any two directions across `normal`.
+-fn across(normal: vec3<f32>) -> mat2x3<f32> {
+-    let other = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(normal.x) > 0.7);
+-    let side = normalize(cross(normal, other));
+-    return mat2x3<f32>(side, cross(normal, side));
+-}
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl b/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
+index 5b16c68..f20fac8 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
+@@ -2,9 +2,14 @@
+ struct Solid {
+     present: bool,
+     depth: f32,
++    // The face's, and that of the texel on it.
+     normal: vec3<f32>,
++    detail: vec3<f32>,
+     smoothness: f32,
++    metal: bool,
+     glow: f32,
++    // How much of the light around gets into the texel.
++    open: f32,
+     albedo: vec3<f32>,
+     light: vec2<f32>,
+ }
+@@ -31,6 +36,21 @@ fn solid_at(texel: vec2<i32>) -> Solid {
+     let kept = bitcast<vec4<f32>>(textureLoad(scene_surface, texel, 0));
+     let paint = textureLoad(scene_albedo, texel, 0);
+     let light = unpack4x8unorm(paint.y);
+-    return Solid(normal.w > 0.5 && light.w > 0.5, solid_depth(texel), normal.xyz, kept.y, kept.z,
+-        unpack4x8unorm(paint.x).rgb, light.xy);
++    let color = unpack4x8unorm(paint.x);
++    let metal = kept.y >= 2.0;
++    let glow = floor(kept.z / 65536.0) / 255.0;
++    return Solid(normal.w > 0.5 && light.w > 0.5, solid_depth(texel), normal.xyz, leaning(normal.xyz, kept.z),
++        kept.y - select(0.0, 2.0, metal), metal, glow * glow * MOST_GLOW, color.a, color.rgb, light.xy);
++}
++
++fn leaning(normal: vec3<f32>, kept: f32) -> vec3<f32> {
++    let low = kept - floor(kept / 65536.0) * 65536.0;
++    let high = floor(low / 256.0);
++    let lean = (vec2<f32>(high, low - high * 256.0) - 127.0) / 127.0;
++    let sides = across(normal);
++    return normalize(sides[0] * lean.x + sides[1] * lean.y + normal * sqrt(max(1.0 - dot(lean, lean), 0.01)));
++}
++
++fn solid_detail(texel: vec2<i32>) -> vec3<f32> {
++    return leaning(solid_normal(texel).xyz, bitcast<vec4<f32>>(textureLoad(scene_surface, texel, 0)).z);
+ }

@@ -471,6 +471,12 @@ def main():
     time.sleep(1.5)
     game.picture("f3", 1280)
     game("key f3 tap")
+    # What a torch in the hand lights at night, without ray tracing.
+    game("time 18000", quiet=True)
+    game.command("replaceitem entity @s weapon.mainhand torch" if numbers < (1, 17) else "item replace entity @s weapon.mainhand with torch")
+    time.sleep(2)
+    game.picture("held")
+    game("time 3000", quiet=True)
     game("open-inventory")
     time.sleep(1)
     game("ui")

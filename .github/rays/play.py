@@ -47,7 +47,7 @@ class Game:
             api = "graphicsApi:vulkan\n" if rays == "vulkan" else ""
             (home / "horizon-graphics.txt").write_text("rayTracing:on\n" + api)
             if os.environ.get("LUX_PACK"):
-                shutil.copytree(os.environ["LUX_PACK"], home / "shaderpacks" / "LuxLauncher Ray Tracing")
+                shutil.copytree(os.environ["LUX_PACK"], home / "shaderpacks" / "Lux Look")
         arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", *((854, "--height", 480) if rays == "vulkan" else (1280, "--height", 720))]
         arguments += ["--render-distance", int(os.environ.get("LUX_DISTANCE", 8)), "--developer-single-player", "--offscreen", "--control-socket", self.endpoint]
         self.log = open(folder / "output.txt", "w", encoding="utf-8", errors="replace")
@@ -196,9 +196,12 @@ def rays(program, resources, folder, version, kind=True):
     game("look 0 22")
 
     def views(kind):
-        for name, hour in ("day", 1700), ("night", 18000):
+        for name, hour, look in ("day", 1700, "0 22"), ("sunset", 12300, "-90 2"), ("night", 18000, "0 22"), ("sky", 3000, "-60 -28"):
+            if kind == "plain" and name in ("sunset", "sky"):
+                continue
             game(f"time {hour}", quiet=True)
-            time.sleep(6)
+            game(f"look {look}", quiet=True)
+            time.sleep(6 if kind == "plain" else 25)
             game.picture(f"{name}-{kind}", 1100)
         game("stats reset", quiet=True)
         time.sleep(4)
@@ -220,7 +223,7 @@ def rays(program, resources, folder, version, kind=True):
             for item in part:
                 yield from widgets(item)
 
-    pack = next((w["id"] for w in widgets(screen) if "LuxLauncher Ray" in json.dumps(w)), None)
+    pack = next((w["id"] for w in widgets(screen) if "Lux Look" in json.dumps(w)), None)
     if pack is None:
         game.fail("the pack is not in the list")
     game(f"click {pack}")

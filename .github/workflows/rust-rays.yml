@@ -64,4 +64,4 @@ jobs:
           export LUX_PATIENCE=6 LUX_DISTANCE=5
           export LUX_PACK="$(cygpath -w "$PWD/.github/rays/pack")"
           PYTHONUTF8=1 python .github/rays/play.py 1.16.5 "$game/horizon-client.exe" "$rust/versions/1.16.5" "$RUNNER_TEMP/play" rays
-# look 3
+# look 4

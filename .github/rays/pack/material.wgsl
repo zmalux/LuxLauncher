@@ -1,6 +1,6 @@
 // LuxLauncher Ray Tracing: every block is as the game draws it, and water also reflects what a ray
 // off it meets.
-override mirror: f32 = 0.8;
+override mirror: f32 = 0.9;
 
 // How far a reflected ray looks, in blocks.
 const REACH: f32 = 96.0;
@@ -53,6 +53,6 @@ fn material(input: MaterialInput) -> Surface {
     }
     // Water reflects little from above and nearly everything along it (Schlick).
     let along = 1.0 - clamp(-dot(view, normal), 0.0, 1.0);
-    let part = clamp(0.1 + 0.9 * pow(along, 4.0), 0.0, 1.0) * mirror;
+    let part = clamp(0.16 + 0.84 * pow(along, 4.0), 0.0, 1.0) * mirror;
     return Surface(vec4<f32>(mix(lit.rgb, seen, part), mix(lit.a, 1.0, part)));
 }

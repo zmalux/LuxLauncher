@@ -234,7 +234,7 @@ def rays(program, resources, folder, version, kind=True):
     time.sleep(10)
     views("rays")
     if village and kind == "vulkan":
-        game("time 700", quiet=True)
+        game("time 400", quiet=True)
         game.go(int(village[1]) - 20, 78, int(village[2]) - 20)
         game("look -45 15")
         time.sleep(20)

@@ -1,8 +1,8 @@
 // LuxLauncher Ray Tracing: what light reaches each point. rgb is what torches and other blocks
 // give, and alpha how much of the sun or the moon it sees.
-override shadows: f32 = 0.65;
+override shadows: f32 = 0.8;
 override softness: f32 = 0.5;
-override torches: f32 = 0.7;
+override torches: f32 = 1.0;
 
 const REACH: f32 = 256.0;
 

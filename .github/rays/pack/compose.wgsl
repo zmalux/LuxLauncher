@@ -1,6 +1,6 @@
 // LuxLauncher Ray Tracing: the light on the picture.
-override shadows: f32 = 0.65;
-override torches: f32 = 0.7;
+override shadows: f32 = 0.8;
+override torches: f32 = 1.0;
 
 // The light around a pixel, without what lies on another surface: one ray a pixel is grainy.
 fn even(pixel: vec2<i32>, depth: f32) -> vec4<f32> {
@@ -40,11 +40,13 @@ fn post(input: PostInput) -> vec4<f32> {
     let body = select(0.4, 1.0, height > 0.0) * smoothstep(0.02, 0.18, abs(height));
     let strength = body * sky * near * (1.0 - 0.8 * frame.rain) * f32(frame.dimension == 0);
     let shade = mix(vec3<f32>(1.0), vec3<f32>(0.24, 0.3, 0.44), shadows);
-    let sun = mix(vec3<f32>(1.0), vec3<f32>(1.16, 1.1, 1.0), shadows * f32(height > 0.0));
+    // Gold while the sun is low, and nearly white over the head.
+    let warm = mix(vec3<f32>(1.34, 1.04, 0.74), vec3<f32>(1.2, 1.13, 1.02), smoothstep(0.1, 0.55, height));
+    let sun = mix(vec3<f32>(1.0), warm, shadows * f32(height > 0.0));
     var color = input.color.rgb * mix(vec3<f32>(1.0), mix(shade, sun, light.a), strength);
 
     // A torch shows little in the sun, and the most in the dark.
     let day = sky * clamp(height * 3.0 + 0.2, 0.0, 1.0) * light.a;
-    color *= 1.0 + light.rgb * torches * 1.6 * near * (1.0 - 0.85 * day);
+    color *= 1.0 + light.rgb * torches * 2.2 * near * (1.0 - 0.85 * day);
     return vec4<f32>(color, input.color.a);
 }

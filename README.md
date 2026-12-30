@@ -22,7 +22,7 @@ O instalador não tem assinatura digital paga, então o Windows pode mostrar "O 
 - **Novidades de cada versão do Minecraft**, para ler dentro do launcher.
 - **Skins** com prévia, na conta Microsoft ou só no seu PC.
 - **Leve**: é escrito em Rust, abre rápido e usa pouca memória.
-- **Minecraft em Rust, da 1.16.5 até a 26.4.1**, feito a partir do [Horizon](https://github.com/horizon-rust/horizon).
+- **Minecraft em Rust**, na 26.4.1 e na 1.16.5 de verdade, com as outras versões chegando aos poucos, feito a partir do [Horizon](https://github.com/horizon-rust/horizon).
 
 | Explorar | Nova instalação |
 | --- | --- |
@@ -30,12 +30,12 @@ O instalador não tem assinatura digital paga, então o Windows pode mostrar "O 
 
 ## Minecraft em Rust
 
-O [Horizon](https://github.com/horizon-rust/horizon) é um projeto independente que reescreveu o Minecraft em Rust, feito pela equipe do Horizon e seus colaboradores. O LuxLauncher usa uma versão modificada dele, que entra também em servidores mais antigos e tem a entrada do LuxLauncher. As mudanças, o crédito e a licença estão em [`rust/`](rust/README.md).
+O [Horizon](https://github.com/horizon-rust/horizon) é um projeto independente que reescreveu o Minecraft 26.4.1 em Rust, feito pela equipe do Horizon e seus colaboradores. O LuxLauncher parte dele para fazer as outras versões em Rust, cada uma com os mundos, os blocos, os itens e as regras dela. As mudanças, o crédito e a licença estão em [`rust/`](rust/README.md).
 
-- A **26.4.1** já está em Instalações e entra em servidores de qualquer versão da 1.16.5 até a 26.4.1. Para fixar uma versão, use **Nova instalação** e escolha **Em Rust**.
-- A versão escolhida vale para os **servidores**. Os mundos de um jogador usam sempre os blocos, os mobs e as regras da 26.4.1, em todas as versões.
+- Prontas: **26.4.1** e **1.16.5**. As outras, da 1.17 à 26.4, chegam aos poucos. Em **Nova instalação**, "Em Rust" só aparece nas versões prontas.
+- As texturas, os sons e os textos de cada versão saem do seu próprio Minecraft daquela versão, que o launcher baixa da Mojang.
 - É preciso entrar com uma conta Microsoft que tenha o Minecraft: Java Edition. Essa é a regra do Horizon para todo launcher.
-- O jogo roda sem Java. O Java só é usado uma vez, para preparar os arquivos. Todas as versões usam o mesmo jogo, que ocupa cerca de 1 GB.
+- O jogo roda sem Java. O Java só é usado uma vez, para preparar os arquivos.
 - Mods de Java não funcionam nele. Servidores da 1.19 até a 1.19.2 que exigem chat assinado podem recusar as suas mensagens.
 - Não é o Horizon oficial. Problemas com ele devem vir [para cá](https://github.com/zmalux/LuxLauncher/issues), não para o projeto Horizon. O código-fonte completo de cada versão está nos [lançamentos](https://github.com/zmalux/LuxLauncher/releases) `rust-`.
 
@@ -68,4 +68,6 @@ O código está dividido em `src/core` (versões, contas, loaders, downloads), `
 
 ## Avisos
 
-O LuxLauncher não é um produto oficial do Minecraft e não é aprovado nem associado à Mojang ou à Microsoft. As telas são feitas com o [Slint](https://slint.dev). As licenças das bibliotecas usadas estão em [`THIRD-PARTY.txt`](THIRD-PARTY.txt).
+O LuxLauncher não é um produto oficial do Minecraft e não é aprovado nem associado à Mojang ou à Microsoft. As licenças das bibliotecas usadas estão em [`THIRD-PARTY.txt`](THIRD-PARTY.txt).
+
+[![Feito com Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)

@@ -1,5 +1,5 @@
 # Opens the launcher as a player would, measures it, and takes a picture of each page.
-param([string]$Exe, [string]$Old, [string]$Pictures)
+param([string]$Exe, [string]$Pictures)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @'
@@ -54,7 +54,6 @@ function Measure-Launcher($path) {
   Start-Sleep 5
   $p.Refresh()
   [pscustomobject]@{
-    Program = Split-Path $path -Leaf; Folder = Split-Path (Split-Path $path) -Leaf
     OpensMs = ($times -join ' '); MemoryMB = [int]($p.WorkingSet64 / 1MB); PrivateMB = [int]($p.PrivateMemorySize64 / 1MB)
     CpuPercent = [math]::Round(($p.TotalProcessorTime.TotalSeconds - $cpu) / 5 * 100, 1)
     SizeMB = [math]::Round((Get-ChildItem (Split-Path $path) -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
@@ -62,8 +61,7 @@ function Measure-Launcher($path) {
   Stop-Process $p; $p.WaitForExit()
 }
 
-$results = @(Measure-Launcher $Exe)
-if ($Old) { $results += Measure-Launcher $Old }
+$results = Measure-Launcher $Exe
 $results | Format-List | Out-String | Write-Host
 $results | ConvertTo-Json | Set-Content (Join-Path $Pictures 'measures.json')
 

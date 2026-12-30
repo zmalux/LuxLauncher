@@ -1,0 +1,299 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 22:47:40 +0000
+Subject: [PATCH 44/44] Ray tracing: round clouds, the sun in what reflects,
+ shining ores, and relief on plants, glass and ice
+
+---
+ .../assets/lux/ray_tracing/common.wgsl        | 93 ++++++++++++-------
+ .../lux/ray_tracing/horizon-shaders.toml      |  8 +-
+ .../assets/lux/ray_tracing/material.wgsl      | 34 +++++--
+ .../assets/lux/ray_tracing/post/direct.wgsl   |  2 +-
+ .../assets/lux/ray_tracing/rays.wgsl          |  7 +-
+ .../assets/lux/ray_tracing/sky.wgsl           |  2 +-
+ 6 files changed, 96 insertions(+), 50 deletions(-)
+
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/common.wgsl b/crates/horizon-client/assets/lux/ray_tracing/common.wgsl
+index 47af22e..901dbb6 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/common.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/common.wgsl
+@@ -168,54 +168,79 @@ fn place_of(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+     return (frame.view_inverse * vec4<f32>(view.xyz / view.w, 0.0)).xyz;
+ }
+ 
+-// The clouds along `direction`: their colour, and how much they hide. Blocks of 12 by 12, as Minecraft's are.
+-fn cloudy(cell: vec2<f32>) -> bool {
+-    let cover = mix(0.70, 0.40, clamp(cloud_amount + frame.rain * 0.4, 0.0, 1.0));
+-    return puffs(vec3<f32>(cell * 0.23 + 0.31, 3.0)) * 0.7 + puffs(vec3<f32>(cell * 0.61, 9.0)) * 0.3 > cover;
++// How thick the clouds are at `p`, a place in blocks: flat below and round above, in puffs upon puffs. `high` is how
++// far up in them it is, 0..1.
++fn cloud_at(p: vec3<f32>, high: f32, cover: f32) -> f32 {
++    let large = puffs(vec3<f32>(p.xz * 0.0125, 3.0));
++    let needed = cover + 0.30 * high * high;
++    if large * 0.60 + 0.40 < needed || high <= 0.0 || high >= 1.0 {
++        return 0.0;
++    }
++    let middle = puffs(vec3<f32>(p.xz * 0.043, 7.0 + p.y * 0.045));
++    let small = puffs(vec3<f32>(p.xz * 0.125, 19.0 + p.y * 0.13));
++    let shape = large * 0.60 + middle * 0.28 + small * 0.12;
++    return clamp((shape - needed) * 7.0, 0.0, 1.0) * smoothstep(0.0, 0.10, high);
+ }
++
++// The clouds along `direction`: their colour, and how much they hide.
++const CLOUD_LOW: f32 = 178.0;
++const CLOUD_THICK: f32 = 34.0;
+ fn clouds(direction: vec3<f32>, steps: i32) -> vec4<f32> {
+-    let low = 176.0 - frame.camera_position.y;
+-    let high = low + 5.0;
+-    if frame.has_skylight == 0u || cloud_amount <= 0.0 || abs(direction.y) < 0.012 {
++    let low = CLOUD_LOW - frame.camera_position.y;
++    let high = low + CLOUD_THICK;
++    if frame.has_skylight == 0u || cloud_amount <= 0.0 || abs(direction.y) < 0.02 {
+         return vec4<f32>(0.0);
+     }
+     let a = low / direction.y;
+     let b = high / direction.y;
+     let start = max(min(a, b), 0.0);
+-    let end = max(a, b);
+-    if end <= start || start > 1500.0 {
++    // Along the horizon the first of them hide the rest.
++    let end = min(max(a, b), start + 150.0);
++    if end <= start || start > 1700.0 {
+         return vec4<f32>(0.0);
+     }
+-    let drift = vec2<f32>(frame.camera_position.x + frame.time * 1.2, frame.camera_position.z);
+-    let from_here = (drift + direction.xz * start) / 12.0;
+-    let along = select(direction.xz, vec2<f32>(1e-5), abs(direction.xz) < vec2<f32>(1e-5)) / 12.0;
+-    let way = sign(along);
+-    let each = 1.0 / abs(along);
+-    var cell = floor(from_here);
+-    var next = (cell + max(way, vec2<f32>(0.0)) - from_here) / along;
+-    var normal = vec3<f32>(0.0, -sign(direction.y), 0.0);
+-    var at = 0.0;
+-    var found = false;
++    let cover = mix(0.74, 0.40, clamp(cloud_amount + frame.rain * 0.4, 0.0, 1.0));
++    let drift = vec3<f32>(frame.camera_position.x + frame.time * 1.2, 0.0, frame.camera_position.z);
++    let each = (end - start) / f32(steps);
++    let grain_here = 0.15 + 0.7 * fract(sin(dot(direction, vec3<f32>(1271.7, 3117.3, 1747.1))) * 43758.5 + f32(frame.frame_index % 64u) * 0.61803399);
++    let toward = frame.light_direction;
++    let facing = max(dot(direction, toward), 0.0);
++    // Their edges burn before the sun.
++    let phase = 0.34 + 0.75 * pow(facing, 9.0);
++    let sky = sky_light(vec3<f32>(0.0, 1.0, 0.0));
++    let shade = vec3<f32>(dot(sky, frame.luminance)) * 0.85 + sky * 0.40;
++    let sun = body_light();
++    var left = 1.0;
++    var color = vec3<f32>(0.0);
+     for (var i = 0; i < steps; i++) {
+-        if cloudy(cell) {
+-            found = true;
+-            break;
++        let offset = direction * (start + (f32(i) + grain_here) * each);
++        let up = (offset.y - low) / CLOUD_THICK;
++        let p = offset + drift;
++        let thick = cloud_at(p, up, cover);
++        if thick <= 0.0 {
++            continue;
+         }
+-        let x = next.x < next.y;
+-        at = min(next.x, next.y);
+-        if start + at > end {
++        // What lies between here and the light.
++        let next = toward * 9.0;
++        let before = cloud_at(p + next, min(up + next.y / CLOUD_THICK, 0.999), cover);
++        let lit = 0.16 + 0.84 * exp(-(before * 1.9 + thick * 0.35));
++        let part = 1.0 - exp(-thick * each * 0.10);
++        color += (sun * lit * phase + shade * (0.62 + 0.38 * up)) * part * left;
++        left *= 1.0 - part;
++        if left < 0.03 {
+             break;
+         }
+-        cell += select(vec2<f32>(0.0, way.y), vec2<f32>(way.x, 0.0), x);
+-        next += select(vec2<f32>(0.0, each.y), vec2<f32>(each.x, 0.0), x);
+-        normal = select(vec3<f32>(0.0, 0.0, -way.y), vec3<f32>(-way.x, 0.0, 0.0), x);
+     }
+-    if !found {
++    if left > 0.995 {
+         return vec4<f32>(0.0);
+     }
+-    let sky = sky_light(vec3<f32>(0.0, 1.0, 0.0));
+-    let shade = vec3<f32>(dot(sky, frame.luminance)) * 0.9 + sky * 0.35;
+-    let facing = max(dot(normal, frame.light_direction), 0.0) * 0.45 + 0.22;
+-    let color = body_light() * facing * 0.8 + shade * (0.8 + 0.2 * normal.y);
+-    return vec4<f32>(color, 0.82 * exp(-start * 0.0014) * smoothstep(1500.0, 900.0, start));
++    let far = exp(-start * 0.0008) * smoothstep(1700.0, 700.0, start);
++    return vec4<f32>(color / (1.0 - left), (1.0 - left) * far);
++}
++
++// The round sun, or the moon, as something that reflects shows it.
++fn body_seen(direction: vec3<f32>) -> vec3<f32> {
++    let near = dot(direction, frame.light_direction);
++    let disc = smoothstep(0.99868, 0.99892, near);
++    return body_light() * (disc * 9.0 + pow(max(near, 0.0), 420.0) * 0.9);
+ }
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+index 082c8a6..d52b2ee 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
++++ b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+@@ -1,7 +1,7 @@
+ schema = 1
+ id = "luxlauncher_ray_tracing"
+ name = "LuxLauncher Ray Tracing"
+-version = "3.1.0"
++version = "3.2.0"
+ api = "0.2"
+ description = "Ray traced sun, moon and torches, light through coloured glass, mirrors, clear water and glowing blocks. For NVIDIA RTX and AMD with ray tracing."
+ authors = ["LuxLauncher"]
+@@ -172,7 +172,7 @@ sprites = ["block/ice", "block/packed_ice", "block/blue_ice", "block/frosted_ice
+ 
+ [[tags]]
+ id = "ore"
+-sprites = ["block/iron_ore", "block/gold_ore", "block/diamond_ore", "block/emerald_ore", "block/lapis_ore", "block/redstone_ore", "block/copper_ore", "block/deepslate_*_ore"]
++sprites = ["block/iron_ore", "block/gold_ore", "block/diamond_ore", "block/emerald_ore", "block/lapis_ore", "block/redstone_ore", "block/copper_ore", "block/coal_ore", "block/deepslate_*_ore"]
+ 
+ [[tags]]
+ id = "shining"
+@@ -186,6 +186,10 @@ sprites = ["block/iron_bars", "block/iron_door_*", "block/iron_trapdoor", "block
+ id = "wood"
+ sprites = ["block/*_planks", "block/bookshelf", "block/crafting_table_*", "block/stripped_*", "block/barrel_*", "block/lectern_*"]
+ 
++[[tags]]
++id = "nether_ore"
++sprites = ["block/nether_gold_ore", "block/nether_quartz_ore", "block/gilded_blackstone"]
++
+ # What gives a light of its own colour in the hand.
+ [[entity_materials]]
+ id = 1
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/material.wgsl b/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+index 4fdd343..3e47a87 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+@@ -69,7 +69,9 @@ fn water(input: MaterialInput) -> Look {
+ // Glass and ice without their reflection.
+ fn glass(input: MaterialInput) -> Look {
+     let view = normalize(input.position);
+-    let along = 1.0 - clamp(abs(dot(view, input.normal)), 0.0, 1.0);
++    // Each texel throws light back its own way, on ice more than on a pane.
++    let detail = normalize(mix(input.normal, relief(input).detail, select(0.25, 0.45, (input.tags & ICE) != 0u)));
++    let along = 1.0 - clamp(abs(dot(view, detail)), 0.0, 1.0);
+     var alpha = input.albedo.a;
+     var paint = base_color(input.albedo.rgb, input.shaded_tint.rgb, input.normal, input.emission);
+     var part = 0.0;
+@@ -86,7 +88,9 @@ fn glass(input: MaterialInput) -> Look {
+     }
+     let light = plain_light(input.normal, input.light) + own_glow(input.albedo.rgb, input.emission, input.tags);
+     set_surface(input.normal, 0.0, (1.0 - alpha) * (1.0 - part));
+-    return Look(paint * light, alpha, reflect(view, input.normal), clamp(part, 0.0, 1.0));
++    var away = reflect(view, detail);
++    away = normalize(away + input.normal * max(0.02 - dot(away, input.normal), 0.0));
++    return Look(paint * light, alpha, away, clamp(part, 0.0, 1.0));
+ }
+ 
+ // How high a texel stands: what is painted dark lies deep.
+@@ -109,9 +113,7 @@ fn relief(input: MaterialInput) -> Relief {
+     let lod = block_texture_lod();
+     let near = (1.0 - smoothstep(0.3, 1.8, lod)) * relief_depth;
+     let own = sqrt(dot(input.albedo.rgb, frame.luminance));
+-    // Plants stand crosswise and are lit as the ground is.
+-    let side = abs(input.normal);
+-    if near <= 0.0 || input.fluid != 0u || max(side.x, max(side.y, side.z)) < 0.98 {
++    if near <= 0.0 || input.fluid != 0u {
+         return Relief(input.normal, 1.0, own, own);
+     }
+     let across_uv = cross(input.normal, input.tangent.xyz) * input.tangent.w;
+@@ -162,10 +164,17 @@ fn material(input: MaterialInput) -> Surface {
+             gloss = 0.7 + worn * 0.4;
+             detail = normalize(mix(input.normal, detail, 0.3));
+         } else if (input.tags & ORE) != 0u {
+-            // The gems and not the stone around them.
++            // The gems and not the stone around them: what has a colour, and what is as black as coal.
+             let most = max(base.r, max(base.g, base.b));
+             let least = min(base.r, min(base.g, base.b));
+-            gloss = mix(gloss, 0.7, smoothstep(0.25, 0.55, (most - least) / max(most, 0.02)) * smoothstep(0.02, 0.2, most));
++            let gem = max(smoothstep(0.16, 0.38, (most - least) / max(most, 0.02)) * smoothstep(0.02, 0.2, most),
++                smoothstep(0.045, 0.025, most));
++            gloss = mix(gloss, 0.86, gem);
++            metal = gem > 0.5;
++        } else if (input.tags & NETHER_ORE) != 0u {
++            let gem = smoothstep(0.22, 0.42, min(base.r, base.g));
++            gloss = mix(gloss, 0.86, gem);
++            metal = gem > 0.5;
+         } else if (input.tags & WOOD) != 0u {
+             gloss = 0.38 + worn * 0.5;
+         }
+@@ -193,8 +202,15 @@ fn material(input: MaterialInput) -> Surface {
+         // One place for the ray of both, as each place costs time.
+         let seen = mirrored(input.position + input.normal * 0.02, look.away, input.light.y);
+         var shine = seen.rgb;
+-        let glint = pow(max(dot(look.away, frame.light_direction), 0.0), 1600.0);
+-        shine += body_light() * glint * 6.0 * squared(input.light.y) * (1.0 - seen.a);
++        if input.fluid == 1u && seen.a < 0.5 {
++            // The path of light under the sun: each little wave throws it back for a moment.
++            let distance = length(input.position);
++            let near = max(dot(look.away, frame.light_direction), 0.0);
++            let place = input.position.xz + fract(frame.camera_position.xz / 256.0) * 256.0;
++            let sparks = smoothstep(0.58, 0.86, puffs(vec3<f32>(place * 5.0, frame.time * 2.2))) * exp(-distance * 0.03);
++            let path = pow(near, mix(260.0, 70.0, clamp(distance / 70.0, 0.0, 1.0)));
++            shine += body_light() * path * (0.35 + sparks * 5.0) * squared(input.light.y);
++        }
+         let whole = alpha + look.part * (1.0 - alpha);
+         color = mix(color * alpha, shine, look.part) / max(whole, 0.001);
+         alpha = whole;
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/post/direct.wgsl b/crates/horizon-client/assets/lux/ray_tracing/post/direct.wgsl
+index 06684d9..70c5297 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/post/direct.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/post/direct.wgsl
+@@ -50,7 +50,7 @@ fn from_sun(pixel: vec2<f32>, position: vec3<f32>, solid: Solid, view: vec3<f32>
+     // Plants let the light through, so what counts for them is how high the sun is.
+     let side = abs(solid.normal);
+     let plant = max(side.x, max(side.y, side.z)) < 0.98;
+-    let facing = select(max(dot(solid.detail, light), 0.0), 0.35 + 0.55 * light.y, plant);
++    let facing = select(max(dot(solid.detail, light), 0.0), (0.35 + 0.55 * light.y) * clamp(1.0 + dot(solid.detail - solid.normal, light), 0.5, 1.5), plant);
+     if frame.has_skylight == 0u || light.y <= 0.0 || (!plant && (facing <= 0.0 || dot(solid.normal, light) <= 0.0)) {
+         return vec4<f32>(0.0);
+     }
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl b/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl
+index 9632270..6bcead7 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl
+@@ -18,6 +18,7 @@ const ORE: u32 = 64u;
+ const SHINING: u32 = 128u;
+ const TRIM: u32 = 256u;
+ const WOOD: u32 = 512u;
++const NETHER_ORE: u32 = 1024u;
+ override glowing: f32 = 1.0;
+ 
+ // How much a texel gives of its own colour: what Minecraft lights, the gems of an ore, and bright concrete and
+@@ -28,7 +29,7 @@ fn own_glow(albedo: vec3<f32>, emission: f32, tags: u32) -> f32 {
+         let most = max(albedo.r, max(albedo.g, albedo.b));
+         let least = min(albedo.r, min(albedo.g, albedo.b));
+         if (tags & ORE) != 0u {
+-            glow = max(glow, smoothstep(0.35, 0.7, (most - least) / max(most, 0.02)) * smoothstep(0.02, 0.2, most) * 1.3);
++            glow = max(glow, smoothstep(0.35, 0.7, (most - least) / max(most, 0.02)) * smoothstep(0.02, 0.2, most) * 1.0);
+         } else {
+             glow = max(glow, 0.06 + 0.32 * most);
+         }
+@@ -98,8 +99,8 @@ fn mirrored(origin: vec3<f32>, direction: vec3<f32>, sky: f32) -> vec4<f32> {
+     if hit.distance >= 0.0 {
+         return vec4<f32>(through_air(met(hit), hit.position), 1.0);
+     }
+-    var color = sky_light(direction);
+-    let veil = clouds(direction, 7);
++    var color = sky_light(direction) + body_seen(direction) * f32(frame.has_skylight);
++    let veil = clouds(direction, 12);
+     color = mix(color, veil.rgb, veil.a);
+     return vec4<f32>(mix(deep_light() * 0.4, color, smoothstep(0.1, 0.6, sky)), 0.0);
+ }
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/sky.wgsl b/crates/horizon-client/assets/lux/ray_tracing/sky.wgsl
+index 6e2834e..b348a1e 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/sky.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/sky.wgsl
+@@ -42,7 +42,7 @@ fn sky(input: SkyInput) -> vec4<f32> {
+     }
+     let disc = smoothstep(0.99875, 0.99888, dot(direction, sun));
+     color += body_light() * disc * 6.0 * clear * step(0.0, sun.y);
+-    let veil = clouds(direction, 14);
++    let veil = clouds(direction, 20);
+     color = mix(color, veil.rgb, veil.a);
+     return vec4<f32>(color, 1.0);
+ }

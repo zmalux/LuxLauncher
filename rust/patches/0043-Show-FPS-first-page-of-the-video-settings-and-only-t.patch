@@ -1,0 +1,125 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 20:05:52 +0000
+Subject: [PATCH 43/44] Show FPS: first page of the video settings, and only
+ the number
+
+---
+ .../horizon-client-perf/src/perf_overlay.rs   | 13 ++++++++++++
+ .../horizon-client-render/src/graphics_ui.rs  | 20 +++++++++----------
+ .../horizon-client/src/game/interface/hud.rs  | 10 ++++++++--
+ tools/lux/name_strings.py                     |  4 ++++
+ 4 files changed, 34 insertions(+), 13 deletions(-)
+
+diff --git a/crates/horizon-client-perf/src/perf_overlay.rs b/crates/horizon-client-perf/src/perf_overlay.rs
+index 5315b9c..fe5807b 100644
+--- a/crates/horizon-client-perf/src/perf_overlay.rs
++++ b/crates/horizon-client-perf/src/perf_overlay.rs
+@@ -187,6 +187,19 @@ impl FrameGraph {
+                 let _ = write!(line0, "{:.0} fps", 1000.0 / frame.max(0.001));
+             }
+         }
++        if mode == Overlay::Fps {
++            // Only the number, in the corner that potion effects leave free.
++            let mut only = StackStr::<64>::new();
++            let _ = write!(only, "{:.0} FPS", 1000.0 / frame.max(0.001));
++            let text = only.as_str();
++            let width = atlas.font.width(text) + 6.0;
++            batch.fill(atlas, 2.0, 2.0, width, 13.0, rgba(0, 0, 0, 112));
++            OVERLAY_GLYPH_SCRATCH.with(|cell| {
++                let white = rgba(255, 255, 255, 255);
++                batch.text_with_scratch(atlas, text, 5.0, 5.0, white, true, &mut cell.borrow_mut());
++            });
++            return;
++        }
+         let mut line1 = StackStr::<64>::new();
+         let _ = write!(line1, "frame {frame:.1} ms  max {worst:.1}");
+         let lines = [line0.as_str(), line1.as_str()];
+diff --git a/crates/horizon-client-render/src/graphics_ui.rs b/crates/horizon-client-render/src/graphics_ui.rs
+index 1ae86f7..c16dbb4 100644
+--- a/crates/horizon-client-render/src/graphics_ui.rs
++++ b/crates/horizon-client-render/src/graphics_ui.rs
+@@ -270,11 +270,14 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
+             vec![
+                 (
+                     "Preset",
+-                    vec![h(
+-                        H::Preset,
+-                        None,
+-                        "Sets options on every page together. Changing one makes it Custom.",
+-                    )],
++                    vec![
++                        h(
++                            H::Preset,
++                            None,
++                            "Sets options on every page together. Changing one makes it Custom.",
++                        ),
++                        h(H::Overlay, None, "lux.graphics.show_fps.tooltip"),
++                    ],
+                 ),
+                 (
+                     "Ray Tracing",
+@@ -409,11 +412,6 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
+                         v(Opt::MenuBlur, Low, "Blurs the world behind menus."),
+                         v(Opt::AttackIndicator, None, "Shows attack cooldown."),
+                         v(Opt::Autosave, None, "Shows when the world saves."),
+-                        h(
+-                            H::Overlay,
+-                            None,
+-                            "Frame rate and frame times over the game, with a graph.",
+-                        ),
+                     ],
+                 ),
+             ],
+@@ -1280,7 +1278,7 @@ impl H {
+                 on_off(g.translucent_batching && crate::graphics::translucent_batching_offered()),
+             ),
+             H::Overlay => labelled(
+-                "Performance Overlay",
++                "lux.graphics.show_fps",
+                 match g.overlay {
+                     Overlay::Off => "Off",
+                     Overlay::Fps => "FPS",
+diff --git a/crates/horizon-client/src/game/interface/hud.rs b/crates/horizon-client/src/game/interface/hud.rs
+index 0b31157..decd8f1 100644
+--- a/crates/horizon-client/src/game/interface/hud.rs
++++ b/crates/horizon-client/src/game/interface/hud.rs
+@@ -81,8 +81,14 @@ impl Game<'_> {
+         // Gui.extractRenderState: the debug overlay comes after the screen
+         // and the toasts, so it is over everything, menus included.
+         self.draw_debug_overlay(batch, size);
+-        self.frame_graph
+-            .draw(self.settings.horizon.overlay, batch, &self.gui.atlas);
++        // F3 says how many frames there are in the same corner.
++        let overlay = match self.settings.horizon.overlay {
++            horizon_client::graphics::Overlay::Fps if self.debug_overlay_visible() => {
++                horizon_client::graphics::Overlay::Off
++            }
++            overlay => overlay,
++        };
++        self.frame_graph.draw(overlay, batch, &self.gui.atlas);
+         self.draw_pad_over_hud(batch);
+         #[cfg(target_os = "android")]
+         self.draw_touch_controls(size, batch);
+diff --git a/tools/lux/name_strings.py b/tools/lux/name_strings.py
+index d98f3d9..2763bbb 100644
+--- a/tools/lux/name_strings.py
++++ b/tools/lux/name_strings.py
+@@ -20,6 +20,8 @@ CREDIT = {
+     "lux.graphics.effect": "How strong this effect is.",
+     "lux.graphics.mode": "How leaves, water, clouds and rain look. Fast is the lightest.",
+     "lux.graphics.no_rays": "Needs a graphics card with ray tracing: NVIDIA RTX, or AMD Radeon RX 6000 and later.",
++    "lux.graphics.show_fps": "Show FPS",
++    "lux.graphics.show_fps.tooltip": "Frames per second over the game, without F3. It can show a graph of them too.",
+     "lux.graphics.rays": "Real light, shadows and reflections from your graphics card's ray tracing. Costs frames.",
+     "horizon.pages.extras.tooltip": "What this game adds, like Fabulously Optimized's mods. The useful ones are on by themselves.",
+     "lux.pages.extras": "Zoom & Extras...",
+@@ -51,6 +53,8 @@ CREDIT_PT = {
+     "lux.graphics.effect": "A força deste efeito.",
+     "lux.graphics.mode": "Como ficam as folhas, a água, as nuvens e a chuva. Rápido é o mais leve.",
+     "lux.graphics.no_rays": "Precisa de uma placa de vídeo com ray tracing: NVIDIA RTX, ou AMD Radeon RX 6000 em diante.",
++    "lux.graphics.show_fps": "Mostrar FPS",
++    "lux.graphics.show_fps.tooltip": "Os quadros por segundo por cima do jogo, sem precisar do F3. Também pode mostrar um gráfico.",
+     "lux.graphics.rays": "Luz, sombras e reflexos de verdade, com o ray tracing da sua placa de vídeo. Custa quadros.",
+     "horizon.pages.extras.tooltip": "O que este jogo traz a mais, como os mods do Fabulously Optimized. Os úteis já vêm ligados.",
+     "lux.pages.extras": "Zoom e Extras...",

@@ -518,6 +518,8 @@ def main():
         game(f"options {page}")
         time.sleep(0.7)
         game("ui")
+        if page == "graphics" and not game.press("Show FPS"):
+            game.fail("there is no option to show the FPS")
         game.picture(page, 1000)
         game("key escape tap")
     game("key escape tap")

@@ -31,8 +31,9 @@ class Game:
             environment["HORIZON_SERVER_PROTOCOL"] = PROTOCOLS[version]
         home = folder / "home"
         home.mkdir(parents=True)
+        (home / "options.txt").write_text("onboardAccessibility:false\n")
         arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", 1280, "--height", 720]
-        arguments += ["--render-distance", 8, "--developer-single-player", "--offscreen", "--control-socket", self.endpoint]
+        arguments += ["--render-distance", int(os.environ.get("LUX_DISTANCE", 8)), "--developer-single-player", "--offscreen", "--control-socket", self.endpoint]
         self.log = open(folder / "output.txt", "w", encoding="utf-8", errors="replace")
         self.process = subprocess.Popen([program, *map(str, arguments)], cwd=home, env=environment, stdout=self.log, stderr=subprocess.STDOUT)
         until = time.time() + 180
@@ -65,13 +66,15 @@ class Game:
     def picture(self, name, wide=800):
         file = self.folder / f"{name}.png"
         answer = self(f"screenshot {file}", quiet=True)
-        until = time.time() + 30
-        while not file.is_file() and time.time() < until:
-            time.sleep(0.2)
-        if not file.is_file():
+        until, image = time.time() + 30, None
+        while image is None and time.time() < until:
+            try:
+                image = Image.open(file).convert("RGB")
+            except (OSError, SyntaxError):
+                time.sleep(0.2)
+        if image is None:
             print(f"NO PICTURE {name}: {json.dumps(answer)[:600]}", flush=True)
             return
-        image = Image.open(file).convert("RGB")
         image.thumbnail((wide, wide))
         out = io.BytesIO()
         image.save(out, "JPEG", quality=70)
@@ -82,7 +85,7 @@ class Game:
         print(f"PICTURE {name} ends", flush=True)
 
     def ready(self, limit=240):
-        until = time.time() + limit
+        until = time.time() + limit * int(os.environ.get("LUX_PATIENCE", 1))
         while time.time() < until:
             status = self("status", quiet=True)
             if status.get("player") and status.get("pending_chunks") == 0 and not status.get("terrain_loading"):

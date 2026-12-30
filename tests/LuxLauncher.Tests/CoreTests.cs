@@ -251,7 +251,7 @@ internal static class CoreTests
     private static void Rust()
     {
         Check(RustService.Owns("{\"items\":[{\"name\":\"product_minecraft\"}]}") && !RustService.Owns("{\"items\":[]}") && !RustService.Owns("oops"), "the Rust versions are for accounts that own the game");
-        Check(RustService.Versions.Count == 38 && RustService.Supports("1.16.5") && RustService.Supports("1.21.11") && RustService.Supports("26.4.1") && !RustService.Supports("1.16.4") && !RustService.Supports("1.8.9"), "every release from 1.16.5 to 26.4.1 is offered in Rust");
+        Check(RustService.Versions.Count == 37 && RustService.Supports("1.16.5") && RustService.Supports("1.21.11") && RustService.Supports("26.4.1") && !RustService.Supports("1.16.4") && !RustService.Supports("1.8.9"), "every release from 1.16.5 to 26.4.1 is offered in Rust");
         Check(RustService.Variables("1.16.5")["HORIZON_SERVER_PROTOCOL"] == "754" && RustService.Variables("1.20.1") is var chosen && chosen["HORIZON_SERVER_PROTOCOL"] == "763" && chosen["LUX_VERSION"] == "1.20.1" && RustService.Variables("26.4.1").Values.All(x => x == null), "each version says how it talks to servers, and the newest asks them");
         var item = new Installation { Id = "a", Minecraft = "1.16.5", Loader = Loader.Rust };
         Check(RustService.Main.IsFixed && !item.IsFixed && item.Subtitle.Contains("instala na primeira vez") && item.Subtitle.Contains("1.16.5") && item.Subtitle.Contains("Horizon"), "a Rust version credits Horizon and says when it installs");

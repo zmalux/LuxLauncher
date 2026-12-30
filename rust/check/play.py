@@ -43,7 +43,8 @@ class Game:
         (home / "options.txt").write_text("onboardAccessibility:false\ntutorialStep:none\n")
         if rays:
             # On, as Auto leaves a graphics card made of software without them.
-            (home / "horizon-graphics.txt").write_text("rayTracing:on\ngraphicsApi:vulkan\n")
+            (home / "horizon-graphics.txt").write_text("rayTracing:auto\ngraphicsApi:vulkan\n")
+            environment["LUX_SOFTWARE_RAYS"] = "1"
         arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", *((854, "--height", 480) if rays else (1280, "--height", 720))]
         arguments += ["--render-distance", int(os.environ.get("LUX_DISTANCE", 8)), "--developer-single-player", "--offscreen", "--control-socket", self.endpoint]
         self.log = open(folder / "output.txt", "w", encoding="utf-8", errors="replace")
@@ -186,6 +187,31 @@ summon iron_golem 3 161 -7 {NoAI:1b}
 """.strip().splitlines()
 
 
+# What shows mirrors, coloured light and blocks that glow, east of the first scene.
+HALL = """
+fill 80 160 0 104 160 16 smooth_quartz
+fill 80 161 14 82 164 14 diamond_block
+fill 83 161 14 86 164 14 obsidian
+fill 87 161 14 88 164 14 gold_block
+fill 89 161 14 92 164 14 honeycomb_block
+fill 93 161 14 94 164 14 iron_block
+setblock 95 161 14 diamond_ore
+setblock 95 162 14 redstone_ore
+setblock 95 163 14 gold_ore
+setblock 95 164 14 emerald_ore
+fill 96 161 14 96 164 14 lime_concrete
+fill 97 161 14 97 164 14 magenta_concrete
+fill 98 161 14 98 164 14 light_blue_concrete
+fill 99 161 14 99 164 14 white_concrete
+fill 96 161 3 96 164 4 red_stained_glass
+fill 96 161 5 96 164 6 yellow_stained_glass
+fill 96 161 7 96 164 8 lime_stained_glass
+fill 96 161 9 96 164 10 blue_stained_glass
+fill 82 161 8 84 163 8 glass
+fill 82 161 11 83 162 11 oak_planks
+""".strip().splitlines()
+
+
 def rays(program, resources, folder, version):
     """The game with its ray tracing switched on while it runs, and the same place without it."""
     game = Game(program, resources, folder, version, rays=True)
@@ -203,6 +229,11 @@ def rays(program, resources, folder, version):
         words = line.split()
         at = {"fill": (1, 3, 4, 6), "setblock": (1, 3), "summon": (2, 4)}[words[0]]
         for k, place in enumerate(at):
+            words[place] = str(int(words[place]) + (z if k % 2 else x))
+        game.command(" ".join(words), 0)
+    for line in HALL:
+        words = line.split()
+        for k, place in enumerate((1, 3, 4, 6) if words[0] == "fill" else (1, 3)):
             words[place] = str(int(words[place]) + (z if k % 2 else x))
         game.command(" ".join(words), 0)
     where = game.command("locate village" if old else "locate structure #minecraft:village")
@@ -237,6 +268,17 @@ def rays(program, resources, folder, version):
     game("screen")
     time.sleep(10)
     views("rays")
+    # Mirrors, light through coloured glass, and what glows at night.
+    game.go(x + 88, 163, z - 1)
+    game("look 0 14")
+    for name, hour in ("hall", 2500), ("hall-night", 18000):
+        game(f"time {hour}", quiet=True)
+        time.sleep(20)
+        game.picture(f"{name}-rays", 1100)
+    game("key f3 tap", quiet=True)
+    time.sleep(2)
+    game.picture("f3-rays", 1100)
+    game("key f3 tap", quiet=True)
     # The water from beside it, and a room with a window and a torch.
     game("time 1700", quiet=True)
     game.go(x - 3, 161, z - 6)

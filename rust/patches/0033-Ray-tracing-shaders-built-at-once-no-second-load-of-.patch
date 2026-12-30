@@ -1,0 +1,700 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:03:38 +0000
+Subject: [PATCH 33/34] Ray tracing: shaders built at once, no second load of
+ every resource, only NVIDIA and AMD, and what the rays do in F3 and the log
+
+---
+ crates/horizon-client-render/src/gfx.rs       |   6 +
+ .../horizon-client-render/src/gfx/external.rs |   4 +
+ .../src/gfx/native_entity.rs                  |  81 ++++++----
+ .../src/gfx/native_executor.rs                |   4 +
+ .../src/gfx/native_material.rs                | 148 ++++++++++++------
+ .../src/gfx/native_pack.rs                    |   5 +-
+ .../src/gfx/native_post.rs                    |  23 +--
+ .../src/gfx/native_trace.rs                   |  21 +--
+ .../horizon-client-render/src/gfx/rt/query.rs |  65 +++++++-
+ .../horizon-client-render/src/gfx/rt/scene.rs |   5 +
+ .../horizon-client-render/src/graphics_ui.rs  |   2 +-
+ crates/horizon-client/src/debug_overlay.rs    |  10 ++
+ .../src/game/interface/debug_lines.rs         |   5 +
+ .../src/game/modding/native_shaders.rs        |   7 +-
+ 14 files changed, 283 insertions(+), 103 deletions(-)
+
+diff --git a/crates/horizon-client-render/src/gfx.rs b/crates/horizon-client-render/src/gfx.rs
+index 6bb6ee5..9d49f8a 100644
+--- a/crates/horizon-client-render/src/gfx.rs
++++ b/crates/horizon-client-render/src/gfx.rs
+@@ -2666,6 +2666,8 @@ pub struct Renderer {
+     /// Whether a pack picked or dropped since the renderer was made has been told it runs on
+     /// the frame that exists (`set_native_shader_pack`).
+     frame_kept_logged: bool,
++    /// What the log last said of the pack's rays (`note_rays`).
++    rays_noted: Option<bool>,
+     /// The marker file of an HDR output that has not presented a frame yet
+     /// (`graphics::HDR_MARKER`).
+     hdr_marker: Option<std::path::PathBuf>,
+@@ -6275,6 +6277,7 @@ impl Renderer {
+             // Nothing is presented as HDR yet: `update_output` applies the settings.
+             output: output::resolve_output(settings, output_caps, display, frame, false),
+             frame_kept_logged: false,
++            rays_noted: None,
+             hdr_marker: None,
+             hdr_driver,
+             pack_post: None,
+@@ -11485,6 +11488,9 @@ impl Renderer {
+         self.set_up_pack_timing();
+         laps.lap("r_uploads");
+         self.ray_prepare(&mut encoder, camera, frame);
++        if !frame.title {
++            self.note_rays();
++        }
+         // Phase 2 of occlusion culling draws over the depth, and a shader pack or TAA reads it.
+         // Post effects (a resource pack's chains, `use_depth_buffer`) read the world's depth
+         // after the world pass, as `GameRenderer.render` hands them the main target's.
+diff --git a/crates/horizon-client-render/src/gfx/external.rs b/crates/horizon-client-render/src/gfx/external.rs
+index 5bb376b..2b3b415 100644
+--- a/crates/horizon-client-render/src/gfx/external.rs
++++ b/crates/horizon-client-render/src/gfx/external.rs
+@@ -153,6 +153,10 @@ pub trait ExternalPipeline: Send + std::any::Any {
+     fn tune_prepass(&mut self, _key: Key, _now: std::time::Instant) -> Option<u32> {
+         None
+     }
++    /// Whether its rays found a scene to trace this frame.
++    fn traces_now(&self) -> bool {
++        false
++    }
+     /// The GPU milliseconds of the frame `tune_prepass` marked.
+     fn prepass_sample(&mut self, _mark: u32, _ms: f32) {}
+     /// The layers its terrain draws with this frame, in place of the engine's.
+diff --git a/crates/horizon-client-render/src/gfx/native_entity.rs b/crates/horizon-client-render/src/gfx/native_entity.rs
+index 29cca12..ece84ec 100644
+--- a/crates/horizon-client-render/src/gfx/native_entity.rs
++++ b/crates/horizon-client-render/src/gfx/native_entity.rs
+@@ -719,28 +719,38 @@ impl NativeEntity {
+         if let Some(why) = (kept.as_ref()).and_then(|k| k.over(frame, &entity_entries(), &limits)) {
+             return Err(format!("{}: {why}", stage.file));
+         }
++        let linear = frame.linear;
+         let build = |source: &str, group: &wgpu::BindGroupLayout| {
+             Self::pipelines(
+                 device,
+                 (formats, groups, group),
+-                frame,
++                linear,
+                 (stage, source),
+                 constants,
+                 manifest,
+             )
+         };
+         let plain = kept.as_ref().map_or(&frame.layout, |k| &k.layout);
+-        let pipelines = build(&stage.source, plain)?;
+-        let scene = stage.scene_source.as_deref().and_then(|source| {
+-            let shape = TraceShape {
+-                entities: stage.traces_entities(),
+-                ..shape.clone()
+-            };
+-            let reads = (stage.traces_looks(), stage.traces_lights());
+-            let scene = (&entity_entries()[..], &shape, reads);
+-            let reads = kept.as_ref().map_or(&[][..], |k| &k.entries);
+-            StageTrace::new(device, frame, scene, reads, |group| build(source, group))
++        let traced = || {
++            stage.scene_source.as_deref().and_then(|source| {
++                let shape = TraceShape {
++                    entities: stage.traces_entities(),
++                    ..shape.clone()
++                };
++                let reads = (stage.traces_looks(), stage.traces_lights());
++                let scene = (&entity_entries()[..], &shape, reads);
++                let reads = kept.as_ref().map_or(&[][..], |k| &k.entries);
++                StageTrace::new(device, frame, scene, reads, |group| build(source, group))
++            })
++        };
++        // LuxLauncher: both at a time, as a driver takes its time with those that trace.
++        let (pipelines, scene) = std::thread::scope(|threads| {
++            let pipelines = threads.spawn(|| build(&stage.source, plain));
++            let scene = traced();
++            let pipelines = (pipelines.join()).unwrap_or_else(|e| std::panic::resume_unwind(e));
++            (pipelines, scene)
+         });
++        let pipelines = pipelines?;
+         Ok(Self {
+             writes_surface: manifest.entity_surface,
+             writes_albedo: manifest.entity_surface && manifest.surface_albedo,
+@@ -772,7 +782,7 @@ impl NativeEntity {
+             [&wgpu::BindGroupLayout; 2],
+             &wgpu::BindGroupLayout,
+         ),
+-        frame: &NativeFrame,
++        frame_linear: bool,
+         (stage, source): (&CheckedStage, &str),
+         constants: &[(String, f64)],
+         manifest: &horizon_shader_api::Manifest,
+@@ -796,7 +806,7 @@ impl NativeEntity {
+             .map_err(|e| format!("{}: {}", stage.file, e.emit_to_string(&text)))?;
+         let mut constants = present_constants(&module, constants);
+         let [(_, write_light), (_, linear)] =
+-            super::linear_blend::frame_constants(format, frame.linear);
++            super::linear_blend::frame_constants(format, frame_linear);
+         constants.push(("horizon_vanilla_HDR_WRITE_LIGHT", write_light));
+         constants.push(("horizon_vanilla_FRAME_LINEAR", linear));
+         let pack = manifest.entity_coverage == horizon_shader_api::Coverage::Pack;
+@@ -938,22 +948,33 @@ impl NativeEntity {
+             EntityTarget::Colour
+         };
+         let frame_target = (format, &constants[..]);
+-        let built = EntityPipelines {
+-            entities: pipeline("horizon_entity_vs", None, true, surface, frame_target),
+-            retained: pipeline(
++        let still = |blended| {
++            let on = Some(retained);
++            pipeline(
+                 "horizon_entity_vs_static",
+-                Some(retained),
+-                false,
++                on,
++                blended,
+                 surface,
+                 frame_target,
+-            ),
+-            retained_text: pipeline(
+-                "horizon_entity_vs_static",
+-                Some(retained),
+-                true,
+-                surface,
+-                frame_target,
+-            ),
++            )
++        };
++        let in_hand = || {
++            let colour = EntityTarget::Colour;
++            let at = (overlay, &hand_constants[..]);
++            pipeline("horizon_entity_vs", None, true, colour, at)
++        };
++        let (entities, still_blocks, still_text, hand) = std::thread::scope(|threads| {
++            let blocks = threads.spawn(|| super::native_pack::checked(device, || still(false)));
++            let text = threads.spawn(|| super::native_pack::checked(device, || still(true)));
++            let hand = threads.spawn(|| super::native_pack::checked(device, in_hand));
++            let entities = pipeline("horizon_entity_vs", None, true, surface, frame_target);
++            let land = super::native_material::landed;
++            (entities, land(blocks), land(text), land(hand))
++        });
++        let built = EntityPipelines {
++            entities,
++            retained: still_blocks,
++            retained_text: still_text,
+             colour: manifest.entity_surface.then(|| {
+                 pipeline(
+                     "horizon_entity_vs",
+@@ -963,13 +984,7 @@ impl NativeEntity {
+                     frame_target,
+                 )
+             }),
+-            hand: pipeline(
+-                "horizon_entity_vs",
+-                None,
+-                true,
+-                EntityTarget::Colour,
+-                (overlay, &hand_constants),
+-            ),
++            hand,
+             hand_format: overlay,
+             hand_scene: scene_hand.then(|| {
+                 pipeline(
+diff --git a/crates/horizon-client-render/src/gfx/native_executor.rs b/crates/horizon-client-render/src/gfx/native_executor.rs
+index 52e700e..8f262fa 100644
+--- a/crates/horizon-client-render/src/gfx/native_executor.rs
++++ b/crates/horizon-client-render/src/gfx/native_executor.rs
+@@ -16,6 +16,10 @@ impl ExternalPipeline for NativePack {
+         Some(NativePack::capabilities(self))
+     }
+ 
++    fn traces_now(&self) -> bool {
++        self.frame.ray_distance.is_some()
++    }
++
+     fn sun_path_rotation(&self) -> f32 {
+         self.sun_path_rotation
+     }
+diff --git a/crates/horizon-client-render/src/gfx/native_material.rs b/crates/horizon-client-render/src/gfx/native_material.rs
+index ea01395..03f4bae 100644
+--- a/crates/horizon-client-render/src/gfx/native_material.rs
++++ b/crates/horizon-client-render/src/gfx/native_material.rs
+@@ -536,6 +536,16 @@ pub struct MaterialPipelines {
+     pub mesh: Option<MaterialMeshPipelines>,
+ }
+ 
++/// What a thread of `native_pack::checked` made. wgpu's error scopes are a thread's own, so what
++/// it refused there is said again here, inside the caller's `checked`.
++pub(super) fn landed<T>(thread: std::thread::ScopedJoinHandle<'_, Result<T, String>>) -> T {
++    match thread.join() {
++        Ok(Ok(made)) => made,
++        Ok(Err(why)) => panic!("{why}"),
++        Err(panic) => std::panic::resume_unwind(panic),
++    }
++}
++
+ /// The solid pipelines of a material with a depth pre-pass as they draw without it, testing
+ /// and writing depth themselves: the same picture, drawn whichever way is faster
+ /// (`tune`).
+@@ -1045,24 +1055,33 @@ impl NativeMaterial {
+         {
+             return Err(format!("{}: {why}", stage.file));
+         }
+-        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+-        let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+-        let built = build(
+-            &stage.source,
+-            kept.as_ref().map_or(&frame.layout, |k| &k.layout),
+-        );
+-        let internal = pollster::block_on(internal.pop());
+-        if let Some(e) = internal.or(pollster::block_on(validation.pop())) {
+-            return Err(format!("{}: {e}", stage.file));
+-        }
+-        let pipelines = built?;
+-        let scene = stage.scene_source.as_deref().and_then(|source| {
+-            let traced = TraceShape::of(shape, stage.traces_entities(), None);
+-            let reads = (stage.traces_looks(), stage.traces_lights());
+-            let terrain = (&terrain_entries()[..], &traced, reads);
+-            let own = kept.as_ref().map_or(&[][..], |k| &k.entries);
+-            TerrainTrace::new(device, frame, terrain, own, |group| build(source, group))
++        let own_group = kept.as_ref().map_or(&frame.layout, |k| &k.layout);
++        let missing = || {
++            let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
++            let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
++            let built = build(&stage.source, own_group);
++            let internal = pollster::block_on(internal.pop());
++            if let Some(e) = internal.or(pollster::block_on(validation.pop())) {
++                return Err(format!("{}: {e}", stage.file));
++            }
++            built
++        };
++        let traced = || {
++            stage.scene_source.as_deref().and_then(|source| {
++                let traced = TraceShape::of(shape, stage.traces_entities(), None);
++                let reads = (stage.traces_looks(), stage.traces_lights());
++                let terrain = (&terrain_entries()[..], &traced, reads);
++                let own = kept.as_ref().map_or(&[][..], |k| &k.entries);
++                TerrainTrace::new(device, frame, terrain, own, |group| build(source, group))
++            })
++        };
++        let (pipelines, scene) = std::thread::scope(|threads| {
++            let missing = threads.spawn(missing);
++            let scene = traced();
++            let pipelines = (missing.join()).unwrap_or_else(|e| std::panic::resume_unwind(e));
++            (pipelines, scene)
+         });
++        let pipelines = pipelines?;
+         Ok(Self {
+             pipelines,
+             scene,
+@@ -1352,29 +1371,74 @@ impl NativeMaterial {
+                             depth,
+                         )
+                     };
+-                let solid = solid_with("horizon_material_fs_solid", 1, shaded);
+-                let translucent = pipeline(
+-                    &instanced,
+-                    "horizon_material_vs",
+-                    &buffers,
+-                    "horizon_material_fs_translucent",
+-                    blend,
+-                    1,
+-                    Depth::Write,
+-                );
+-                let flat = paged.as_ref().map(|layout| {
+-                    let buffers = [Some(vertices.clone())];
+-                    (
+-                        flat_with(layout, "horizon_material_fs_solid", 1, shaded),
++                // LuxLauncher: each on a thread of its own, as a driver takes its time with every
++                // one of them, longest with those that trace rays.
++                let solid_job = || solid_with("horizon_material_fs_solid", 1, shaded);
++                let translucent_job = || {
++                    pipeline(
++                        &instanced,
++                        "horizon_material_vs",
++                        &buffers,
++                        "horizon_material_fs_translucent",
++                        blend,
++                        1,
++                        Depth::Write,
++                    )
++                };
++                let flat_buffers = [Some(vertices.clone())];
++                let on_pages = |make: &dyn Fn(&wgpu::PipelineLayout) -> wgpu::RenderPipeline| {
++                    paged.as_ref().map(make)
++                };
++                let flat_job = || {
++                    on_pages(&|layout| flat_with(layout, "horizon_material_fs_solid", 1, shaded))
++                };
++                let flat_translucent_job = || {
++                    on_pages(&|layout| {
+                         pipeline(
+                             layout,
+                             "horizon_material_vs_flat",
+-                            &buffers,
++                            &flat_buffers,
+                             "horizon_material_fs_translucent",
+                             blend,
+                             1,
+                             Depth::Write,
+-                        ),
++                        )
++                    })
++                };
++                let depth_job =
++                    || prepass.then(|| solid_with("horizon_material_fs_depth", 1, Depth::Write));
++                let flat_depth_job = || {
++                    (paged.as_ref()).filter(|_| prepass).map(|layout| {
++                        flat_with(layout, "horizon_material_fs_depth", 1, Depth::Write)
++                    })
++                };
++                let plain_job =
++                    || prepass.then(|| solid_with("horizon_material_fs_solid", 1, Depth::Write));
++                let flat_plain_job = || {
++                    (paged.as_ref()).filter(|_| prepass).map(|layout| {
++                        flat_with(layout, "horizon_material_fs_solid", 1, Depth::Write)
++                    })
++                };
++                let (solid, translucent, flat, depths, plains) = std::thread::scope(|threads| {
++                    let translucent =
++                        threads.spawn(|| super::native_pack::checked(device, translucent_job));
++                    let flat_solid =
++                        threads.spawn(|| super::native_pack::checked(device, flat_job));
++                    let flat_translucent =
++                        threads.spawn(|| super::native_pack::checked(device, flat_translucent_job));
++                    let depth = threads.spawn(|| super::native_pack::checked(device, depth_job));
++                    let flat_depth =
++                        threads.spawn(|| super::native_pack::checked(device, flat_depth_job));
++                    let plain = threads.spawn(|| super::native_pack::checked(device, plain_job));
++                    let flat_plain =
++                        threads.spawn(|| super::native_pack::checked(device, flat_plain_job));
++                    let solid = solid_job();
++                    (
++                        solid,
++                        landed(translucent),
++                        landed(flat_solid).zip(landed(flat_translucent)),
++                        (landed(depth), landed(flat_depth)),
++                        (landed(plain), landed(flat_plain)),
+                     )
+                 });
+                 // A driver that refuses them costs the pack 4x MSAA, not its load.
+@@ -1424,19 +1488,15 @@ impl NativeMaterial {
+                         Depth::Write,
+                     )
+                 });
+-                let depth = prepass.then(|| DepthPipelines {
+-                    solid: solid_with("horizon_material_fs_depth", 1, Depth::Write),
+-                    flat: (paged.as_ref()).map(|layout| {
+-                        flat_with(layout, "horizon_material_fs_depth", 1, Depth::Write)
+-                    }),
++                let depth = depths.0.map(|solid| DepthPipelines {
++                    solid,
++                    flat: depths.1,
+                     msaa: msaa_depth,
+                 });
+-                let plain = prepass.then(|| PlainPipelines {
+-                    solid: solid_with("horizon_material_fs_solid", 1, Depth::Write),
+-                    flat: paged.as_ref().zip(flat.as_ref()).map(|(layout, flat)| {
+-                        let solid = flat_with(layout, "horizon_material_fs_solid", 1, Depth::Write);
+-                        (solid, flat.1.clone())
+-                    }),
++                let plain = plains.0.map(|solid| PlainPipelines {
++                    solid,
++                    flat: (plains.1.zip(flat.as_ref()))
++                        .map(|(solid, flat)| (solid, flat.1.clone())),
+                     msaa: msaa_plain,
+                 });
+                 (solid, translucent, flat, msaa, displaced, depth, plain)
+diff --git a/crates/horizon-client-render/src/gfx/native_pack.rs b/crates/horizon-client-render/src/gfx/native_pack.rs
+index 46d59fd..4d10b77 100644
+--- a/crates/horizon-client-render/src/gfx/native_pack.rs
++++ b/crates/horizon-client-render/src/gfx/native_pack.rs
+@@ -48,7 +48,10 @@ use super::rt::scene::{RayScene, Traced};
+ /// driver's compiler refuses is an internal error). A panic while it runs is an error too:
+ /// naga's backends turn a module they cannot write into a panic as the driver gets the pipeline
+ /// (#3525), which a pack's program must not turn into a crash.
+-pub(super) fn checked<T>(device: &wgpu::Device, create: impl FnOnce() -> T) -> Result<T, String> {
++pub(in crate::gfx) fn checked<T>(
++    device: &wgpu::Device,
++    create: impl FnOnce() -> T,
++) -> Result<T, String> {
+     let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
+     let value = crate::crash::contain(create);
+diff --git a/crates/horizon-client-render/src/gfx/native_post.rs b/crates/horizon-client-render/src/gfx/native_post.rs
+index 7181c64..8457e7f 100644
+--- a/crates/horizon-client-render/src/gfx/native_post.rs
++++ b/crates/horizon-client-render/src/gfx/native_post.rs
+@@ -1774,23 +1774,28 @@ impl NativePost {
+                 ..Default::default()
+             })
+         })?;
+-        let mut passes = Vec::with_capacity(stages.len());
+-        for (i, stage) in stages.into_iter().enumerate() {
++        // LuxLauncher: many at a time, as each may take a driver long.
++        let stages: Vec<_> = stages.into_iter().enumerate().collect();
++        let built = crate::par::par_map(&stages, |(i, stage)| {
+             if cancel.load(Ordering::Relaxed) {
+                 return Err(BuildError::Cancelled);
+             }
+-            let target = kept::target(&kept, plan[i].writes);
+-            let layout = kept::pass(&kept, Some(i)).map_or(&pipeline_layout, |p| &p.pipeline);
++            let target = kept::target(&kept, plan[*i].writes);
++            let layout = kept::pass(&kept, Some(*i)).map_or(&pipeline_layout, |p| &p.pipeline);
+             let label = &stage.label;
+-            let pipeline = super::native_pack::checked(device, || {
+-                post_pipeline(device, label, layout, stage.module, constants, target)
++            super::native_pack::checked(device, || {
++                let module = stage.module.clone();
++                post_pipeline(device, label, layout, module, constants, target)
+             })
+-            .map_err(|e| BuildError::Refused(format!("{}: {e}", stage.file)))?;
+-            passes.push((stage.label, pipeline));
+-        }
++            .map_err(|e| BuildError::Refused(format!("{}: {e}", stage.file)))
++        });
+         if cancel.load(Ordering::Relaxed) {
+             return Err(BuildError::Cancelled);
+         }
++        let mut passes = Vec::with_capacity(stages.len());
++        for ((_, stage), pipeline) in stages.into_iter().zip(built) {
++            passes.push((stage.label, pipeline?));
++        }
+         let source = tonemap.map_or_else(
+             || StageKind::Tonemap.prelude() + DEFAULT_TONEMAP,
+             |s| s.source.clone(),
+diff --git a/crates/horizon-client-render/src/gfx/native_trace.rs b/crates/horizon-client-render/src/gfx/native_trace.rs
+index c7b246b..f8f3441 100644
+--- a/crates/horizon-client-render/src/gfx/native_trace.rs
++++ b/crates/horizon-client-render/src/gfx/native_trace.rs
+@@ -590,17 +590,20 @@ impl NativePost {
+                 })
+             };
+             let pipeline_layouts: Vec<_> = layouts.iter().map(pipeline_layout).collect();
+-            let mut pipelines = Vec::with_capacity(scenes.len());
+-            for (i, (label, module)) in scenes.into_iter().enumerate() {
++            // LuxLauncher: many at a time, as each may take a driver long.
++            let scenes: Vec<_> = scenes.into_iter().enumerate().collect();
++            let pipelines = crate::par::par_map(&scenes, |(i, (label, module))| {
+                 if cancel.load(Ordering::Relaxed) {
+-                    return Err("cancelled".into());
++                    return Err("cancelled".to_owned());
+                 }
+-                let layout = &pipeline_layouts[i.min(pipeline_layouts.len() - 1)];
+-                let target = super::kept::target(kept, plan[i].writes);
+-                pipelines.push(post_pipeline(
+-                    device, &label, layout, module, constants, target,
+-                ));
+-            }
++                let layout = &pipeline_layouts[(*i).min(pipeline_layouts.len() - 1)];
++                let target = super::kept::target(kept, plan[*i].writes);
++                crate::gfx::native_pack::checked(device, || {
++                    post_pipeline(device, label, layout, module.clone(), constants, target)
++                })
++            })
++            .into_iter()
++            .collect::<Result<Vec<_>, _>>()?;
+             // The tracing compute passes' layouts come after the post passes'.
+             let mut own = pipeline_layouts.iter().skip(ordinary);
+             let mut built_computes = Vec::with_capacity(computes.len());
+diff --git a/crates/horizon-client-render/src/gfx/rt/query.rs b/crates/horizon-client-render/src/gfx/rt/query.rs
+index acd22a8..bbc0e49 100644
+--- a/crates/horizon-client-render/src/gfx/rt/query.rs
++++ b/crates/horizon-client-render/src/gfx/rt/query.rs
+@@ -186,7 +186,16 @@ pub(in crate::gfx) fn wanted(switch: Switch, traces: bool) -> bool {
+ /// ray queries should not be enabled automatically under `Auto`. `RayTracingMode::On` or
+ /// `HORIZON_RAY_TRACING=1` (`Switch::On`) can still force them on.
+ pub(in crate::gfx) fn is_software_adapter(info: &wgpu::AdapterInfo) -> bool {
+-    info.device_type == wgpu::DeviceType::Cpu
++    // LuxLauncher's own checks see on such an adapter what a player's sees.
++    info.device_type == wgpu::DeviceType::Cpu && std::env::var_os("LUX_SOFTWARE_RAYS").is_none()
++}
++
++/// LuxLauncher: ray tracing is for NVIDIA's and AMD's graphics cards that have the hardware for it.
++/// A card made of software is another question (`is_software_adapter`).
++pub(in crate::gfx) fn right_card(info: &wgpu::AdapterInfo) -> bool {
++    const NVIDIA: u32 = 0x10DE;
++    const AMD: u32 = 0x1002;
++    info.device_type == wgpu::DeviceType::Cpu || matches!(info.vendor, NVIDIA | AMD)
+ }
+ 
+ /// The features to request on `adapter`: ray queries, when `wanted` and offered on a non-CPU
+@@ -231,7 +240,8 @@ pub(super) fn pick_for_adapter(
+     offered: wgpu::Features,
+     info: &wgpu::AdapterInfo,
+ ) -> wgpu::Features {
+-    pick(wanted && (forced || !is_software_adapter(info)), offered)
++    let fits = right_card(info) && (forced || !is_software_adapter(info));
++    pick(wanted && fits, offered)
+ }
+ 
+ pub(super) fn pick(requested: bool, offered: wgpu::Features) -> wgpu::Features {
+@@ -275,12 +285,50 @@ fn status(
+ }
+ 
+ impl crate::gfx::Renderer {
++    /// LuxLauncher: whether this frame's pack traces rays, and into how many parts of the world:
++    /// `None` without a pack that asks for them.
++    pub fn rays_now(&self) -> Option<(bool, u32)> {
++        self.executor.filter(|c| c.ray_scene)?;
++        let parts = self.ray_scene.as_ref().map_or(0, |s| s.parts());
++        let traces = (self.external.as_deref()).is_some_and(|p| p.traces_now());
++        Some((traces && parts > 0, parts))
++    }
++
++    /// Says in the log when the pack's rays begin or stop to find the world, so a picture without
++    /// shadows can be told from one whose rays miss.
++    pub(in crate::gfx) fn note_rays(&mut self) {
++        let now = self.rays_now();
++        let (tracing, parts) = match now {
++            Some((tracing, parts)) => (Some(tracing), parts),
++            None => (None, 0),
++        };
++        if tracing == self.rays_noted {
++            return;
++        }
++        self.rays_noted = tracing;
++        match tracing {
++            Some(true) => log::info!(
++                "LuxLauncher: rays are traced now, against {parts} parts of the world ({}, {:?})",
++                self.adapter.get_info().name,
++                self.ray_tracing_mode
++            ),
++            Some(false) => log::info!(
++                "LuxLauncher: the pack's rays wait for the world (scene {}, queries {}, {:?})",
++                self.ray_scene.is_some(),
++                on(&self.device),
++                self.ray_tracing_mode
++            ),
++            None => {}
++        }
++    }
++
+     /// Its output under the running shader pack (`EffectiveOutput::with_pack`), with what its
+     /// ray tracing is to a pack that asks for it.
+     pub(in crate::gfx) fn output_with_rays(&self) -> crate::gfx::output::EffectiveOutput {
+         let output = (self.output).with_pack(self.shader_pack_kind().is_some());
+         let sw = switch_with(self.ray_tracing_mode);
+-        let raw_offered = self.adapter.features().contains(RAY_QUERY);
++        let raw_offered =
++            self.adapter.features().contains(RAY_QUERY) && right_card(&self.adapter.get_info());
+         let software_disabled =
+             raw_offered && sw != Switch::On && is_software_adapter(&self.adapter.get_info());
+         let offered = raw_offered && !software_disabled;
+@@ -405,7 +453,7 @@ mod tests {
+         let info =
+             |name: &str, device_type: wgpu::DeviceType, backend: wgpu::Backend| wgpu::AdapterInfo {
+                 name: name.to_owned(),
+-                vendor: 0,
++                vendor: 0x10DE,
+                 device: 0,
+                 device_type,
+                 device_pci_bus_id: String::new(),
+@@ -466,6 +514,15 @@ mod tests {
+             );
+         }
+ 
++        // LuxLauncher: an Intel card with ray queries stays without them, asked for or not.
++        let mut arc = info(
++            "Intel(R) Arc(TM) B580",
++            wgpu::DeviceType::DiscreteGpu,
++            wgpu::Backend::Vulkan,
++        );
++        arc.vendor = 0x8086;
++        assert!(pick_for_adapter(true, true, offered, &arc).is_empty());
++
+         // UI status reports SoftwareDisabled under Auto instead of Unsupported, and Ready once forced On.
+         assert_eq!(
+             status(Switch::Pack, false, false, false, true),
+diff --git a/crates/horizon-client-render/src/gfx/rt/scene.rs b/crates/horizon-client-render/src/gfx/rt/scene.rs
+index 2b9484e..9bed48e 100644
+--- a/crates/horizon-client-render/src/gfx/rt/scene.rs
++++ b/crates/horizon-client-render/src/gfx/rt/scene.rs
+@@ -646,6 +646,11 @@ impl RayScene {
+             .flatten()
+     }
+ 
++    /// How many parts of the world the rays can meet, once there is a TLAS.
++    pub(in crate::gfx) fn parts(&self) -> u32 {
++        self.anchor.map_or(0, |_| self.translucent_instances)
++    }
++
+     /// What a trace from `camera` reads, once this world's first TLAS is built: before that
+     /// the TLAS is unbuilt, or still holds the world left.
+     pub(in crate::gfx) fn traced(&self, camera: DVec3) -> Option<Traced<'_>> {
+diff --git a/crates/horizon-client-render/src/graphics_ui.rs b/crates/horizon-client-render/src/graphics_ui.rs
+index 38e6984..e4a06c0 100644
+--- a/crates/horizon-client-render/src/graphics_ui.rs
++++ b/crates/horizon-client-render/src/graphics_ui.rs
+@@ -1723,7 +1723,7 @@ impl Item {
+             Item::Horizon(H::RayTracing)
+                 if matches!(
+                     out.rays,
+-                    Some(RayStatus::Unsupported | RayStatus::SoftwareDisabled | RayStatus::Off)
++                    Some(RayStatus::Unsupported | RayStatus::SoftwareDisabled)
+                 ) =>
+             {
+                 Some("lux.graphics.no_rays")
+diff --git a/crates/horizon-client/src/debug_overlay.rs b/crates/horizon-client/src/debug_overlay.rs
+index fa22396..35ac6f4 100644
+--- a/crates/horizon-client/src/debug_overlay.rs
++++ b/crates/horizon-client/src/debug_overlay.rs
+@@ -443,6 +443,16 @@ pub fn gpu_utilization(d: &mut Displayer, utilization: f64) {
+     d.fact(Group::Misc, "GPU Utilization", fact);
+ }
+ 
++/// LuxLauncher: whether the shader pack's rays are traced, and against how many parts of the world.
++pub fn ray_tracing(d: &mut Displayer, traces: bool, parts: u32) {
++    let fact = if traces {
++        Fact::default().text("on, ").value(parts).text(" parts")
++    } else {
++        Fact::default().colored("waiting", 0xFF_5555)
++    };
++    d.fact(Group::Misc, "Ray Tracing", fact);
++}
++
+ /// `DebugEntrySoundMood`: `Library.getChannelDebugString` (the static and the streaming
+ /// channels) and the mood.
+ pub fn sounds(d: &mut Displayer, used: [usize; 2], max: [usize; 2], mood: f32) {
+diff --git a/crates/horizon-client/src/game/interface/debug_lines.rs b/crates/horizon-client/src/game/interface/debug_lines.rs
+index 7ddc935..3625bef 100644
+--- a/crates/horizon-client/src/game/interface/debug_lines.rs
++++ b/crates/horizon-client/src/game/interface/debug_lines.rs
+@@ -210,6 +210,11 @@ impl Game<'_> {
+                 }
+                 "system_specs" => {
+                     self.debug_system_lines(d, framebuffer);
++                    if let Some((traces, parts)) =
++                        self.renderer.as_ref().and_then(|r| r.rays_now())
++                    {
++                        overlay::ray_tracing(d, traces, parts);
++                    }
+                     // Horizon's own: the shader pack's GPU time per pass (an
+                     // empty group would move others).
+                     let pass_lines = self.renderer.as_ref().map_or_else(Vec::new, |r| {
+diff --git a/crates/horizon-client/src/game/modding/native_shaders.rs b/crates/horizon-client/src/game/modding/native_shaders.rs
+index 092d1cf..a513662 100644
+--- a/crates/horizon-client/src/game/modding/native_shaders.rs
++++ b/crates/horizon-client/src/game/modding/native_shaders.rs
+@@ -691,7 +691,7 @@ impl Game<'_> {
+                 meta,
+             } => {
+                 remember_look(&context.path, context.stamp, true, false, true);
+-                self.sync_native_material_maps(meta.manifest.material.is_some());
++                self.sync_native_material_maps(needs_material_maps(&meta.manifest));
+                 self.set_translucent_layers(meta.translucent);
+                 if let (Some(words), Some(renderer)) = (meta.block_words, &mut self.renderer) {
+                     renderer.set_block_words(words);
+@@ -831,7 +831,10 @@ fn manifest_refused(path: &Path) -> Option<String> {
+ 
+ /// Whether the served native material stage can read resource-pack companion maps.
+ pub(super) fn needs_material_maps(manifest: &Manifest) -> bool {
+-    manifest.material.is_some() && not_drawn(manifest).is_none()
++    // LuxLauncher's own reads none: every resource would load again for nothing.
++    let ours = horizon_client::graphics_ui::RAY_TRACING_PACK;
++    let reads = ours.strip_prefix("horizon:") != Some(manifest.id.as_str());
++    reads && manifest.material.is_some() && not_drawn(manifest).is_none()
+ }
+ 
+ /// Why the game doesn't draw a pack the check may still pass: `[frame] primaries = "bt2020"`

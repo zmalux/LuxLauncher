@@ -152,6 +152,26 @@ def main():
     game("screen")
     game.picture("title")
 
+    # The first world is asked for at once: there is none to list.
+    game("click singleplayer")
+    time.sleep(1.5)
+    game("ui")
+    game.picture("create")
+    if tuple(map(int, version.split("."))) < (1, 19, 4):
+        game("click more-world-options")
+        time.sleep(0.7)
+        game.picture("more")
+        game("click more-world-options")
+    game("click cancel")
+    time.sleep(0.5)
+    game("options video-vanilla")
+    time.sleep(0.7)
+    game.picture("options")
+    game("key escape tap")
+    game("key escape tap")
+    time.sleep(0.5)
+    game("screen")
+
     begun = time.time()
     game("open Lux 20210115 creative")
     status = game.ready()
@@ -177,11 +197,16 @@ def main():
         game.command(text)
     # From above, and without falling.
     game.command("gamemode spectator")
-    where = game.command("locate village" if old else "locate structure #minecraft:village")
+    where_command = "locate village" if old else "locate structure #minecraft:village"
+    where = game.command(where_command)
+    game.command(where_command)
     found = re.search(r"\[?(-?\d+), ~, (-?\d+)", where)
     if found:
         x, z = map(int, found.groups())
-        game.go(x, 100, z)
+        # The same place, asked again from beside it.
+        game.command(f"execute positioned {x} 100 {z} run " + where_command)
+        game.command("execute positioned -176 100 64 run " + where_command)
+        game.go(x, 100 if old else 170, z)
         game("look 45 35")
         time.sleep(3)
         game.picture("village")
@@ -211,6 +236,9 @@ def main():
     game("look 30 10")
     time.sleep(2)
     game.picture("nether")
+    game("key escape tap")
+    time.sleep(0.7)
+    game.picture("pause")
     game("save")
     game("quit")
     print("exit code", game.process.wait(60))

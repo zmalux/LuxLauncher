@@ -19,7 +19,9 @@ O instalador não tem assinatura digital paga, então o Windows pode mostrar "O 
 - **Crie seus modpacks**: escolha a versão e o loader, adicione o conteúdo e exporte em `.mrpack`, o formato do Modrinth.
 - **Uma página para cada instalação**: ligue, desligue, atualize e remova mods, faça backup dos mundos, veja capturas e registros, e mude memória, imagem e versão.
 - **Discord**: seu perfil mostra Minecraft, a versão, o loader e há quanto tempo você está jogando, sem configurar nada.
+- **Novidades de cada versão do Minecraft**, para ler dentro do launcher.
 - **Skins** com prévia, na conta Microsoft ou só no seu PC.
+- **Leve**: é escrito em Rust, abre rápido e usa pouca memória.
 - **Minecraft em Rust, da 1.16.5 até a 26.4.1**, feito a partir do [Horizon](https://github.com/horizon-rust/horizon).
 
 | Explorar | Nova instalação |
@@ -51,22 +53,19 @@ O LuxLauncher é a continuação do KoshLauncher. Na primeira vez que abrir, ele
 
 ## Compilar
 
-Precisa do Windows 10 ou 11 e do [SDK do .NET 10](https://dotnet.microsoft.com/download/dotnet/10.0).
+Precisa do Windows 10 ou 11, do [Rust](https://rustup.rs) e das ferramentas de C++ do Visual Studio.
 
 ```powershell
-dotnet run --project LuxLauncher
+cd launcher
+cargo run --release
 ```
 
-Para publicar uma versão, mude `<Version>` em [`LuxLauncher.csproj`](LuxLauncher/LuxLauncher.csproj) e conte as novidades no [`CHANGELOG.md`](CHANGELOG.md). Depois do push na `main`, o GitHub testa, monta o instalador com o [Velopack](https://velopack.io) e publica.
+Para publicar uma versão, mude `version` em [`launcher/Cargo.toml`](launcher/Cargo.toml) e conte as novidades no [`CHANGELOG.md`](CHANGELOG.md). Depois do push na `main`, o GitHub testa, monta o instalador com o [Velopack](https://velopack.io) e publica.
 
-Os testes rodam sem tocar nos seus dados e salvam uma imagem de cada página:
+Os testes rápidos rodam com `cargo test` e não tocam nos seus dados. Os que baixam o jogo e os loaders de verdade estão em [`src/live.rs`](launcher/src/live.rs).
 
-```powershell
-dotnet run --project tests/LuxLauncher.Tests
-```
-
-O código está dividido em `Core` (versões, contas, loaders, downloads), `Pages` (telas) e `UI` (pixel art). Para usar também o CurseForge, defina a variável de ambiente `CURSEFORGE_API_KEY` com a sua chave.
+O código está dividido em `src/core` (versões, contas, loaders, downloads), `src/art` (pixel art), `src/system` (Windows), `src/screens` e `ui` (telas, com o [Slint](https://slint.dev)). Para usar também o CurseForge, defina a variável de ambiente `CURSEFORGE_API_KEY` com a sua chave.
 
 ## Avisos
 
-O LuxLauncher não é um produto oficial do Minecraft e não é aprovado nem associado à Mojang ou à Microsoft. As licenças das bibliotecas usadas estão em [`THIRD-PARTY`](THIRD-PARTY).
+O LuxLauncher não é um produto oficial do Minecraft e não é aprovado nem associado à Mojang ou à Microsoft. As telas são feitas com o [Slint](https://slint.dev). As licenças das bibliotecas usadas estão em [`THIRD-PARTY.txt`](THIRD-PARTY.txt).

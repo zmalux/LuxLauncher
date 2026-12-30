@@ -16,7 +16,7 @@ pub struct Note {
     pub release: bool,
     pub picture: Option<String>,
     pub date: String,
-    path: String,
+    pub path: String,
 }
 
 /// One paragraph of the notes. `level` is how deep a list item is.
@@ -74,7 +74,9 @@ fn address(path: &str) -> String {
 /// The text of one version. What was read once opens without internet.
 pub fn read(note: &Note) -> Result<Vec<Block>> {
     let cache = paths::cache().join("notes").join(format!("{}.json", note.version.replace(|c: char| !c.is_ascii_alphanumeric() && c != '.' && c != '-', "_")));
-    let data = match http::bytes(&address(&note.path)) {
+    // The list says where the text is from its own folder.
+    let from = if note.path.starts_with("v2/") || note.path.starts_with('/') { address(&note.path) } else { address(&format!("v2/{}", note.path)) };
+    let data = match http::bytes(&from) {
         Ok(data) => {
             let _ = paths::write_atomically(&cache, &data);
             data

@@ -22,6 +22,8 @@ time = { version = "0.3", features = ["formatting", "parsing", "local-offset", "
 
 [target.'cfg(windows)'.dependencies]
 rfd = "0.18"
+# Screen readers.
+slint = { version = "1.19", default-features = false, features = ["accessibility"] }
 velopack = "1.2"
 webview2-com = "0.39"
 windows = { version = "0.62", features = [

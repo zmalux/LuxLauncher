@@ -34,6 +34,7 @@ fn notes() -> Result<()> {
     let old = all.iter().rfind(|x| x.release).unwrap();
     let release = all.iter().find(|x| x.release).unwrap();
     for note in [&all[0], release, old] {
+        println!("{} is at {}, its picture at {:?}", note.version, note.path, note.picture);
         let blocks = notes::read(note)?;
         println!("{}: {} paragraphs, {}", note.version, blocks.len(), notes::page(note));
         for block in blocks.iter().take(12) {
@@ -97,10 +98,16 @@ fn opens_the_game() -> Result<()> {
         while run.is_open() && !ready(&run.tail()) && start.elapsed() < Duration::from_secs(100) {
             std::thread::sleep(Duration::from_millis(300));
         }
-        let (opened, tail) = (ready(&run.tail()), run.tail());
+        let (opened, tail, alone) = (ready(&run.tail()), run.tail(), !run.is_open());
         run.kill();
-        run.wait();
-        assert!(opened, "{profile} did not open\n{tail}");
+        let (code, _) = run.wait();
+        if !opened {
+            let crashes = paths::list(&item.folder()).into_iter().chain(paths::list(&item.folder().join("crash-reports"))).filter(|x| x.is_file());
+            for file in crashes {
+                println!("{}\n{}", file.display(), std::fs::read_to_string(&file).unwrap_or_default().lines().take(60).collect::<Vec<_>>().join("\n"));
+            }
+        }
+        assert!(opened, "{profile} did not open, code {code}, closed by itself: {alone}\n{tail}");
         println!("PASS {profile} opens in {} s", start.elapsed().as_secs());
     }
     Ok(())

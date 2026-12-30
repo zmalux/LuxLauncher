@@ -12,10 +12,25 @@ public static class Win {
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int a, int b, bool p);
   [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, IntPtr e);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr w, IntPtr after, int x, int y, int a, int b, uint f);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out int id);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each each, IntPtr p);
+  delegate bool Each(IntPtr w, IntPtr p);
   public struct Rect { public int L, T, R, B; }
+  // The window a player sees. The program also has a tiny one, which Windows may take for the main one.
+  public static IntPtr Of(int process) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((w, p) => {
+      int id; Rect r; GetWindowThreadProcessId(w, out id);
+      if (id == process && IsWindowVisible(w) && GetWindowRect(w, out r) && r.R - r.L > 300) found = w;
+      return found == IntPtr.Zero;
+    }, IntPtr.Zero);
+    return found;
+  }
 }
 '@
 [void][Win]::SetProcessDPIAware()
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { Write-Host "The screen keeps its size: $_" }
 New-Item -ItemType Directory -Force $Pictures | Out-Null
 
 function Open($path) {
@@ -24,20 +39,22 @@ function Open($path) {
   while ($true) {
     $p.Refresh()
     if ($p.HasExited) { throw "$path closed with code $($p.ExitCode)" }
-    if ($p.MainWindowHandle -ne 0 -and [Win]::IsWindowVisible($p.MainWindowHandle)) { break }
+    $window = [Win]::Of($p.Id)
+    if ($window -ne 0) { break }
     if ($watch.Elapsed.TotalSeconds -gt 40) { throw "$path has no window" }
     Start-Sleep -Milliseconds 5
   }
   $p | Add-Member Opened $watch.ElapsedMilliseconds
+  $p | Add-Member Window $window
   $p
 }
 function Click($p, $x, $y) {
-  $r = New-Object Win+Rect; [void][Win]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+  $r = New-Object Win+Rect; [void][Win]::GetWindowRect($p.Window, [ref]$r)
   [void][Win]::SetCursorPos($r.L + $x, $r.T + $y); Start-Sleep -Milliseconds 120
   [Win]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 60; [Win]::mouse_event(4, 0, 0, 0, 0)
 }
 function Shot($p, $name) {
-  $r = New-Object Win+Rect; [void][Win]::GetWindowRect($p.MainWindowHandle, [ref]$r)
+  $r = New-Object Win+Rect; [void][Win]::GetWindowRect($p.Window, [ref]$r)
   $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
   $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($r.L, $r.T, 0, 0, $b.Size); $g.Dispose()
   $b.Save((Join-Path $Pictures "$name.png")); $b.Dispose()
@@ -66,8 +83,10 @@ $results | Format-List | Out-String | Write-Host
 $results | ConvertTo-Json | Set-Content (Join-Path $Pictures 'measures.json')
 
 $p = Open $Exe
+# Above the runner's own console, which covers the screen.
+[void][Win]::SetWindowPos($p.Window, [IntPtr]-1, 0, 0, 0, 0, 3)
 foreach ($i in 1..7) { Shot $p "opening-$i"; Start-Sleep -Milliseconds 120 }
-[void][Win]::SetForegroundWindow($p.MainWindowHandle)
+[void][Win]::SetForegroundWindow($p.Window)
 Start-Sleep 5; Shot $p 'jogar'
 Click $p 250 700; Start-Sleep 5; Shot $p 'notas'
 Click $p 48 145; Start-Sleep 1; Shot $p 'instalacoes'

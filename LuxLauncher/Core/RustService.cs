@@ -148,10 +148,14 @@ internal sealed class RustService(GameService game)
         string jar = Path.Combine(staging, "server.jar");
         await Http.DownloadAsync((string)server["url"]!, jar, token, (string?)server["sha1"], progress: x => progress.Report(new("Baixando os dados do Minecraft", x)));
 
+        // Mojang republishes this file with other sounds or languages, and the preparer only takes the one its package names.
+        string known = KnownVersion(await File.ReadAllTextAsync(Path.Combine(folder, "research-lock.json"), token)), described = Path.Combine(staging, Newest + ".json");
+        await Http.DownloadAsync($"https://piston-meta.mojang.com/v1/packages/{known}/{Newest}.json", described, token, known);
+
         string text = "Preparando o jogo em Rust...";
         progress.Report(new(text));
         string? error = null;
-        int code = await RunAsync(folder, ["--prepare", "--server-jar", jar, "--minecraft-dir", AppPaths.Minecraft, "--java-home", java, "--output", Resources, "--complete", "--progress", "json"], line =>
+        int code = await RunAsync(folder, ["--prepare", "--server-jar", jar, "--version-json", described, "--minecraft-dir", AppPaths.Minecraft, "--java-home", java, "--output", Resources, "--complete", "--progress", "json"], line =>
         {
             try
             {
@@ -163,6 +167,10 @@ internal sealed class RustService(GameService game)
         }, token);
         if (code != 0) throw new IOException("A preparação do jogo em Rust falhou. " + error);
     }
+
+    /// <summary>SHA-1 of the version file that the package was made for.</summary>
+    internal static string KnownVersion(string researchLock) =>
+        (string?)JsonNode.Parse(researchLock)?["minecraft"]?["manifest_sha1"] ?? throw new InvalidDataException("O pacote do jogo em Rust está incompleto.");
 
     /// <summary>Opens the game with the player's account, handed over by standard input so no other program can read it.</summary>
     /// <param name="session">Null only in the tests: opens single-player without an account.</param>

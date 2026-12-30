@@ -20,6 +20,22 @@ jobs:
           name: pictures
           path: pictures
 
+  # Mojang republishes its files now and then, and the Rust game has to take today's.
+  rust:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build tests/LuxLauncher.Tests -c Release
+      - run: dotnet run --project tests/LuxLauncher.Tests -c Release --no-build -- --keep --prepare
+      # The runner has no graphics card, so this one only informs.
+      - run: dotnet run --project tests/LuxLauncher.Tests -c Release --no-build -- --keep --rust
+        continue-on-error: true
+
   # A new number in LuxLauncher.csproj becomes a release, which every installed launcher downloads by itself.
   release:
     needs: windows

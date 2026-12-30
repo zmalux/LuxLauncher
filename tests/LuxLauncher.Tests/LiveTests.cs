@@ -60,6 +60,16 @@ internal static class LiveTests
         window.Close();
     }
 
+    /// <summary>Downloads the Rust game and prepares it with today's files from Mojang. Needs no graphics card.</summary>
+    internal static async Task PrepareAsync()
+    {
+        string shown = "";
+        var rust = new RustService(new GameService());
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await rust.InstallAsync("test", new Progress<JobProgress>(x => { if (x.Text != shown && !x.Text.StartsWith("Baixando Minecraft")) Console.WriteLine("     " + (shown = x.Text)); }), CancellationToken.None);
+        Check(RustService.IsCurrent && await RustService.IsReadyAsync(CancellationToken.None), $"the Rust game is prepared in {watch.Elapsed.TotalSeconds:0} s");
+    }
+
     /// <summary>Installs the Rust game from the launcher and opens two of its versions, in single-player without an account.</summary>
     internal static async Task RustAsync()
     {

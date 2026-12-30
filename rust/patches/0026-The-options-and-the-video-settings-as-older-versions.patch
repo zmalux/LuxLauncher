@@ -1,0 +1,384 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 13:19:11 +0000
+Subject: [PATCH 26/26] The options and the video settings as older versions
+ had them
+
+---
+ .../horizon-client-render/src/options_ui.rs   |  40 +++---
+ .../src/options_ui/classic.rs                 | 114 ++++++++++++++++++
+ .../src/options_ui/draw.rs                    |   5 +-
+ .../src/options_ui/layout.rs                  |  37 +++---
+ tools/lux/name_strings.py                     |   2 +
+ 5 files changed, 160 insertions(+), 38 deletions(-)
+ create mode 100644 crates/horizon-client-render/src/options_ui/classic.rs
+
+diff --git a/crates/horizon-client-render/src/options_ui.rs b/crates/horizon-client-render/src/options_ui.rs
+index b3d9e50..0f72c80 100644
+--- a/crates/horizon-client-render/src/options_ui.rs
++++ b/crates/horizon-client-render/src/options_ui.rs
+@@ -2,6 +2,7 @@
+ //! Controls, Key Binds, Mouse Settings, Chat Settings, Accessibility,
+ //! Language and Resource Packs, laid out like vanilla's HeaderAndFooter /
+ //! OptionsList screens and drawn with the shared widgets.
++mod classic;
+ mod draw;
+ mod pack_drop;
+ 
+@@ -266,6 +267,7 @@ impl Opt {
+             Opt::Vsync => "options.vsync",
+             Opt::Fullscreen => "options.fullscreen",
+             Opt::ExclusiveFullscreen => "options.exclusiveFullscreen",
++            Opt::ExclusiveMode if classic::graphics() => "options.fullscreen.resolution",
+             Opt::ExclusiveMode => "options.fullscreen.exclusive.mode",
+             Opt::GraphicsBackend => "options.graphicsApi",
+             Opt::TextureFiltering => "options.textureFiltering",
+@@ -278,6 +280,7 @@ impl Opt {
+             Opt::EntityShadows => "options.entityShadows",
+             Opt::BetterGrass => "horizon.options.better_grass",
+             Opt::BiomeBlend => "options.biomeBlendRadius",
++            Opt::Preset if classic::graphics() => "options.graphics",
+             Opt::Preset => "options.graphics.preset",
+             Opt::Mipmaps => "options.mipmapLevels",
+             Opt::WeatherRadius => "options.weatherRadius",
+@@ -422,6 +425,7 @@ impl Opt {
+             Opt::CloudRange => unit(s.cloud_range as f32, 2.0, 128.0),
+             Opt::EntityDistance => unit(s.entity_distance, 0.5, 5.0),
+             Opt::BiomeBlend => unit(s.biome_blend as f32, 0.0, 7.0),
++            Opt::Preset if classic::graphics() => Kind::Cycle,
+             Opt::Preset => unit(preset_index(&s.graphics_preset) as f32, 0.0, 3.0),
+             Opt::Mipmaps => unit(s.mipmap_levels as f32, 0.0, 4.0),
+             Opt::MaxAnisotropy => unit(s.file.int("maxAnisotropyBit") as f32, 1.0, 3.0),
+@@ -509,6 +513,7 @@ impl Opt {
+             Opt::DirectionalAudio => {
+                 return directional_audio_tooltip(s.directional_audio()).into();
+             }
++            Opt::Preset if classic::graphics() => classic::graphics_mode(s),
+             // Options.improvedTransparency's tooltip is the OIT one.
+             Opt::ImprovedTransparency => "options.improvedTransparency.oitWithCloudsInFog",
+             // Options.realmsNotifications: the caption's `.button` is not in its tooltip key.
+@@ -685,6 +690,7 @@ impl Opt {
+                     s.biome_blend * 2 + 1
+                 )),
+             ),
++            Opt::Preset if classic::graphics() => generic(c, tr(classic::graphics_mode(s))),
+             Opt::Preset => generic(c, tr(&format!("options.graphics.{}", s.graphics_preset))),
+             Opt::MaxAnisotropy => match s.file.int("maxAnisotropyBit") {
+                 0 => generic(c, tr("options.off")),
+@@ -2248,7 +2254,12 @@ fn tooltip_text(ui: &OptionsUi, s: &Settings, wd: &Widget) -> Option<Text> {
+         _ => None,
+     };
+     if let Some(key) = key.filter(|key| lang::has(key)) {
+-        tip = Some(tr(&key));
++        // Fabulous names itself in its text.
++        let name = [tr("options.graphics.fabulous").italic()];
++        tip = Some(match key == "options.graphics.fabulous.tooltip" {
++            true => Text::translate(&key, &name),
++            false => tr(&key),
++        });
+     }
+     if let Act::Cycle(Opt::GraphicsBackend) = act {
+         tip = Some(graphics_api_tooltip(s));
+@@ -2450,11 +2461,7 @@ impl OptionsUi {
+         button(0.0, 0.0, 150.0, label, Act::Extra(item))
+     }
+     fn settings_search_active(&self) -> bool {
+-        self.settings_search.focused
+-            && matches!(
+-                self.page(),
+-                Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+-            )
++        self.settings_search.focused && classic::searched(self.page())
+     }
+     pub fn page(&self) -> Page {
+         *self.stack.last().unwrap_or(&Page::Main)
+@@ -2701,10 +2708,7 @@ impl OptionsUi {
+         self.focus = None;
+         self.focus_from_keyboard = false;
+         self.can_change_value = false;
+-        if matches!(
+-            page,
+-            Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+-        ) {
++        if classic::searched(page) {
+             self.settings_search.set_value("");
+             self.settings_search.focused = false;
+         }
+@@ -3266,6 +3270,10 @@ impl OptionsUi {
+                 // Vanilla's VideoSettingsScreen as vanilla lays it out. No menu opens it (Video
+                 // Settings... opens the graphics screen, which has all of it); it stays for
+                 // `horizon-ctl options video-vanilla` and the tests that pin vanilla's screen.
++                if let Some(mut rows) = classic::video() {
++                    rows.extend(classic::more_graphics());
++                    return rows;
++                }
+                 let mut rows = vec![Row::Header("options.video.display.header")];
+                 rows.push(Row::Big(Opt::ExclusiveMode));
+                 rows.extend(pairs(&[
+@@ -3307,6 +3315,7 @@ impl OptionsUi {
+                     Opt::ChunkFade,
+                     Opt::BetterGrass,
+                 ]));
++                rows.extend(classic::more_graphics());
+                 self.filter_option_rows(rows)
+             }
+             Page::Sound => {
+@@ -3754,12 +3763,7 @@ impl OptionsUi {
+         self.size = size;
+         self.framebuffer = framebuffer;
+         let mut events = Vec::new();
+-        if !drag
+-            && matches!(
+-                self.page(),
+-                Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+-            )
+-        {
++        if !drag && classic::searched(self.page()) {
+             let search = &mut self.settings_search;
+             search.focused = ui::hovered((x, y), search.x, search.y, search.width, search.height);
+             if search.focused {
+@@ -4062,6 +4066,10 @@ impl OptionsUi {
+         framebuffer: [i32; 2],
+     ) -> Vec<Event> {
+         let mut events = Vec::new();
++        if opt == Opt::Preset && classic::graphics() {
++            classic::cycle_graphics(s, back);
++            return events;
++        }
+         opt.cycle(s, back, framebuffer);
+         if opt == Opt::ReducedDebugInfo {
+             events.push(Event::DebugEntriesChanged);
+diff --git a/crates/horizon-client-render/src/options_ui/classic.rs b/crates/horizon-client-render/src/options_ui/classic.rs
+new file mode 100644
+index 0000000..9a4fbaf
+--- /dev/null
++++ b/crates/horizon-client-render/src/options_ui/classic.rs
+@@ -0,0 +1,114 @@
++//! The options screens as older versions had them.
++use super::{Act, Opt, Page, Row, button, pairs, tr};
++use crate::settings::Settings;
++use horizon_core::lux::older_than;
++
++/// Whether Graphics is one button of three states. From 1.21.11 it is a slider of presets.
++pub(super) fn graphics() -> bool {
++    older_than([1, 21, 11])
++}
++
++/// What that button says. The settings it stands for are other ones now.
++pub(super) fn graphics_mode(s: &Settings) -> &'static str {
++    match (s.improved_transparency, s.cutout_leaves) {
++        (true, _) => "options.graphics.fabulous",
++        (_, true) => "options.graphics.fancy",
++        _ => "options.graphics.fast",
++    }
++}
++
++pub(super) fn cycle_graphics(s: &mut Settings, back: bool) {
++    let next = match (graphics_mode(s), back) {
++        ("options.graphics.fast", false) | ("options.graphics.fabulous", true) => "fancy",
++        ("options.graphics.fancy", false) | ("options.graphics.fast", true) => "fabulous",
++        _ => "fast",
++    };
++    s.graphics_preset = "custom".into();
++    s.improved_transparency = next == "fabulous";
++    s.cutout_leaves = next != "fast";
++    s.weather_radius = if next == "fast" { 5 } else { 10 };
++}
++
++/// `VideoSettingsScreen`'s list before it had headers.
++pub(super) fn video() -> Option<Vec<Row>> {
++    if !graphics() {
++        return None;
++    }
++    let mut options = vec![Opt::Preset, Opt::RenderDistance];
++    if !older_than([1, 18, 0]) {
++        options.extend([Opt::ChunkBuilder, Opt::SimulationDistance]);
++    }
++    options.extend([Opt::SmoothLighting, Opt::MaxFps, Opt::Vsync]);
++    let bobbing_last = !older_than([1, 21, 2]);
++    options.push(match bobbing_last {
++        true => Opt::InactivityFps,
++        false => Opt::ViewBobbing,
++    });
++    options.extend([
++        Opt::GuiScale,
++        Opt::AttackIndicator,
++        Opt::Gamma,
++        Opt::Clouds,
++        Opt::Fullscreen,
++        Opt::Particles,
++        Opt::Mipmaps,
++        Opt::EntityShadows,
++        Opt::DistortionEffects,
++        Opt::EntityDistance,
++        Opt::FovEffects,
++    ]);
++    if !older_than([1, 18, 0]) {
++        options.push(Opt::Autosave);
++    }
++    if !older_than([1, 19, 4]) {
++        options.extend([Opt::GlintSpeed, Opt::GlintStrength]);
++    }
++    if !older_than([1, 20, 5]) {
++        options.push(Opt::MenuBlur);
++    }
++    if bobbing_last {
++        options.push(Opt::ViewBobbing);
++    }
++    if !older_than([1, 21, 6]) {
++        options.push(Opt::CloudRange);
++    }
++    let mut rows = vec![Row::Big(Opt::ExclusiveMode), Row::Big(Opt::BiomeBlend)];
++    rows.extend(pairs(&options));
++    Some(rows)
++}
++
++/// What Video Settings opens, and the way from there to all that this game can do more.
++pub(super) fn video_page() -> Page {
++    match older_than([26, 4, 0]) {
++        true => Page::Video,
++        false => Page::Graphics,
++    }
++}
++
++pub(super) fn more_graphics() -> Option<Row> {
++    older_than([26, 4, 0]).then(|| {
++        let more = tr("lux.options.more_graphics");
++        Row::Buttons(
++            button(0.0, 0.0, 310.0, more, Act::Push(Page::Graphics)),
++            None,
++        )
++    })
++}
++
++/// Whether the options could be searched, which this game's own can.
++pub(super) fn searched(page: Page) -> bool {
++    match page {
++        Page::ModBrowser => true,
++        Page::Video | Page::Controls | Page::KeyBinds => !older_than([26, 4, 0]),
++        _ => false,
++    }
++}
++
++/// Whether the options had a button to this page.
++pub(super) fn had(key: &str) -> bool {
++    !match key {
++        "options.telemetry" => older_than([1, 19, 3]),
++        "options.credits_and_attribution" => older_than([1, 19, 4]),
++        _ => false,
++    }
++}
+diff --git a/crates/horizon-client-render/src/options_ui/draw.rs b/crates/horizon-client-render/src/options_ui/draw.rs
+index d763078..9daece5 100644
+--- a/crates/horizon-client-render/src/options_ui/draw.rs
++++ b/crates/horizon-client-render/src/options_ui/draw.rs
+@@ -607,10 +607,7 @@ impl OptionsUi {
+             }
+             self.language_search = search;
+         }
+-        if matches!(
+-            self.page(),
+-            Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+-        ) {
++        if classic::searched(self.page()) {
+             let mut search = self.settings_search.clone();
+             if self.focus == Some(FocusId::Search) {
+                 search.focused = true;
+diff --git a/crates/horizon-client-render/src/options_ui/layout.rs b/crates/horizon-client-render/src/options_ui/layout.rs
+index a6c7f5e..8b378f9 100644
+--- a/crates/horizon-client-render/src/options_ui/layout.rs
++++ b/crates/horizon-client-render/src/options_ui/layout.rs
+@@ -99,10 +99,7 @@ impl OptionsUi {
+         let mut rows = ListRows::default();
+         let page = self.page();
+         let cx = (w / 2.0).floor();
+-        if matches!(
+-            page,
+-            Page::Video | Page::Controls | Page::KeyBinds | Page::ModBrowser
+-        ) {
++        if classic::searched(page) {
+             self.settings_search.x = cx - 100.0;
+             self.settings_search.y = 17.0;
+         }
+@@ -125,19 +122,22 @@ impl OptionsUi {
+                     row: 0,
+                 });
+                 out.push(option_widget(s, Opt::Fov, cx - 154.0, 29.0, 150.0));
+-                out.push(button(
+-                    cx + 4.0,
+-                    29.0,
+-                    150.0,
+-                    tr("options.online"),
+-                    Act::Push(Page::Online),
+-                ));
++                out.push(match horizon_core::lux::older_than([1, 18, 0]) {
++                    true => option_widget(s, Opt::RealmsNotifications, cx + 4.0, 29.0, 150.0),
++                    false => button(
++                        cx + 4.0,
++                        29.0,
++                        150.0,
++                        tr("options.online"),
++                        Act::Push(Page::Online),
++                    ),
++                });
+                 let entries = [
+                     ("options.skinCustomisation", Some(Page::Skin)),
+                     ("options.sounds", Some(Page::Sound)),
+                     // Video Settings... opens Horizon's graphics screen, which holds every
+                     // video option, as Sodium's replaces vanilla's.
+-                    ("options.video", Some(Page::Graphics)),
++                    ("options.video", Some(classic::video_page())),
+                     ("options.controls", Some(Page::Controls)),
+                     (
+                         "options.language",
+@@ -172,6 +172,10 @@ impl OptionsUi {
+                     .concat();
+                     &plain
+                 };
++                let entries: Vec<_> = entries
++                    .iter()
++                    .filter(|(key, _)| classic::had(key))
++                    .collect();
+                 let rows = entries.len().div_ceil(2) as f32;
+                 let gy = (61.0 + 30.0f32).min(h - 33.0 - rows * 24.0);
+                 for (i, (key, page)) in entries.iter().enumerate() {
+@@ -571,16 +575,13 @@ impl OptionsUi {
+             // Drawn by `pack_screen` and `mods_screen`.
+             Page::Packs | Page::Mods => {}
+             _ => {
+-                if matches!(page, Page::Video | Page::Controls | Page::ModBrowser) {
++                let searched = classic::searched(page);
++                if searched {
+                     top = 38.0;
+                 }
+                 out.push(Widget {
+                     x: 0.0,
+-                    y: if matches!(page, Page::Video | Page::Controls | Page::ModBrowser) {
+-                        4.0
+-                    } else {
+-                        12.0
+-                    },
++                    y: if searched { 4.0 } else { 12.0 },
+                     w,
+                     h: 9.0,
+                     kind: WKind::Text {
+diff --git a/tools/lux/name_strings.py b/tools/lux/name_strings.py
+index 380d064..f3d3ffd 100644
+--- a/tools/lux/name_strings.py
++++ b/tools/lux/name_strings.py
+@@ -16,6 +16,7 @@ CREDIT = {
+     "lux.credits.licence": "Free software, LGPL 3.0 or later: playhorizon.dev",
+     "lux.credits.source": "This is not the official Horizon. Source: github.com/zmalux/LuxLauncher",
+     "lux.title.based_on": "Based on Horizon",
++    "lux.options.more_graphics": "Performance and More Graphics...",
+ }
+ CREDIT_PT = {
+     "horizon.get_the_game.title": "Abra o jogo pelo LuxLauncher",
+@@ -23,6 +24,7 @@ CREDIT_PT = {
+     "lux.credits.licence": "Software livre, LGPL 3.0 ou posterior: playhorizon.dev",
+     "lux.credits.source": "Este não é o Horizon oficial. Código: github.com/zmalux/LuxLauncher",
+     "lux.title.based_on": "Baseado no Horizon",
++    "lux.options.more_graphics": "Desempenho e mais gráficos...",
+ }
+ # "The Horizon launcher" in Portuguese, whose word order the plain replacement would garble.
+ PT = {

@@ -7,6 +7,7 @@ use slint::ComponentHandle;
 
 use super::{on_screen, pick, rows, shell, work};
 use crate::core::installation::{Installation, Loader};
+use crate::core::job::Result;
 use crate::core::optifine::{self, Release};
 use crate::core::versions::{self, Manifest, Version};
 use crate::core::{loaders, rust_game};
@@ -28,6 +29,9 @@ struct State {
     shown: Vec<Version>,
     choices: Vec<Loader>,
     available: Vec<Loader>,
+    /// Whose servers have not said yet whether they have the version, and those that did not answer.
+    asked: Vec<Loader>,
+    silent: Vec<Loader>,
     editions: Vec<Release>,
     loader: Loader,
     modpack: bool,
@@ -165,66 +169,106 @@ fn show_versions(window: &Main) {
     choose(window, index);
 }
 
-/// Shows which loaders work with the version.
+/// Shows which loaders work with the version. What needs no one else's answer can be chosen at once, and each
+/// loader as its server answers.
 fn choose(window: &Main, index: i32) {
     let new = window.global::<New>();
     new.set_version(index);
     let chosen = STATE.with_borrow_mut(|x| {
         x.turn += 1;
         x.available.clear();
-        Some((x.turn, x.shown.get(usize::try_from(index).ok()?)?.id.clone()))
-    });
-    show_choices(window);
-    let Some((turn, version)) = chosen else { return };
-    new.set_status("Vendo quais loaders funcionam...".into());
-    work(move || {
-        let (mut available, editions) = std::thread::scope(|x| {
-            let editions = x.spawn(|| editions(&version));
-            (loaders::available(&version), editions.join().unwrap_or_default())
-        });
-        let mods = !available.is_empty();
-        available.push(Loader::Vanilla);
-        if !editions.is_empty() {
-            available.push(Loader::OptiFine);
-        }
+        x.asked.clear();
+        x.silent.clear();
+        x.editions.clear();
+        let version = x.shown.get(usize::try_from(index).ok()?)?.id.clone();
+        x.available.push(Loader::Vanilla);
         if rust_game::supports(&version) {
-            available.push(Loader::Rust);
+            x.available.push(Loader::Rust);
         }
-        on_screen(move |window| {
-            let current = STATE.with_borrow_mut(|x| {
-                if x.turn != turn {
-                    return false;
-                }
-                available.retain(|y| x.choices.contains(y));
-                if !available.contains(&x.loader)
-                    && let Some(first) = x.choices.iter().find(|y| available.contains(y))
-                {
-                    x.loader = *first;
-                }
-                (x.available, x.editions) = (available, editions);
-                true
-            });
-            if current {
-                let new = window.global::<New>();
-                new.set_status(if mods { "" } else { "Nenhum loader de mods foi publicado para esta versão." }.into());
-                new.set_optifine(STATE.with_borrow(|x| rows(x.editions.iter().map(|x| x.text().into()).collect::<Vec<_>>())));
-                new.set_optifine_index(0);
-                show_choices(window);
-            }
-        });
+        x.asked = x.choices.iter().copied().filter(|x| !matches!(x, Loader::Vanilla | Loader::Rust)).collect();
+        Some((x.turn, version, x.asked.clone()))
     });
+    new.set_optifine(rows([]));
+    show_choices(window);
+    let Some((turn, version, asked)) = chosen else { return };
+    show_asked(window);
+    for loader in asked {
+        let version = version.clone();
+        work(move || {
+            let (found, editions) = match loader {
+                Loader::OptiFine => match editions(&version) {
+                    Ok(editions) => (Ok(!editions.is_empty()), editions),
+                    Err(error) => (Err(error), Vec::new()),
+                },
+                loader => (loaders::supports(loader, &version), Vec::new()),
+            };
+            on_screen(move |window| {
+                if STATE.with_borrow_mut(|x| x.turn == turn && x.answered(loader, found, editions)) {
+                    if loader == Loader::OptiFine {
+                        let new = window.global::<New>();
+                        new.set_optifine(STATE.with_borrow(|x| rows(x.editions.iter().map(|x| x.text().into()).collect::<Vec<_>>())));
+                        new.set_optifine_index(0);
+                    }
+                    show_choices(window);
+                    show_asked(window);
+                }
+            });
+        });
+    }
+}
+
+impl State {
+    /// Takes what a loader's server said about the version. Whether it was still waited for.
+    fn answered(&mut self, loader: Loader, found: Result<bool>, editions: Vec<Release>) -> bool {
+        let Some(at) = self.asked.iter().position(|x| *x == loader) else { return false };
+        self.asked.remove(at);
+        match found {
+            Ok(true) => self.available.push(loader),
+            Ok(false) => {}
+            Err(_) => self.silent.push(loader),
+        }
+        if loader == Loader::OptiFine {
+            self.editions = editions;
+        }
+        // The chosen one does not have this version: the first that does takes its place.
+        if self.asked.is_empty()
+            && !self.available.contains(&self.loader)
+            && let Some(first) = self.choices.iter().find(|x| self.available.contains(x))
+        {
+            self.loader = *first;
+        }
+        true
+    }
+
+    /// What is still being asked, or what came of it.
+    fn status(&self) -> String {
+        let names = |of: &[Loader]| of.iter().map(|x| x.name()).collect::<Vec<_>>().join(", ");
+        if !self.asked.is_empty() {
+            format!("Procurando {}...", names(&self.asked))
+        } else if !self.silent.is_empty() {
+            format!("Sem resposta agora: {}. Escolha a versão de novo para tentar outra vez.", names(&self.silent))
+        } else if !self.available.iter().any(|x| loaders::PUBLISHED.contains(x)) {
+            "Nenhum loader de mods foi publicado para esta versão.".into()
+        } else {
+            String::new()
+        }
+    }
+}
+
+fn show_asked(window: &Main) {
+    window.global::<New>().set_status(STATE.with_borrow(State::status).into());
 }
 
 /// The editions of OptiFine for a version, with the finished ones first. The list of the site is read once.
-fn editions(version: &str) -> Vec<Release> {
+fn editions(version: &str) -> Result<Vec<Release>> {
     static CATALOG: std::sync::Mutex<Option<Arc<Vec<Release>>>> = std::sync::Mutex::new(None);
     let mut known = crate::core::lock(&CATALOG);
     if known.is_none() {
-        *known = optifine::catalog().ok().map(Arc::new);
+        *known = Some(Arc::new(optifine::catalog()?));
     }
     let mut found: Vec<Release> = known.iter().flat_map(|x| x.iter()).filter(|x| x.minecraft == version).cloned().collect();
     found.sort_by_key(|x| x.preview);
-    found
+    Ok(found)
 }
 
 fn show_choices(window: &Main) {
@@ -282,4 +326,27 @@ fn accept(window: &Main) {
     let typed = new.get_name().trim().to_string();
     let name = if typed.is_empty() { name(modpack, wanted.loader, &wanted.version.id) } else { typed };
     launcher::create(name, wanted, modpack);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_loader_holds_no_other_back() {
+        let mut state = State {
+            choices: Loader::ALL.to_vec(),
+            available: vec![Loader::Vanilla, Loader::Rust],
+            asked: vec![Loader::Fabric, Loader::OptiFine],
+            loader: Loader::OptiFine,
+            ..Default::default()
+        };
+        assert!(state.answered(Loader::Fabric, Ok(true), Vec::new()));
+        assert!(state.available.contains(&Loader::Fabric));
+        assert_eq!((state.loader, state.status().as_str()), (Loader::OptiFine, "Procurando OptiFine..."));
+
+        assert!(state.answered(Loader::OptiFine, Err("offline".into()), Vec::new()));
+        assert!(state.loader == Loader::Vanilla && state.status().starts_with("Sem resposta agora: OptiFine."));
+        assert!(!state.answered(Loader::OptiFine, Ok(true), Vec::new()));
+    }
 }

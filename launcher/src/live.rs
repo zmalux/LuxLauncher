@@ -71,7 +71,9 @@ fn install(loader: Loader, minecraft: &str) -> Result<String> {
 fn installs_every_loader() -> Result<()> {
     let all = versions::get()?;
     assert!(all.versions.len() > 900 && all.find("rd-132211").is_some());
-    assert!(loaders::available("rd-132211").is_empty());
+    for loader in loaders::PUBLISHED {
+        assert!(!loaders::supports(loader, "rd-132211")?);
+    }
     for (loader, minecraft) in [(Loader::Fabric, "1.20.1"), (Loader::Forge, "1.20.1"), (Loader::Forge, "1.8.9"), (Loader::Quilt, "1.20.1"), (Loader::NeoForge, "1.21.1"), (Loader::OptiFine, "1.20.1"), (Loader::Vanilla, all.latest())] {
         install(loader, minecraft)?;
     }

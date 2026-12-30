@@ -1,7 +1,6 @@
 //! Finds and installs Fabric, Quilt, Forge and NeoForge for a game version.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Seek};
 use std::path::Path;
@@ -20,36 +19,33 @@ const QUILT: &str = "https://meta.quiltmc.org/v3/versions";
 const FORGE: &str = "https://maven.minecraftforge.net/net/minecraftforge/forge/";
 const NEOFORGE: &str = "https://maven.neoforged.net/releases/net/neoforged/neoforge/";
 
-/// The loaders published for this version. One whose server doesn't answer is left out.
-pub fn available(minecraft: &str) -> Vec<Loader> {
-    const ASKED: [Loader; 4] = [Loader::Fabric, Loader::Forge, Loader::NeoForge, Loader::Quilt];
-    std::thread::scope(|scope| {
-        let answers = ASKED.map(|loader| {
-            scope.spawn(move || {
-                published(loader).is_ok_and(|versions| match loader {
-                    Loader::Fabric | Loader::Quilt => versions.iter().any(|x| x == minecraft),
-                    _ => newest(versions.iter(), &prefix(loader, minecraft)).is_some(),
-                })
-            })
-        });
-        ASKED.into_iter().zip(answers).filter_map(|(loader, answer)| answer.join().unwrap_or(false).then_some(loader)).collect()
+/// The loaders with a server of their own that says which versions they have.
+pub const PUBLISHED: [Loader; 4] = [Loader::Fabric, Loader::Forge, Loader::NeoForge, Loader::Quilt];
+
+/// Whether this loader has an edition for the version.
+pub fn supports(loader: Loader, minecraft: &str) -> Result<bool> {
+    let versions = published(loader)?;
+    Ok(match loader {
+        Loader::Fabric | Loader::Quilt => versions.iter().any(|x| x == minecraft),
+        _ => newest(versions.iter(), &prefix(loader, minecraft)).is_some(),
     })
 }
 
-/// Game versions for Fabric and Quilt, and full editions for the other two.
+/// Game versions for Fabric and Quilt, and full editions for the other two. Each list is asked for once,
+/// and who asks meanwhile waits for the same answer.
 fn published(loader: Loader) -> Result<Arc<Vec<String>>> {
-    static KNOWN: Mutex<Option<HashMap<Loader, Arc<Vec<String>>>>> = Mutex::new(None);
-    if let Some(found) = lock(&KNOWN).as_ref().and_then(|x| x.get(&loader)) {
+    static KNOWN: [Mutex<Option<Arc<Vec<String>>>>; PUBLISHED.len()] = [const { Mutex::new(None) }; PUBLISHED.len()];
+    let mut known = lock(&KNOWN[PUBLISHED.iter().position(|x| *x == loader).unwrap_or(0)]);
+    if let Some(found) = &*known {
         return Ok(found.clone());
     }
-    let versions = match loader {
+    let versions = Arc::new(match loader {
         Loader::Fabric => names(&http::json(&format!("{FABRIC}/game"))?),
         Loader::Quilt => names(&http::json(&format!("{QUILT}/game"))?),
         Loader::Forge => maven(&http::text(&format!("{FORGE}maven-metadata.xml"))?),
         _ => maven(&http::text(&format!("{NEOFORGE}maven-metadata.xml"))?),
-    };
-    let versions = Arc::new(versions);
-    lock(&KNOWN).get_or_insert_default().insert(loader, versions.clone());
+    });
+    *known = Some(versions.clone());
     Ok(versions)
 }
 

@@ -308,6 +308,14 @@ def held(game, x, z, version, brief):
     game("look 20 18")
     time.sleep(20)
     game.picture("materials-near-rays", 1100)
+    ores = "coal_ore iron_ore gold_ore diamond_ore emerald_ore redstone_ore lapis_ore nether_quartz_ore".split()
+    for k, ore in enumerate(ores):
+        game.command(f"fill {x + 61 + k} 161 {z + 9} {x + 61 + k} 164 {z + 9} {ore}", 0)
+    game("time 5500", quiet=True)
+    game.go(x + 65, 161, z + 5)
+    game("look 0 -4")
+    time.sleep(20)
+    game.picture("ores-rays", 1100)
 
 
 def rays(program, resources, folder, version):
@@ -390,6 +398,18 @@ def rays(program, resources, folder, version):
         game("quit")
         print("exit code", game.process.wait(60))
         return game.said()
+    # The clouds, and the path of light that a low sun leaves on water.
+    for name, hour, look in ("clouds", 3000, "-60 -32"), ("clouds-dusk", 12300, "80 -14"):
+        game(f"time {hour}", quiet=True)
+        game(f"look {look}", quiet=True)
+        time.sleep(20)
+        game.picture(f"{name}-rays", 1100)
+    game.command(f"fill {x - 14} 159 {z - 16} {x + 16} 160 {z + 16} water", 0)
+    game.go(x - 14, 162, z)
+    game("time 600", quiet=True)
+    game("look -92 9")
+    time.sleep(20)
+    game.picture("sun-on-water-rays", 1100)
     # Mirrors, light through coloured glass, and what glows at night.
     game.go(x + 88, 163, z - 1)
     game("look 0 14")

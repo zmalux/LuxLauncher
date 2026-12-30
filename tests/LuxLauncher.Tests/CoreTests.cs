@@ -255,6 +255,10 @@ internal static class CoreTests
         Check(RustService.Sha256.Length == 64 && RustService.Sha256.All(char.IsAsciiHexDigitLower) && int.TryParse(RustService.Build, out _), "the Rust game to install is a published one");
         Check(RustService.Variables("1.16.5")["HORIZON_SERVER_PROTOCOL"] == "754" && RustService.Variables("1.20.1") is var chosen && chosen["HORIZON_SERVER_PROTOCOL"] == "763" && chosen["LUX_VERSION"] == "1.20.1" && RustService.Variables("26.4.1").Values.All(x => x == null), "each version says how it talks to servers, and the newest asks them");
         Check(RustService.KnownVersion("{\"minecraft\":{\"manifest_sha1\":\"2e78\"}}") == "2e78" && Throws<InvalidDataException>(() => RustService.KnownVersion("{}")), "the Rust game is prepared with the version file it knows");
+        string Library(string name, string rules) => $$"""{"downloads":{"artifact":{"path":"{{name}}","url":"https://a/{{name}}","sha1":"0"}}{{rules}}}""";
+        var wanted = RustService.Libraries("{\"libraries\":[" + string.Join(',', Library("all", ""), Library("windows", ",\"rules\":[{\"action\":\"allow\",\"os\":{\"name\":\"windows\"}}]"),
+            Library("linux", ",\"rules\":[{\"action\":\"allow\",\"os\":{\"name\":\"linux\"}}]"), Library("not-mac", ",\"rules\":[{\"action\":\"allow\"},{\"action\":\"disallow\",\"os\":{\"name\":\"osx\"}}]")) + "]}");
+        Check(wanted.Select(x => x.Path).SequenceEqual(["all", "windows", "not-mac"]), "the Rust game is prepared with every library its version file asks for on Windows");
         var item = new Installation { Id = "a", Minecraft = "1.16.5", Loader = Loader.Rust };
         Check(RustService.Main.IsFixed && !item.IsFixed && item.Subtitle.Contains("instala na primeira vez") && item.Subtitle.Contains("1.16.5") && item.Subtitle.Contains("Horizon"), "a Rust version credits Horizon and says when it installs");
         var session = new CmlLib.Core.Auth.MSession("Lua", "sentinel-token", "0123") { Xuid = "9" };

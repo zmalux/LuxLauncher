@@ -148,9 +148,14 @@ internal sealed class RustService(GameService game)
         string jar = Path.Combine(staging, "server.jar");
         await Http.DownloadAsync((string)server["url"]!, jar, token, (string?)server["sha1"], progress: x => progress.Report(new("Baixando os dados do Minecraft", x)));
 
-        // Mojang republishes this file with other sounds or languages, and the preparer only takes the one its package names.
+        // Mojang republishes this file with other libraries, sounds or languages, and the preparer only takes the one its package names.
         string known = KnownVersion(await File.ReadAllTextAsync(Path.Combine(folder, "research-lock.json"), token)), described = Path.Combine(staging, Newest + ".json");
         await Http.DownloadAsync($"https://piston-meta.mojang.com/v1/packages/{known}/{Newest}.json", described, token, known);
+        foreach (var (path, url, sha1) in Libraries(await File.ReadAllTextAsync(described, token)))
+        {
+            string library = AppPaths.ResolveInside(Path.Combine(AppPaths.Minecraft, "libraries"), path);
+            if (!File.Exists(library)) await Http.DownloadAsync(url, library, token, sha1);
+        }
 
         string text = "Preparando o jogo em Rust...";
         progress.Report(new(text));
@@ -171,6 +176,16 @@ internal sealed class RustService(GameService game)
     /// <summary>SHA-1 of the version file that the package was made for.</summary>
     internal static string KnownVersion(string researchLock) =>
         (string?)JsonNode.Parse(researchLock)?["minecraft"]?["manifest_sha1"] ?? throw new InvalidDataException("O pacote do jogo em Rust está incompleto.");
+
+    /// <summary>The libraries that a version file asks for on Windows.</summary>
+    internal static IReadOnlyList<(string Path, string Url, string Sha1)> Libraries(string version)
+    {
+        static bool Matches(JsonNode? rule) => rule?["os"] is not { } os || (string?)os["name"] == "windows";
+        return [.. (JsonNode.Parse(version)?["libraries"]?.AsArray() ?? [])
+            .Where(x => x?["rules"] is not JsonArray rules || (string?)rules.LastOrDefault(Matches)?["action"] == "allow")
+            .Select(x => x?["downloads"]?["artifact"]).OfType<JsonObject>()
+            .Select(x => ((string)x["path"]!, (string)x["url"]!, (string)x["sha1"]!))];
+    }
 
     /// <summary>Opens the game with the player's account, handed over by standard input so no other program can read it.</summary>
     /// <param name="session">Null only in the tests: opens single-player without an account.</param>

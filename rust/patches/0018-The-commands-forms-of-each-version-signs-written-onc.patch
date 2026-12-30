@@ -1,0 +1,487 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:04:39 +0000
+Subject: [PATCH 18/18] The commands' forms of each version, signs written
+ once, worn armor, and snow over cauldrons
+
+---
+ .../administration/commands/world_cmds.rs     |  10 +-
+ .../src/game/entities/armor_stands.rs         |   4 +
+ .../src/game/interface/sign_edit.rs           |   7 +-
+ crates/horizon-command/src/old_tree.rs        | 208 +++++++++++++++---
+ crates/horizon-command/src/tree_world.rs      |   2 +-
+ crates/horizon-gameplay/src/commands/time.rs  |  52 ++++-
+ crates/horizon-world/src/level/tick.rs        |   6 +-
+ 7 files changed, 250 insertions(+), 39 deletions(-)
+
+diff --git a/crates/horizon-client/src/game/administration/commands/world_cmds.rs b/crates/horizon-client/src/game/administration/commands/world_cmds.rs
+index 9a8cd05..ab5696f 100644
+--- a/crates/horizon-client/src/game/administration/commands/world_cmds.rs
++++ b/crates/horizon-client/src/game/administration/commands/world_cmds.rs
+@@ -1500,7 +1500,11 @@ impl Game<'_> {
+         };
+         let modifier_id = match ctx.get("id") {
+             Some(Arg::Resource(m)) => m.clone(),
+-            _ => String::new(),
++            // The older editions named a modifier by its uuid: the id today's gives such a one.
++            _ => match ctx.get("uuid") {
++                Some(Arg::Str(uuid)) => format!("minecraft:{}", uuid.to_lowercase()),
++                _ => String::new(),
++            },
+         };
+         match target {
+             Target::Player => {
+@@ -2868,8 +2872,8 @@ mod attribute_gear;
+ fn operation_named(op: &str) -> horizon_world::attributes::Operation {
+     use horizon_world::attributes::Operation;
+     match op {
+-        "add_multiplied_base" => Operation::AddMultipliedBase,
+-        "add_multiplied_total" => Operation::AddMultipliedTotal,
++        "add_multiplied_base" | "multiply_base" => Operation::AddMultipliedBase,
++        "add_multiplied_total" | "multiply" => Operation::AddMultipliedTotal,
+         _ => Operation::AddValue,
+     }
+ }
+diff --git a/crates/horizon-client/src/game/entities/armor_stands.rs b/crates/horizon-client/src/game/entities/armor_stands.rs
+index b12b053..e87c0ad 100644
+--- a/crates/horizon-client/src/game/entities/armor_stands.rs
++++ b/crates/horizon-client/src/game/entities/armor_stands.rs
+@@ -3884,6 +3884,10 @@ impl Game<'_> {
+         }) {
+             return EquipUse::Refused;
+         }
++        // Armor took the place of what was worn since 1.19.4.
++        if current.is_some() && horizon_core::lux::older_than([1, 19, 4]) {
++            return EquipUse::Refused;
++        }
+         // Counted on the server only, before the swap.
+         if self.remote.is_none() {
+             self.award_stat("used", &stack.item, 1);
+diff --git a/crates/horizon-client/src/game/interface/sign_edit.rs b/crates/horizon-client/src/game/interface/sign_edit.rs
+index 079a4ef..01a117c 100644
+--- a/crates/horizon-client/src/game/interface/sign_edit.rs
++++ b/crates/horizon-client/src/game/interface/sign_edit.rs
+@@ -103,6 +103,10 @@ impl Game<'_> {
+     /// `SignBlockEntity.getSlotPlayerIsFacing`: whether the player stands in
+     /// front of the sign's text (within 90 degrees of its facing).
+     fn facing_sign_front(&self, pos: (i32, i32, i32)) -> bool {
++        // Signs had one side, and were only written on when placed.
++        if horizon_core::lux::older_than([1, 20, 0]) {
++            return true;
++        }
+         let Some(player) = self.player.as_ref() else {
+             return true;
+         };
+@@ -342,6 +346,7 @@ impl Game<'_> {
+             self.audio
+                 .play(sound, Some(pos.map(|v| f64::from(v) + 0.5)), 1.0, 1.0);
+         } else if !executed
++            && !horizon_core::lux::older_than([1, 20, 0])
+             && !self.other_player_is_editing_sign(key)
+             && self.may_build()
+             && self.sign_side_has_editable_text(key, front)
+@@ -362,7 +367,7 @@ impl Game<'_> {
+         let Some(BlockEntity::Sign(sign)) = self.world.block_entities.get(&key) else {
+             return false;
+         };
+-        if sign.waxed {
++        if sign.waxed || horizon_core::lux::older_than([1, 20, 0]) {
+             return true;
+         }
+         let front = self.facing_sign_front(key);
+diff --git a/crates/horizon-command/src/old_tree.rs b/crates/horizon-command/src/old_tree.rs
+index 360a8a7..72e86c2 100644
+--- a/crates/horizon-command/src/old_tree.rs
++++ b/crates/horizon-command/src/old_tree.rs
+@@ -4,7 +4,8 @@ use super::{Dispatcher, args::ArgType};
+ use crate::vanilla::{ENTITIES, GAMEMASTERS};
+ use horizon_core::lux::older_than;
+ 
+-/// What came after 1.16.5, by its path in the tree, and when.
++/// What came after 1.16.5, by its path in the tree, and when. A word can name several nodes, as
++/// `a|b`, or all of a node's children, as `*`.
+ const CAME: &[(&str, [u32; 3])] = &[
+     ("item", [1, 17, 0]),
+     ("perf", [1, 17, 0]),
+@@ -27,10 +28,16 @@ const CAME: &[(&str, [u32; 3])] = &[
+     ("execute unless dimension", [1, 19, 4]),
+     ("execute if loaded", [1, 19, 4]),
+     ("execute unless loaded", [1, 19, 4]),
++    (
++        "data modify * * targetPath append|merge|prepend|set string",
++        [1, 19, 4],
++    ),
++    ("data modify * * targetPath insert index string", [1, 19, 4]),
+     ("return", [1, 20, 0]),
+     ("random", [1, 20, 2]),
+     ("function name arguments", [1, 20, 2]),
+     ("function name with", [1, 20, 2]),
++    ("return fail|run", [1, 20, 3]),
+     ("tick", [1, 20, 3]),
+     ("scoreboard players display", [1, 20, 3]),
+     (
+@@ -46,11 +53,31 @@ const CAME: &[(&str, [u32; 3])] = &[
+     ("transfer", [1, 20, 5]),
+     ("execute if items", [1, 20, 5]),
+     ("execute unless items", [1, 20, 5]),
+-    ("attribute target attribute base reset", [1, 21, 2]),
++    ("attribute target attribute base reset", [1, 21, 4]),
+     ("rotate", [1, 21, 2]),
+     ("test", [1, 21, 5]),
+     ("clone begin end destination strict", [1, 21, 5]),
+     ("fill from to block strict", [1, 21, 5]),
++    (
++        "clone begin end to targetDimension destination strict",
++        [1, 21, 5],
++    ),
++    (
++        "clone from sourceDimension begin end destination strict",
++        [1, 21, 5],
++    ),
++    (
++        "clone from sourceDimension begin end to targetDimension destination strict",
++        [1, 21, 5],
++    ),
++    (
++        "fill from to block replace filter destroy|hollow|outline|strict",
++        [1, 21, 5],
++    ),
++    (
++        "place template template pos rotation mirror integrity seed strict",
++        [1, 21, 5],
++    ),
+     ("setblock pos block strict", [1, 21, 5]),
+     ("dialog", [1, 21, 6]),
+     ("version", [1, 21, 6]),
+@@ -62,16 +89,26 @@ const CAME: &[(&str, [u32; 3])] = &[
+     ("stopwatch", [1, 21, 11]),
+     ("execute if stopwatch", [1, 21, 11]),
+     ("execute unless stopwatch", [1, 21, 11]),
++    ("fetchprofile entity", [26, 1, 0]),
+     ("time of", [26, 1, 0]),
+     ("time pause", [26, 1, 0]),
+     ("time rate", [26, 1, 0]),
+     ("time resume", [26, 1, 0]),
+-    ("compute", [26, 1, 0]),
+-    ("posteffect", [26, 1, 0]),
+-    ("swing", [26, 1, 0]),
+-    ("unpublish", [26, 1, 0]),
+-    ("execute if slots", [26, 1, 0]),
+-    ("execute unless slots", [26, 1, 0]),
++    ("team modify team color reset", [26, 2, 0]),
++    ("unpublish", [26, 2, 0]),
++    ("compute", [26, 3, 0]),
++    (
++        "data modify * * targetPath append|merge|prepend|set compute",
++        [26, 3, 0],
++    ),
++    (
++        "data modify * * targetPath insert index compute",
++        [26, 3, 0],
++    ),
++    ("execute if|unless slots", [26, 3, 0]),
++    ("item fill|override", [26, 3, 0]),
++    ("posteffect", [26, 3, 0]),
++    ("swing targets mainhand|offhand animation", [26, 3, 0]),
+ ];
+ 
+ /// What `/locate` took before 1.19, and what it finds: a structure, or the ones of a tag.
+@@ -107,20 +144,116 @@ pub fn apply(d: &mut Dispatcher) {
+     for (path, _) in CAME.iter().filter(|came| older_than(came.1)) {
+         remove(d, path);
+     }
++    if older_than([26, 2, 0]) {
++        publish(d, !older_than([1, 19, 3]));
++    }
++    if older_than([26, 1, 0]) {
++        time(d);
++    }
++    if older_than([1, 21, 0]) {
++        attribute_modifiers(d);
++    }
++}
++
++/// The nodes `path` names.
++fn named(d: &Dispatcher, path: &str) -> Vec<usize> {
++    let mut nodes = vec![0];
++    for word in path.split(' ') {
++        nodes = nodes
++            .iter()
++            .flat_map(|&node| &d.nodes[node].children)
++            .copied()
++            .filter(|&child| {
++                word == "*" || word.split('|').any(|word| d.nodes[child].name() == word)
++            })
++            .collect();
++    }
++    nodes
+ }
+ 
+ fn remove(d: &mut Dispatcher, path: &str) {
+-    let mut words = path.split(' ').peekable();
+-    let mut node = 0;
+-    while let Some(word) = words.next() {
+-        let named = |&&child: &&usize| d.nodes[child].name() == word;
+-        let Some(child) = d.nodes[node].children.iter().find(named).copied() else {
+-            return;
+-        };
+-        if words.peek().is_none() {
+-            d.nodes[node].children.retain(|&other| other != child);
++    let gone = named(d, path);
++    for node in &mut d.nodes {
++        node.children.retain(|child| !gone.contains(child));
++    }
++}
++
++/// `publish [<port>]`, and from 1.19.3 `publish [<allowCommands> [<gamemode> [<port>]]]`.
++fn publish(d: &mut Dispatcher, asks_for_commands: bool) {
++    let port = |d: &mut Dispatcher, node| {
++        let port = d.argument(node, "port", ArgType::Integer { min: 0, max: 65535 });
++        d.executes(port, "publish");
++    };
++    if !asks_for_commands {
++        if let [publish] = named(d, "publish")[..] {
++            port(d, publish);
+         }
+-        node = child;
++        return;
++    }
++    remove(d, "publish allowCommands port");
++    if let [allow] = named(d, "publish allowCommands")[..] {
++        let mode = d.argument(allow, "gamemode", ArgType::GameMode);
++        d.executes(mode, "publish");
++        port(d, mode);
++    }
++}
++
++/// The hours `/time set` had names for before the clocks and their markers.
++pub const HOURS: &[(&str, i32)] = &[
++    ("day", 1000),
++    ("noon", 6000),
++    ("night", 13000),
++    ("midnight", 18000),
++];
++
++/// `time set (day|noon|night|midnight|<time>)` and `time query (daytime|gametime|day)`.
++fn time(d: &mut Dispatcher) {
++    for path in [
++        "time set timemarker",
++        "time query time",
++        "time query timeline",
++    ] {
++        remove(d, path);
++    }
++    if let [set] = named(d, "time set")[..] {
++        for (hour, _) in HOURS {
++            let hour = d.literal(set, hour);
++            d.executes(hour, "time.set");
++        }
++    }
++    if let [query] = named(d, "time query")[..] {
++        for (asked, id) in [("daytime", "time.query.daytime"), ("day", "time.query.day")] {
++            let asked = d.literal(query, asked);
++            d.executes(asked, id);
++        }
++    }
++}
++
++/// `attribute … modifier add <uuid> <name> <value> (add|multiply|multiply_base)`, and the uuid in
++/// the other two.
++fn attribute_modifiers(d: &mut Dispatcher) {
++    const MODIFIER: &str = "attribute target attribute modifier";
++    for path in ["add id", "remove id", "value get id"] {
++        remove(d, &format!("{MODIFIER} {path}"));
++    }
++    if let [add] = named(d, &format!("{MODIFIER} add"))[..] {
++        let uuid = d.argument(add, "uuid", ArgType::Uuid);
++        let name = d.argument(uuid, "name", ArgType::Str);
++        let value = d.argument(name, "value", crate::tree_world::double());
++        for operation in ["add", "multiply", "multiply_base"] {
++            let operation = d.literal(value, operation);
++            d.executes(operation, "attribute.modifier.add");
++        }
++    }
++    if let [remove] = named(d, &format!("{MODIFIER} remove"))[..] {
++        let uuid = d.argument(remove, "uuid", ArgType::Uuid);
++        d.executes(uuid, "attribute.modifier.remove");
++    }
++    if let [get] = named(d, &format!("{MODIFIER} value get"))[..] {
++        let uuid = d.argument(get, "uuid", ArgType::Uuid);
++        d.executes(uuid, "attribute.modifier.get");
++        let scale = d.argument(uuid, "scale", crate::tree_world::double());
++        d.executes(scale, "attribute.modifier.get");
+     }
+ }
+ 
+@@ -166,18 +299,15 @@ mod tests {
+     fn every_path_is_in_todays_tree() {
+         // `/perf` is only a dedicated server's, `/unpublish` only the player's own world's.
+         let trees = [false, true].map(|dedicated| crate::vanilla::build_for(false, dedicated));
+-        let has = |tree: &Dispatcher, path: &str| {
+-            path.split(' ').try_fold(0, |node, word| {
+-                let children = &tree.nodes[node].children;
+-                children
+-                    .iter()
+-                    .copied()
+-                    .find(|&child| tree.nodes[child].name() == word)
+-            })
+-        };
+-        let lost = CAME
+-            .iter()
+-            .filter(|came| trees.iter().all(|tree| has(tree, came.0).is_none()));
++        let lost = CAME.iter().filter(|came| {
++            // Every word that a path gives a choice of has to be there.
++            let choices: usize = came
++                .0
++                .split(' ')
++                .map(|word| word.split('|').count())
++                .product();
++            trees.iter().all(|tree| named(tree, came.0).len() < choices)
++        });
+         assert_eq!(lost.collect::<Vec<_>>(), Vec::<&(&str, [u32; 3])>::new());
+     }
+ 
+@@ -187,6 +317,24 @@ mod tests {
+         locate(&mut tree);
+         replaceitem(&mut tree);
+         remove(&mut tree, "execute if biome");
++        publish(&mut tree, true);
++        time(&mut tree);
++        attribute_modifiers(&mut tree);
++        for path in [
++            "time set noon",
++            "time query daytime",
++            "attribute target attribute modifier add uuid name value multiply_base",
++            "attribute target attribute modifier value get uuid scale",
++        ] {
++            assert_eq!(named(&tree, path).len(), 1, "{path}");
++        }
++        for path in [
++            "execute if biome",
++            "time set timemarker",
++            "attribute target attribute modifier remove id",
++        ] {
++            assert!(named(&tree, path).is_empty(), "{path}");
++        }
+         let locate = tree.find("locate").unwrap();
+         assert_eq!(tree.nodes[locate].children.len(), LOCATED.len());
+         assert!(tree.find("locatebiome").is_some() && tree.find("replaceitem").is_some());
+diff --git a/crates/horizon-command/src/tree_world.rs b/crates/horizon-command/src/tree_world.rs
+index 70cb4d7..d04c0fe 100644
+--- a/crates/horizon-command/src/tree_world.rs
++++ b/crates/horizon-command/src/tree_world.rs
+@@ -12,7 +12,7 @@ use horizon_client_core::sound_source::SOUND_SOURCES;
+ fn float(min: f32) -> ArgType {
+     ArgType::Float { min, max: f32::MAX }
+ }
+-fn double() -> ArgType {
++pub(crate) fn double() -> ArgType {
+     ArgType::Double {
+         min: f64::MIN,
+         max: f64::MAX,
+diff --git a/crates/horizon-gameplay/src/commands/time.rs b/crates/horizon-gameplay/src/commands/time.rs
+index c955fba..25c6fd7 100644
+--- a/crates/horizon-gameplay/src/commands/time.rs
++++ b/crates/horizon-gameplay/src/commands/time.rs
+@@ -1,10 +1,10 @@
+ //! `/time`.
+ use super::host::{CommandHost, R, int};
+ use horizon_client::{
+-    command::{Arg, Context},
++    command::{Arg, Context, old_tree::HOURS},
+     text::Text,
+ };
+-use horizon_core::java_number::float_to_string;
++use horizon_core::{java_number::float_to_string, lux::older_than};
+ 
+ /// What `/time` needs from the game: the clocks it names and the world's time.
+ pub trait TimeHost: CommandHost {
+@@ -37,11 +37,53 @@ pub trait TimeHost: CommandHost {
+     fn timeline_period(&self, clock: &str, timeline: &str) -> Option<Option<i64>>;
+ }
+ 
++/// `/time` before the clocks: one time for every dimension, set to an hour or a number.
++fn old_time(host: &mut dyn TimeHost, id: &str, ctx: &Context, clock: &str, total: i64) -> R<i32> {
++    let day = |total: i64| (total % 24000) as i32;
++    match id {
++        "time.set" | "time.add" => {
++            let hour = ctx.literals.last().and_then(|word| {
++                let mut hours = HOURS.iter();
++                hours.find(|hour| hour.0 == word).map(|hour| hour.1)
++            });
++            let time = hour.or(int(ctx, "time")).unwrap_or(0);
++            let target = if id == "time.add" {
++                total + i64::from(time)
++            } else {
++                i64::from(time)
++            };
++            if !host.time_skip_canceled(total, target) {
++                host.set_clock_time(clock, target);
++                host.reset_clock_partial(clock);
++            }
++            let now = day(host.clock_time(clock));
++            let told = if id == "time.add" { now } else { time };
++            host.feedback(Text::tr("commands.time.set", &[&told]));
++            Ok(now)
++        }
++        "time.query.daytime" | "time.query.day" => {
++            let answer = if id == "time.query.day" {
++                (total / 24000 % i64::from(i32::MAX)) as i32
++            } else {
++                day(total)
++            };
++            host.feedback_unbroadcast(Text::tr("commands.time.query", &[&answer]));
++            Ok(answer)
++        }
++        _ => Ok(0),
++    }
++}
++
+ /// `/time`: `id` is the command node, such as `time.set` or `time.query.gametime`.
+ pub fn time(host: &mut dyn TimeHost, id: &str, ctx: &Context) -> R<i32> {
+     if id == "time.query.gametime" {
+         let t = host.game_time();
+-        host.feedback_unbroadcast(Text::tr("commands.time.query.gametime", &[&t]));
++        let answer = if older_than([26, 1, 0]) {
++            "commands.time.query"
++        } else {
++            "commands.time.query.gametime"
++        };
++        host.feedback_unbroadcast(Text::tr(answer, &[&t]));
+         return Ok((t % i64::from(i32::MAX)) as i32);
+     }
+     // `time of <clock>` names the clock; otherwise the dimension's default clock.
+@@ -49,12 +91,16 @@ pub fn time(host: &mut dyn TimeHost, id: &str, ctx: &Context) -> R<i32> {
+         Some(Arg::Resource(c)) => c.clone(),
+         _ => match host.default_clock() {
+             Some(clock) => clock,
++            None if older_than([26, 1, 0]) => "minecraft:overworld".to_owned(),
+             None => {
+                 return Err(host.error("commands.time.no_default_clock", &[&host.dimension_id()]));
+             }
+         },
+     };
+     let total = host.clock_time(&clock);
++    if older_than([26, 1, 0]) {
++        return old_time(host, id, ctx, &clock, total);
++    }
+     match id {
+         "time.set" => {
+             let t = i64::from(int(ctx, "time").unwrap_or(0));
+diff --git a/crates/horizon-world/src/level/tick.rs b/crates/horizon-world/src/level/tick.rs
+index e215402..db0a740 100644
+--- a/crates/horizon-world/src/level/tick.rs
++++ b/crates/horizon-world/src/level/tick.rs
+@@ -1760,7 +1760,11 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
+                 }
+             }
+         }
+-        if info.kind != PrecipitationKind::None {
++        // Powder snow came in 1.17: before it only rain filled a cauldron.
++        let snows_in = !horizon_core::lux::older_than([1, 17, 0]);
++        if info.kind == PrecipitationKind::Rain
++            || (info.kind == PrecipitationKind::Snow && snows_in)
++        {
+             let below_state = self.state(below_pos);
+             if self.level.template_suppressed(below_state) {
+                 return;

@@ -18,6 +18,7 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
+      max-parallel: 12
       matrix:
         # One of each that changed something: the fixes after them play the same.
         version: [1.16.5, 1.17.1, 1.18.2, 1.19.2, 1.19.4, 1.20.1, 1.20.4, 1.20.6, 1.21.1, 1.21.3, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11, 26.1.2, 26.2, 26.3, 26.4.1]
@@ -39,6 +40,15 @@ jobs:
           name: game
           run-id: ${{ steps.build.outputs.run }}
           github-token: ${{ github.token }}
+      # What makes the versions' resources takes a minute to build: an earlier build of the game gets today's.
+      - if: steps.build.outputs.run != github.run_id
+        run: |
+          rust/source.sh /d/lux
+          cd /d/lux
+          rustup toolchain install "$(cat tools/ci/rust-version)" --profile minimal
+          RUSTFLAGS='-C target-feature=+crt-static' cargo "+$(cat tools/ci/rust-version)" build --release --locked -p lux-versions
+          mkdir luxlauncher-rust && cp target/release/lux-prepare.exe luxlauncher-rust/
+          7z u "$GITHUB_WORKSPACE/luxlauncher-rust-windows-x64.zip" luxlauncher-rust/lux-prepare.exe > /dev/null
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: launcher

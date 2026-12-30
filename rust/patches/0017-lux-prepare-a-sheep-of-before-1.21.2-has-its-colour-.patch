@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:04:39 +0000
+Subject: [PATCH 17/18] lux-prepare: a sheep of before 1.21.2 has its colour's
+ wool, without the two tables asking each other
+
+---
+ crates/lux-versions/data/1.16/content.json |  1 -
+ crates/lux-versions/src/loot.rs            | 28 ++++++++++++++++++----
+ 2 files changed, 24 insertions(+), 5 deletions(-)
+
+diff --git a/crates/lux-versions/data/1.16/content.json b/crates/lux-versions/data/1.16/content.json
+index 55b0a00..3cf8f33 100644
+--- a/crates/lux-versions/data/1.16/content.json
++++ b/crates/lux-versions/data/1.16/content.json
+@@ -17,7 +17,6 @@
+     "lingering_potion": "potion"
+   },
+   "had_as_another": {"block": ["water_cauldron"]},
+-  "keep_loot": ["entities/sheep"],
+   "advancements_like": {"nether/use_lodestone": "adventure/use_lodestone"},
+   "wild_wolves": ["pale"],
+   "trades": {
+diff --git a/crates/lux-versions/src/loot.rs b/crates/lux-versions/src/loot.rs
+index 286ac40..51ef209 100644
+--- a/crates/lux-versions/src/loot.rs
++++ b/crates/lux-versions/src/loot.rs
+@@ -5,21 +5,29 @@ use serde_json::{Map, Value, json};
+ const OURS: &str = "data/minecraft/loot_table";
+ 
+ pub fn write(old: &mut Old, output: &Output) -> Result<(), String> {
+-    let keep = old.content["keep_loot"].as_array().cloned();
+-    let keep = keep.unwrap_or_default();
+     let folder = old.folder("loot_table");
++    // Until 1.21.2 a sheep's table was its colour's, which had the wool and asked for the meat's.
++    // The engine asks for the sheep's, which has the meat and asks for the colour's.
++    let white = old.read_json(&format!("{folder}entities/sheep/white.json"))?;
++    let by_colour = list(&white["pools"]).any(is_the_meat);
+     for name in old.list(&folder) {
+-        let table = old.read_json(&format!("{folder}{name}.json"))?;
++        let mut table = old.read_json(&format!("{folder}{name}.json"))?;
+         let ours = match name.split_once('/') {
+             Some(("blocks", block)) => format!("blocks/{}", short(&old.our_name(block))),
+             _ => name.clone(),
+         };
+         let file = format!("{OURS}/{ours}.json");
+         // What a block keeps in its item is told in another way now, and is the same.
+-        let same = keep.iter().any(|keep| *keep == *name) || copies_a_block(&table);
++        let same = (by_colour && name == "entities/sheep") || copies_a_block(&table);
+         if same && output.exists(&file) {
+             continue;
+         }
++        if by_colour
++            && name.starts_with("entities/sheep/")
++            && let Some(pools) = table["pools"].as_array_mut()
++        {
++            pools.retain(|pool| !is_the_meat(pool));
++        }
+         let table = if old.writes_as_today() {
+             table
+         } else {
+@@ -37,6 +45,18 @@ pub fn write(old: &mut Old, output: &Output) -> Result<(), String> {
+     Ok(())
+ }
+ 
++fn list(json: &Value) -> impl Iterator<Item = &Value> {
++    json.as_array().into_iter().flatten()
++}
++
++/// A pool of a sheep's colour that only gives what every sheep does.
++fn is_the_meat(pool: &Value) -> bool {
++    list(&pool["entries"]).all(|entry| {
++        let table = entry["value"].as_str().or(entry["name"].as_str());
++        table.map(short) == Some("entities/sheep")
++    })
++}
++
+ /// Takes the entries of items that the version did not have out of a table of the engine's own,
+ /// and the pools and groups that are left with none. Says whether there were any.
+ fn forget(old: &Old, json: &mut Value) -> bool {

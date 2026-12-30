@@ -64,6 +64,7 @@ internal static class LiveTests
     internal static async Task PrepareAsync()
     {
         string shown = "";
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle); // The application clears the staging folder as it starts.
         var rust = new RustService(new GameService());
         var watch = System.Diagnostics.Stopwatch.StartNew();
         await rust.InstallAsync("test", new Progress<JobProgress>(x => { if (x.Text != shown && !x.Text.StartsWith("Baixando Minecraft")) Console.WriteLine("     " + (shown = x.Text)); }), CancellationToken.None);

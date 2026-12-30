@@ -100,7 +100,7 @@ fn open(window: &Main, index: usize) {
                 Ok(blocks) => {
                     notes.set_status("".into());
                     notes.set_scroll(0.0);
-                    show(window, blocks, turn);
+                    show(window, note.picture, blocks, turn);
                 }
                 Err(error) => notes.set_status(format!("As notas não carregaram. {}", error.text).into()),
             }
@@ -108,9 +108,11 @@ fn open(window: &Main, index: usize) {
     });
 }
 
-fn show(window: &Main, blocks: Vec<Block>, turn: u32) {
+/// `cover` is the picture of the version, over its notes.
+fn show(window: &Main, cover: Option<String>, blocks: Vec<Block>, turn: u32) {
+    let covers = usize::from(cover.is_some());
     let mut pictures = Vec::new();
-    let made = blocks.into_iter().enumerate().map(|(index, block)| {
+    let made = cover.map(Block::Picture).into_iter().chain(blocks).enumerate().map(|(index, block)| {
         let (kind, level, text) = match block {
             Block::Heading { level, text } => (
                 match level {
@@ -133,7 +135,8 @@ fn show(window: &Main, blocks: Vec<Block>, turn: u32) {
     });
     window.global::<Notes>().set_blocks(rows(made.collect::<Vec<_>>()));
     for (index, url) in pictures {
-        pictures::show(From::Web(url), (860, 420), Fit::Inside, move |window, picture| {
+        let (height, fit) = if index < covers { (240, Fit::Cover) } else { (420, Fit::Inside) };
+        pictures::show(From::Web(url), (860, height), fit, move |window, picture| {
             use slint::Model;
             let blocks = window.global::<Notes>().get_blocks();
             if TURN.get() == turn

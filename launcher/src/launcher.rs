@@ -198,7 +198,7 @@ pub fn play(id: &str) {
     select(id);
     let signed_in = account::current().is_some();
     if item.is_rust() && !rust_game::supports(&item.minecraft) {
-        shell::fail(&format!("O Minecraft {} em Rust ainda está sendo feito. Por enquanto estão prontas a {}. O que você tem nesta instalação continua guardado.", item.minecraft, rust_game::ready_versions()));
+        shell::fail(&format!("Não existe um Minecraft {} em Rust. Eles vão da 1.16.5 até a {}. O que você tem nesta instalação continua guardado.", item.minecraft, rust_game::NEWEST));
         return;
     }
     if item.is_rust() && !signed_in {

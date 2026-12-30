@@ -14,8 +14,14 @@ defaults:
 jobs:
   play:
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        # One of each that changed something: the fixes after them play the same.
+        version: [1.16.5, 1.17.1, 1.18.2, 1.19.2, 1.19.4, 1.20.1, 1.20.4, 1.20.6, 1.21.1, 1.21.3, 1.21.4, 1.21.5, 1.21.8, 1.21.10, 1.21.11, 26.1.2, 26.2, 26.3, 26.4.1]
+    name: play ${{ matrix.version }}
     steps:
       - uses: actions/checkout@v4
       - id: build
@@ -38,7 +44,10 @@ jobs:
           workspaces: launcher
           shared-key: live-rust
           cache-on-failure: true
+          save-if: ${{ matrix.version == '1.16.5' }}
       - working-directory: launcher
+        env:
+          LUX_VERSION: ${{ matrix.version }}
         run: |
           export LUX_RUST_GAME="$(cygpath -w "$PWD/../luxlauncher-rust-windows-x64.zip")"
           cargo test -- --ignored --nocapture live::opens_the_rust_game
@@ -46,9 +55,6 @@ jobs:
       - run: |
           rust="$(cygpath "$LUXLAUNCHER_DATA")/Rust"
           game="$(dirname "$rust"/*/horizon-client.exe)"
-          failed=0
-          for version in 1.16.5 26.4.1; do
-            resources="$rust/versions/$version"; [[ $version == 26.4.1 ]] && resources="$rust/resources"
-            PYTHONUTF8=1 python rust/check/play.py $version "$game/horizon-client.exe" "$resources" "$RUNNER_TEMP/play-$version" || failed=1
-          done
-          exit $failed
+          version='${{ matrix.version }}'
+          resources="$rust/versions/$version"; [[ $version == 26.4.1 ]] && resources="$rust/resources"
+          PYTHONUTF8=1 python rust/check/play.py "$version" "$game/horizon-client.exe" "$resources" "$RUNNER_TEMP/play-$version"

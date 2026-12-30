@@ -5,7 +5,7 @@ This is a modified version of [Horizon](https://github.com/horizon-rust/horizon)
 Modified in December 2026, from Horizon's commit [`32847fd`](https://github.com/horizon-rust/horizon/tree/32847fd831fbc510add5a2596e3350a8df2d0790):
 
 - It joins servers from 1.16.5 to 1.20.1. Horizon joins from 1.20.2 on.
-- It plays Java Edition 1.16.5 with that version's own world, structures, items, recipes and rules. `lux-prepare` makes its resources from the player's own copy of that version.
+- It plays the versions from Java Edition 1.16.5 to 26.4 with each one's own world, structures, items, recipes and textures, and the rules that were ported. `lux-prepare` makes its resources from the player's own copy of that version.
 - The opening, the scenery behind the title screen and the names in the texts are LuxLauncher's.
 - It is built without Horizon's extras, so it talks to none of Horizon's services.
 

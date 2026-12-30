@@ -117,13 +117,18 @@ fn opens_the_game() -> Result<()> {
 #[ignore = "uses the internet"]
 fn opens_the_rust_game() -> Result<()> {
     let start = Instant::now();
-    let old = Installation { id: "old-rust".into(), minecraft: "1.16.5".into(), profile: "1.16.5".into(), loader: Loader::Rust, ..Default::default() };
-    for item in [&rust_game::main_installation(), &old] {
+    // LUX_VERSION: the older version to open beside the newest.
+    let version = std::env::var("LUX_VERSION").unwrap_or("1.16.5".into());
+    let mut items = vec![rust_game::main_installation()];
+    if version != rust_game::NEWEST {
+        items.push(Installation { id: "old-rust".into(), minecraft: version.clone(), profile: version, loader: Loader::Rust, ..Default::default() });
+    }
+    for item in &items {
         rust_game::install(&item.minecraft, "test", &job())?;
         assert!(rust_game::is_current() && rust_game::is_ready(&item.minecraft, &job())?);
     }
     println!("PASS the Rust game is prepared in {} s", start.elapsed().as_secs());
-    for item in [rust_game::main_installation(), old] {
+    for item in items {
         let mut run = rust_game::start(&item, None, &Settings::default())?;
         let start = Instant::now();
         while run.is_open() && !run.tail().contains("first frame") && start.elapsed() < Duration::from_secs(40) {

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 05:49:03 +0000
-Subject: [PATCH 11/14] A new world of an older edition keeps that edition's
+Subject: [PATCH 11/16] A new world of an older edition keeps that edition's
  biomes; no accessibility screen before 1.19.4
 
 ---

@@ -6,11 +6,12 @@
 //! It is only for an account that owns Java Edition, because the resources come from the player's own Minecraft.
 
 use std::fs::{self, File};
-use std::io::BufReader;
+use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
+use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zip::ZipArchive;
@@ -24,6 +25,8 @@ use super::settings::Settings;
 use super::{REPOSITORY, paths};
 
 pub const NEWEST: &str = "26.4.1";
+/// The number its worlds carry.
+const NEWEST_DATA: i32 = 5141;
 /// The installation that is always in the list. The player adds the other versions in Nova instalação.
 pub const MAIN: &str = "rust-26.4.1";
 const CLIENT: &str = "horizon-client.exe";
@@ -35,7 +38,13 @@ const BUILD: &str = "1";
 const SHA256: &str = "a50aedf8989183fc920af4c09e5f47937f88f76ad103a04cb7fad2941a499129";
 
 /// The versions that are ready in Rust, with the protocol number of their servers. `lux-prepare --list` has the older ones.
-const VERSIONS: &[(&str, u16)] = &[(NEWEST, 779), ("1.16.5", 754)];
+const VERSIONS: &[(&str, u16)] = &[
+    (NEWEST, 779), ("26.4", 778), ("26.3", 777), ("26.2", 776), ("26.1.2", 775), ("26.1.1", 775), ("26.1", 775), ("1.21.11", 774), ("1.21.10", 773),
+    ("1.21.9", 773), ("1.21.8", 772), ("1.21.7", 772), ("1.21.6", 771), ("1.21.5", 770), ("1.21.4", 769), ("1.21.3", 768), ("1.21.2", 768),
+    ("1.21.1", 767), ("1.21", 767), ("1.20.6", 766), ("1.20.5", 766), ("1.20.4", 765), ("1.20.3", 765), ("1.20.2", 764), ("1.20.1", 763),
+    ("1.20", 763), ("1.19.4", 762), ("1.19.3", 761), ("1.19.2", 760), ("1.19.1", 760), ("1.19", 759), ("1.18.2", 758), ("1.18.1", 757), ("1.18", 757),
+    ("1.17.1", 756), ("1.17", 755), ("1.16.5", 754),
+];
 
 fn protocol(minecraft: &str) -> Option<u16> {
     VERSIONS.iter().find(|x| x.0 == minecraft).map(|x| x.1)
@@ -43,15 +52,6 @@ fn protocol(minecraft: &str) -> Option<u16> {
 
 pub fn supports(minecraft: &str) -> bool {
     protocol(minecraft).is_some()
-}
-
-/// The ready versions as a sentence says them: "26.4.1 e 1.16.5".
-pub fn ready_versions() -> String {
-    let names: Vec<&str> = VERSIONS.iter().map(|x| x.0).collect();
-    match names.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} e {last}", rest.join(", ")),
-        _ => names.concat(),
-    }
 }
 
 pub fn main_installation() -> Installation {
@@ -316,17 +316,31 @@ pub fn start(item: &Installation, session: Option<&Session>, settings: &Settings
 }
 
 /// Until rust-1 the older versions played worlds of `NEWEST`, which their own land and blocks don't fit.
-/// Those worlds stay in the installation's folder, in one of their own.
+/// Those worlds stay in the installation's folder, in one of their own. A world that says another version saved it stays.
 fn keep_newer_worlds_apart(item: &Installation) -> Result<()> {
     let (saves, mark) = (item.folder().join("saves"), item.folder().join("lux-version.txt"));
     if item.minecraft == NEWEST || mark.exists() {
         return Ok(());
     }
-    if saves.is_dir() {
-        fs::rename(&saves, item.folder().join(format!("saves-{NEWEST}")))?;
+    let apart = item.folder().join(format!("saves-{NEWEST}"));
+    for world in fs::read_dir(&saves).into_iter().flatten().flatten().map(|x| x.path()) {
+        if world.is_dir() && data_version(&world).is_none_or(|x| x == NEWEST_DATA) {
+            fs::create_dir_all(&apart)?;
+            fs::rename(&world, apart.join(world.file_name().unwrap_or_default()))?;
+        }
     }
     fs::write(mark, &item.minecraft)?;
     Ok(())
+}
+
+/// The number of the version that saved a world, from its `level.dat`.
+fn data_version(world: &Path) -> Option<i32> {
+    let mut level = Vec::new();
+    GzDecoder::new(File::open(world.join("level.dat")).ok()?).take(16 << 20).read_to_end(&mut level).ok()?;
+    // An NBT number: its kind, the length of its name, the name and four bytes.
+    let name = b"\x03\x00\x0bDataVersion";
+    let at = level.windows(name.len()).position(|x| x == name)? + name.len();
+    Some(i32::from_be_bytes(level.get(at..at + 4)?.try_into().ok()?))
 }
 
 fn arguments(item: &Installation, online: bool, settings: &Settings) -> Vec<String> {
@@ -355,12 +369,15 @@ fn said(session: &Session) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
+    use flate2::{Compression, write::GzEncoder};
+
     use super::*;
 
     #[test]
     fn the_chosen_version_says_how_to_talk_to_servers() {
-        assert!(supports("26.4.1") && supports("1.16.5") && !supports("1.19.1") && !supports("1.8.9"));
-        assert_eq!(ready_versions(), "26.4.1 e 1.16.5");
+        assert!(supports("26.4.1") && supports("1.19.1") && supports("1.16.5") && !supports("1.16.4") && !supports("1.8.9"));
         assert_eq!(server_protocol("1.16.5").as_deref(), Some("754"));
         assert_eq!(server_protocol(NEWEST), None);
         assert_eq!(MAIN, format!("rust-{NEWEST}"));
@@ -386,9 +403,17 @@ mod tests {
     fn worlds_of_the_newest_version_leave_an_older_ones_list_once() {
         let item = Installation { id: "worlds-apart".into(), minecraft: "1.16.5".into(), loader: Loader::Rust, ..Default::default() };
         paths::delete_quietly(&item.folder());
-        fs::create_dir_all(item.folder().join("saves/Casa")).unwrap();
+        for (name, version) in [("Casa", NEWEST_DATA), ("Sítio", 5023)] {
+            let world = item.folder().join("saves").join(name);
+            fs::create_dir_all(&world).unwrap();
+            let mut level = GzEncoder::new(File::create(world.join("level.dat")).unwrap(), Compression::fast());
+            level.write_all(b"\x0a\x00\x00\x03\x00\x0bDataVersion").unwrap();
+            level.write_all(&i32::to_be_bytes(version)).unwrap();
+            level.finish().unwrap();
+        }
         keep_newer_worlds_apart(&item).unwrap();
-        assert!(!item.folder().join("saves").exists() && item.folder().join("saves-26.4.1/Casa").is_dir());
+        assert!(!item.folder().join("saves/Casa").exists() && item.folder().join("saves-26.4.1/Casa").is_dir());
+        assert!(item.folder().join("saves/Sítio").is_dir());
         fs::create_dir_all(item.folder().join("saves/Vila")).unwrap();
         keep_newer_worlds_apart(&item).unwrap();
         assert!(item.folder().join("saves/Vila").is_dir());

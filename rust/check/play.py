@@ -19,7 +19,16 @@ from pathlib import Path
 
 from PIL import Image
 
-PROTOCOLS = {"26.4.1": None, "1.16.5": "754"}
+# The number of each version's servers. The newest is the game's own.
+PROTOCOLS = {
+    "26.4.1": None,
+    "26.4": "778", "26.3": "777", "26.2": "776", "26.1.2": "775", "26.1.1": "775", "26.1": "775", "1.21.11": "774",
+    "1.21.10": "773", "1.21.9": "773", "1.21.8": "772", "1.21.7": "772", "1.21.6": "771", "1.21.5": "770", "1.21.4":
+    "769", "1.21.3": "768", "1.21.2": "768", "1.21.1": "767", "1.21": "767", "1.20.6": "766", "1.20.5": "766", "1.20.4":
+    "765", "1.20.3": "765", "1.20.2": "764", "1.20.1": "763", "1.20": "763", "1.19.4": "762", "1.19.3": "761", "1.19.2":
+    "760", "1.19.1": "760", "1.19": "759", "1.18.2": "758", "1.18.1": "757", "1.18": "757", "1.17.1": "756", "1.17":
+    "755", "1.16.5": "754",
+}
 
 
 class Game:
@@ -101,6 +110,8 @@ class Game:
             if time.time() - told > 15:
                 told = time.time()
                 print(f"  waiting: {told - asked:.1f} s to answer, " + json.dumps({k: v for k, v in status.items() if isinstance(v, (int, float, str, bool))})[:900], flush=True)
+            if status.get("error"):
+                self.fail("the world did not open: " + str(status["error"])[:600])
             if status.get("player") and status.get("pending_chunks") == 0 and not status.get("terrain_loading"):
                 return status
             time.sleep(0.5)
@@ -147,8 +158,9 @@ def main():
     print(f"the world was ready after {time.time() - begun:.1f} s, {status['chunks']} chunks")
     game("state")
     game("time 3000")
-    old = version == "1.16.5"
-    game.command("gamerule doDaylightCycle false" if old else "gamerule advance_time false")
+    numbers = tuple(map(int, version.split(".")))
+    old = numbers < (1, 19)
+    game.command("gamerule doDaylightCycle false" if numbers < (1, 21, 11) else "gamerule advance_time false")
     game.command("gamerule disableRaids")
     game.picture("world")
     game("key f3 tap")
@@ -172,7 +184,8 @@ def main():
         time.sleep(3)
         game.picture("village")
         game("entities 64")
-    for biome in ["badlands", "jungle", "warm_ocean", "snowy_tundra", "dark_forest"]:
+    snow = "snowy_tundra" if numbers < (1, 18) else "snowy_plains"
+    for biome in ["badlands", "jungle", "warm_ocean", snow, "dark_forest"]:
         where = game.command(f"locatebiome minecraft:{biome}" if old else f"locate biome minecraft:{biome}", 3)
         found = re.search(r"\[?(-?\d+), ~, (-?\d+)", where)
         if found:

@@ -1,0 +1,67 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:20:51 +0000
+Subject: [PATCH 37/38] The names of the new settings
+
+---
+ tools/lux/name_strings.py | 38 ++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 36 insertions(+), 2 deletions(-)
+
+diff --git a/tools/lux/name_strings.py b/tools/lux/name_strings.py
+index 5d32887..9728dfc 100644
+--- a/tools/lux/name_strings.py
++++ b/tools/lux/name_strings.py
+@@ -19,8 +19,25 @@ CREDIT = {
+     "lux.graphics.bobbing": "Moves the view as you walk.",
+     "lux.graphics.effect": "How strong this effect is.",
+     "lux.graphics.mode": "How leaves, water, clouds and rain look. Fast is the lightest.",
+-    "lux.graphics.no_rays": "Needs a graphics card with ray tracing, such as GeForce RTX, Radeon RX 6000 or Intel Arc.",
++    "lux.graphics.no_rays": "Needs a graphics card with ray tracing: NVIDIA RTX, or AMD Radeon RX 6000 and later.",
+     "lux.graphics.rays": "Real light, shadows and reflections from your graphics card's ray tracing. Costs frames.",
++    "horizon.pages.extras.tooltip": "What this game adds, like Fabulously Optimized's mods. The useful ones are on by themselves.",
++    "lux.pages.extras": "Zoom & Extras...",
++    "lux.extras.zoom.tooltip": "Hold the key to see far away closer. The mouse wheel makes it stronger or weaker.",
++    "lux.extras.zoom_key": "Zoom key",
++    "lux.extras.zoom_key.tooltip": "The key to hold. Click, then press a key; Escape unbinds it.",
++    "lux.extras.zoom_level": "Zoom strength",
++    "lux.extras.zoom_level.tooltip": "How many times closer the zoom starts.",
++    "lux.extras.zoom_smooth": "Smooth zoom",
++    "lux.extras.zoom_smooth.tooltip": "The view glides in and out instead of jumping.",
++    "lux.extras.zoom_sensitivity": "Slower mouse while zoomed",
++    "lux.extras.zoom_sensitivity.tooltip": "The mouse turns the view slower while zoomed, to aim well.",
++    "lux.extras.dynamic_fps": "Dynamic FPS",
++    "lux.extras.dynamic_fps.tooltip": "30 frames a second while another window is in front, so the game leaves the computer to it.",
++    "lux.extras.mount_hud": "Better mount HUD",
++    "lux.extras.mount_hud.tooltip": "Shows your food and experience while you ride.",
++    "lux.extras.chat_history": "Longer chat history",
++    "lux.extras.chat_history.tooltip": "The chat keeps 16,384 lines to scroll back to, not 100. From the next start.",
+ }
+ CREDIT_PT = {
+     "horizon.get_the_game.title": "Abra o jogo pelo LuxLauncher",
+@@ -31,8 +48,25 @@ CREDIT_PT = {
+     "lux.graphics.bobbing": "Balança a visão enquanto você anda.",
+     "lux.graphics.effect": "A força deste efeito.",
+     "lux.graphics.mode": "Como ficam as folhas, a água, as nuvens e a chuva. Rápido é o mais leve.",
+-    "lux.graphics.no_rays": "Precisa de uma placa de vídeo com ray tracing, como GeForce RTX, Radeon RX 6000 ou Intel Arc.",
++    "lux.graphics.no_rays": "Precisa de uma placa de vídeo com ray tracing: NVIDIA RTX, ou AMD Radeon RX 6000 em diante.",
+     "lux.graphics.rays": "Luz, sombras e reflexos de verdade, com o ray tracing da sua placa de vídeo. Custa quadros.",
++    "horizon.pages.extras.tooltip": "O que este jogo traz a mais, como os mods do Fabulously Optimized. Os úteis já vêm ligados.",
++    "lux.pages.extras": "Zoom e Extras...",
++    "lux.extras.zoom.tooltip": "Segure a tecla para ver de perto o que está longe. A roda do mouse aumenta ou diminui.",
++    "lux.extras.zoom_key": "Tecla do zoom",
++    "lux.extras.zoom_key.tooltip": "A tecla para segurar. Clique e aperte uma tecla; Esc deixa sem nenhuma.",
++    "lux.extras.zoom_level": "Força do zoom",
++    "lux.extras.zoom_level.tooltip": "Quantas vezes mais perto o zoom começa.",
++    "lux.extras.zoom_smooth": "Zoom suave",
++    "lux.extras.zoom_smooth.tooltip": "A visão desliza ao aproximar e afastar, em vez de pular.",
++    "lux.extras.zoom_sensitivity": "Mouse mais lento no zoom",
++    "lux.extras.zoom_sensitivity.tooltip": "O mouse vira a visão mais devagar durante o zoom, para mirar bem.",
++    "lux.extras.dynamic_fps": "FPS dinâmico",
++    "lux.extras.dynamic_fps.tooltip": "30 quadros por segundo enquanto outra janela está na frente, e o jogo deixa o computador livre para ela.",
++    "lux.extras.mount_hud": "HUD melhor na montaria",
++    "lux.extras.mount_hud.tooltip": "Mostra sua fome e sua experiência enquanto você cavalga.",
++    "lux.extras.chat_history": "Histórico do chat maior",
++    "lux.extras.chat_history.tooltip": "O chat guarda 16.384 linhas para rolar de volta, em vez de 100. A partir da próxima vez que abrir.",
+ }
+ # "The Horizon launcher" in Portuguese, whose word order the plain replacement would garble.
+ PT = {

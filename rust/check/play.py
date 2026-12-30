@@ -212,6 +212,50 @@ fill 82 161 11 83 162 11 oak_planks
 """.strip().splitlines()
 
 
+def busy(process, seconds=10):
+    """How much of a processor core each of the game's threads used, by name."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [(name, wintypes.DWORD) for name in ("size", "usage", "id", "owner")] + [("base", wintypes.LONG), ("delta", wintypes.LONG), ("flags", wintypes.DWORD)]
+
+    windows = ctypes.WinDLL("kernel32")
+    windows.CreateToolhelp32Snapshot.restype = windows.OpenThread.restype = wintypes.HANDLE
+    windows.OpenThread.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    windows.CloseHandle.argtypes = windows.LocalFree.argtypes = [ctypes.c_void_p]
+    windows.GetThreadDescription.argtypes = [wintypes.HANDLE, ctypes.POINTER(ctypes.c_void_p)]
+    windows.GetThreadTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    windows.Thread32First.argtypes = windows.Thread32Next.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+
+    def times():
+        found, entry = {}, Entry()
+        entry.size = ctypes.sizeof(Entry)
+        snapshot = windows.CreateToolhelp32Snapshot(4, 0)
+        more = windows.Thread32First(snapshot, ctypes.byref(entry))
+        while more:
+            thread = windows.OpenThread(0x0800, False, entry.id) if entry.owner == process.pid else None
+            if thread:
+                name, parts = ctypes.c_void_p(), [wintypes.FILETIME() for _ in range(4)]
+                windows.GetThreadDescription(thread, ctypes.byref(name))
+                if windows.GetThreadTimes(thread, *map(ctypes.byref, parts)):
+                    used = sum(part.dwHighDateTime << 32 | part.dwLowDateTime for part in parts[2:]) / 1e7
+                    found[entry.id] = ctypes.wstring_at(name.value) if name.value else "", used
+                windows.LocalFree(name)
+                windows.CloseHandle(thread)
+            more = windows.Thread32Next(snapshot, ctypes.byref(entry))
+        windows.CloseHandle(snapshot)
+        return found
+
+    before, begun = times(), time.time()
+    time.sleep(seconds)
+    after, took, sums = times(), time.time() - begun, {}
+    for thread, (name, used) in after.items():
+        name = re.sub(r"[-# ]*\d+$", "", name) or "(no name)"
+        sums[name] = sums.get(name, 0) + used - before.get(thread, ("", 0))[1]
+    print("busy, in % of a core:", ", ".join(f"{name} {100 * used / took:.1f}" for name, used in sorted(sums.items(), key=lambda one: -one[1]) if used > 0.002 * took))
+
+
 def rays(program, resources, folder, version):
     """The game with its ray tracing switched on while it runs, and the same place without it."""
     game = Game(program, resources, folder, version, rays=True)
@@ -336,11 +380,12 @@ def main():
     game("options main")
     time.sleep(0.7)
     game.picture("settings")
-    game("options graphics")
-    time.sleep(0.7)
-    game("ui")
-    game.picture("graphics", 1000)
-    game("key escape tap")
+    for page in "graphics", "extras":
+        game(f"options {page}")
+        time.sleep(0.7)
+        game("ui")
+        game.picture(page, 1000)
+        game("key escape tap")
     game("key escape tap")
     time.sleep(0.5)
     game("screen")
@@ -398,7 +443,7 @@ def main():
     game("find-block copper_ore 48")
     game("find-block deepslate 48")
     game("stats reset", quiet=True)
-    time.sleep(5)
+    busy(game.process)
     game("stats")
     game("memory")
     game.command("gamemode creative")

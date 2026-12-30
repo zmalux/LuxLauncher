@@ -150,7 +150,7 @@ public partial class MainWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
-        if (launcher.Running is { IsHorizon: false })
+        if (launcher.Running is { IsRust: false })
         {
             // The launcher keeps the game's log and play time, so it only leaves the screen until the game ends.
             e.Cancel = true;

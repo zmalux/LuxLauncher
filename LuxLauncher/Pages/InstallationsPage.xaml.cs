@@ -24,7 +24,6 @@ public partial class InstallationsPage : UserControl
 
     private async void Play_Click(object sender, RoutedEventArgs e) => await launcher.PlayAsync(Item(sender));
     private void New_Click(object sender, RoutedEventArgs e) => window.ShowOverlay(new NewInstallationDialog(launcher, window));
-    private async void Update_Click(object sender, RoutedEventArgs e) => await launcher.UpdateHorizonAsync(Item(sender));
 
     private void Folder_Click(object sender, RoutedEventArgs e)
     {
@@ -33,7 +32,7 @@ public partial class InstallationsPage : UserControl
     }
 
     private void Options_Click(object sender, RoutedEventArgs e) => window.OpenInstallation(Item(sender));
-    private void Row_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) { if (!Item(sender).IsHorizon) window.OpenInstallation(Item(sender)); }
+    private void Row_Click(object sender, System.Windows.Input.MouseButtonEventArgs e) { if (!Item(sender).IsFixed) window.OpenInstallation(Item(sender)); }
     private void Modpack_Click(object sender, RoutedEventArgs e) => window.ShowOverlay(new NewInstallationDialog(launcher, window, modpack: true));
 
     private async void Import_Click(object sender, RoutedEventArgs e)

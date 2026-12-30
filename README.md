@@ -20,7 +20,7 @@ O instalador não tem assinatura digital paga, então o Windows pode mostrar "O 
 - **Uma página para cada instalação**: ligue, desligue, atualize e remova mods, faça backup dos mundos, veja capturas e registros, e mude memória, imagem e versão.
 - **Discord**: seu perfil mostra Minecraft, a versão, o loader e há quanto tempo você está jogando, sem configurar nada.
 - **Skins** com prévia, na conta Microsoft ou só no seu PC.
-- **Minecraft 26.4.1 e 26.3 em Rust**, com o jogo do [Horizon](https://github.com/horizon-rust/horizon).
+- **Minecraft em Rust, da 1.16.5 até a 26.4.1**, feito a partir do [Horizon](https://github.com/horizon-rust/horizon).
 
 | Explorar | Nova instalação |
 | --- | --- |
@@ -28,13 +28,14 @@ O instalador não tem assinatura digital paga, então o Windows pode mostrar "O 
 
 ## Minecraft em Rust
 
-O [Horizon](https://github.com/horizon-rust/horizon) é um projeto independente que reescreveu o Minecraft em Rust. O LuxLauncher baixa o jogo do GitHub oficial deles, confere o arquivo, prepara tudo com o seu Minecraft e abre com a sua conta, sem precisar do launcher deles.
+O [Horizon](https://github.com/horizon-rust/horizon) é um projeto independente que reescreveu o Minecraft em Rust, feito pela equipe do Horizon e seus colaboradores. O LuxLauncher usa uma versão modificada dele, que entra também em servidores mais antigos e tem a entrada do LuxLauncher. As mudanças, o crédito e a licença estão em [`rust/`](rust/README.md).
 
-- Existem a **26.4.1**, que acompanha as novidades do Horizon, e a **26.3**. As outras versões rodam em Java.
+- A **26.4.1** já está em Instalações e entra em servidores de qualquer versão da 1.16.5 até a 26.4.1. Para fixar uma versão, use **Nova instalação** e escolha **Em Rust**.
+- A versão escolhida vale para os **servidores**. Os mundos de um jogador usam sempre os blocos, os mobs e as regras da 26.4.1, em todas as versões.
 - É preciso entrar com uma conta Microsoft que tenha o Minecraft: Java Edition. Essa é a regra do Horizon para todo launcher.
-- O jogo roda sem Java. O Java só é usado uma vez, para preparar os arquivos, e cada versão ocupa cerca de 1 GB.
-- Mods de Java não funcionam nele.
-- O Horizon apaga os pacotes antigos depois de uma semana. Por isso há [cópias sem alterações](https://github.com/zmalux/LuxLauncher/releases) dos dois pacotes testados, com a licença e o código-fonte deles, que o launcher só usa se o original sair do ar.
+- O jogo roda sem Java. O Java só é usado uma vez, para preparar os arquivos. Todas as versões usam o mesmo jogo, que ocupa cerca de 1 GB.
+- Mods de Java não funcionam nele. Servidores da 1.19 até a 1.19.2 que exigem chat assinado podem recusar as suas mensagens.
+- Não é o Horizon oficial. Problemas com ele devem vir [para cá](https://github.com/zmalux/LuxLauncher/issues), não para o projeto Horizon. O código-fonte completo de cada versão está nos [lançamentos](https://github.com/zmalux/LuxLauncher/releases) `rust-`.
 
 ## Criar um modpack
 

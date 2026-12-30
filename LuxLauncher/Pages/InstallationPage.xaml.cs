@@ -25,7 +25,7 @@ public partial class InstallationPage : UserControl
         NameBox.Text = item.Name;
         Jvm.Text = item.JvmArguments ?? "";
         filling = false;
-        Export.Visibility = item.Loader == Loader.OptiFine ? Visibility.Collapsed : Visibility.Visible;
+        Export.Visibility = item.Loader == Loader.OptiFine || item.IsRust ? Visibility.Collapsed : Visibility.Visible;
         Loaded += (_, _) => { launcher.Changed += Refresh; Refresh(); ReadContent(); };
         Unloaded += (_, _) => { launcher.Changed -= Refresh; reading?.Cancel(); };
         ContentTab.IsChecked = true;
@@ -39,6 +39,8 @@ public partial class InstallationPage : UserControl
         Play.IsEnabled = !launcher.IsBusy && launcher.Running == null;
         Picture.InvalidateVisual();
         NoPicture.Visibility = File.Exists(item.PicturePath) ? Visibility.Visible : Visibility.Collapsed;
+        // The Rust game uses neither Java nor its memory.
+        JavaCard.Visibility = item.IsRust ? Visibility.Collapsed : Visibility.Visible;
         VersionText.Text = item.LoaderText + " " + item.Minecraft;
         filling = true;
         OwnMemory.IsChecked = item.MaximumRamMb != null;

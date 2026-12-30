@@ -26,7 +26,7 @@ internal static class CoreTests
         Loaders();
         Archives(scratch);
         Skins();
-        Horizon();
+        Rust();
         Discord();
         Check(GameRun.Redact("--accessToken SECRET --version 1").Contains("SECRET") == false, "log hides --accessToken");
         Check(!GameRun.Redact("--accessToken, SECRET, --uuid").Contains("SECRET"), "log hides a token printed as a list");
@@ -248,16 +248,16 @@ internal static class CoreTests
         return stream.ToArray();
     }
 
-    private static void Horizon()
+    private static void Rust()
     {
-        Check(HorizonService.Owns("{\"items\":[{\"name\":\"product_minecraft\"}]}") && !HorizonService.Owns("{\"items\":[]}") && !HorizonService.Owns("oops"), "the Rust versions are for accounts that own the game");
-        var (newest, old) = (HorizonService.Builds[0], HorizonService.Builds[1]);
-        string Release(string sha) => $"{{\"assets\":[{{\"name\":\"other.zip\"}},{{\"name\":\"horizon-windows-x64.zip\",\"digest\":\"sha256:{sha}\"}}]}}";
-        Check(HorizonService.Digest(Release("ab"), newest) == "ab" && HorizonService.Digest(Release("ab"), old) == null && HorizonService.Digest(Release(old.Sha256), old) == old.Sha256, "26.4.1 follows Horizon, 26.3 accepts only its known build");
-        Check(HorizonService.Builds.Select(x => x.Minecraft).SequenceEqual(["26.4.1", "26.3"]) && HorizonService.Installations.All(x => x.Subtitle.Contains("instala na primeira vez")), "26.4.1 and 26.3 are offered in Rust");
+        Check(RustService.Owns("{\"items\":[{\"name\":\"product_minecraft\"}]}") && !RustService.Owns("{\"items\":[]}") && !RustService.Owns("oops"), "the Rust versions are for accounts that own the game");
+        Check(RustService.Versions.Count == 38 && RustService.Supports("1.16.5") && RustService.Supports("1.21.11") && RustService.Supports("26.4.1") && !RustService.Supports("1.16.4") && !RustService.Supports("1.8.9"), "every release from 1.16.5 to 26.4.1 is offered in Rust");
+        Check(RustService.Variables("1.16.5")["HORIZON_SERVER_PROTOCOL"] == "754" && RustService.Variables("1.20.1") is var chosen && chosen["HORIZON_SERVER_PROTOCOL"] == "763" && chosen["LUX_VERSION"] == "1.20.1" && RustService.Variables("26.4.1").Values.All(x => x == null), "each version says how it talks to servers, and the newest asks them");
+        var item = new Installation { Id = "a", Minecraft = "1.16.5", Loader = Loader.Rust };
+        Check(RustService.Main.IsFixed && !item.IsFixed && item.Subtitle.Contains("instala na primeira vez") && item.Subtitle.Contains("1.16.5") && item.Subtitle.Contains("Horizon"), "a Rust version credits Horizon and says when it installs");
         var session = new CmlLib.Core.Auth.MSession("Lua", "sentinel-token", "0123") { Xuid = "9" };
-        var arguments = HorizonService.Arguments(old, HorizonService.Installations[1], session, new LauncherSettings());
-        Check(arguments.Contains("--session-stdin") && !arguments.Any(x => x.Contains("sentinel") || x.Contains("developer")) && (string?)JsonNode.Parse(HorizonService.Session(session))!["access_token"] == "sentinel-token", "the account never goes on the game's command line");
+        var arguments = RustService.Arguments(item, session, new LauncherSettings());
+        Check(arguments.Contains("--session-stdin") && !arguments.Any(x => x.Contains("sentinel") || x.Contains("developer")) && (string?)JsonNode.Parse(RustService.Session(session))!["access_token"] == "sentinel-token", "the account never goes on the game's command line");
     }
 
     private static void Discord()

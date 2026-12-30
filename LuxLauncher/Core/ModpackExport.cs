@@ -34,7 +34,7 @@ internal static class ModpackExport
     internal static async Task<PackResult> SaveAsync(Installation item, PackDetails details, IEnumerable<string> parts, string destination,
         ContentService content, IProgress<JobProgress> progress, CancellationToken token)
     {
-        if (item.IsHorizon || item.Loader == Loader.OptiFine) throw new InvalidOperationException("Este tipo de instalação não pode virar um modpack do Modrinth.");
+        if (item.IsRust || item.Loader == Loader.OptiFine) throw new InvalidOperationException("Este tipo de instalação não pode virar um modpack do Modrinth.");
         progress.Report(new("Procurando os arquivos no Modrinth..."));
         var chosen = parts.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var items = InstallationFiles.Content(item).Where(x => x.Enabled && chosen.Contains(InstallationFiles.FolderOf(x.Kind))).ToArray();

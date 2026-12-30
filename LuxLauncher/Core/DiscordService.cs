@@ -46,7 +46,7 @@ internal sealed class DiscordService(LauncherSettings settings) : IDisposable
         Details = "Minecraft " + item.Minecraft,
         State = item.Loader switch
         {
-            Loader.Horizon => "Em Rust",
+            Loader.Rust => "Em Rust",
             Loader.Vanilla => item.ChannelText,
             _ => item.RunsMods && item.ModCount > 0 ? $"{item.Loader}, {(item.ModCount == 1 ? "1 mod" : item.ModCount + " mods")}" : item.Loader.ToString()
         },

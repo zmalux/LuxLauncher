@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace LuxLauncher.Core;
 
-public enum Loader { Vanilla, Fabric, Quilt, Forge, NeoForge, OptiFine, Horizon }
+public enum Loader { Vanilla, Fabric, Quilt, Forge, NeoForge, OptiFine, Rust }
 
 public sealed class Installation
 {
@@ -30,11 +30,11 @@ public sealed class Installation
     [JsonIgnore] public string Directory => Path.Combine(AppPaths.Instances, Id);
     internal const string PictureName = "lux-icon.png";
     [JsonIgnore] public string PicturePath => Path.Combine(Directory, PictureName);
-    [JsonIgnore] public bool IsHorizon => Loader == Loader.Horizon;
-    /// <summary>The Rust version that follows Horizon's newest build.</summary>
-    [JsonIgnore] public bool CanUpdate => IsHorizon && HorizonService.Of(this) is { Tag: "nightly", IsInstalled: true };
+    [JsonIgnore] public bool IsRust => Loader == Loader.Rust;
+    /// <summary>Always in the list, so it has no page to change or remove it.</summary>
+    [JsonIgnore] public bool IsFixed => this == RustService.Main;
     [JsonIgnore] public bool RunsMods => Loader is Loader.Fabric or Loader.Quilt or Loader.Forge or Loader.NeoForge;
-    [JsonIgnore] public string LoaderText => Loader switch { Loader.Vanilla => "Vanilla", Loader.Horizon => "Em Rust", _ => Loader.ToString() };
+    [JsonIgnore] public string LoaderText => Loader switch { Loader.Vanilla => "Vanilla", Loader.Rust => "Em Rust", _ => Loader.ToString() };
 
     [JsonIgnore] public int ModCount => Count("mods", "*.jar");
     [JsonIgnore] public int WorldCount
@@ -56,8 +56,9 @@ public sealed class Installation
     {
         get
         {
-            if (IsHorizon) return HorizonService.Of(this).IsInstalled ? "Horizon, pronto para jogar" : "Horizon, instala na primeira vez que você jogar";
-            var parts = new List<string> { (Loader == Loader.Vanilla ? "Minecraft" : Loader.ToString()) + " " + Minecraft };
+            var parts = new List<string> { IsRust ? "Em Rust, feito a partir do Horizon" : (Loader == Loader.Vanilla ? "Minecraft" : Loader.ToString()) + " " + Minecraft };
+            if (IsRust && !IsFixed) parts.Add("para servidores " + Minecraft);
+            if (IsRust && !RustService.IsInstalled) parts.Add("instala na primeira vez que você jogar");
             if (Channel != "release") parts.Add(ChannelText.ToLowerInvariant());
             if (RunsMods && ModCount is > 0 and var mods) parts.Add(mods == 1 ? "1 mod" : mods + " mods");
             if (WorldCount is > 0 and var worlds) parts.Add(worlds == 1 ? "1 mundo" : worlds + " mundos");
@@ -74,7 +75,7 @@ public sealed class Installation
     {
         get
         {
-            if (IsHorizon) return "";
+            if (IsFixed) return "";
             if (LastPlayed is not { } when) return "Ainda não jogado";
             int days = (DateTimeOffset.Now.Date - when.LocalDateTime.Date).Days;
             return days switch { <= 0 => "Jogado hoje", 1 => "Jogado ontem", < 30 => $"Jogado há {days} dias", _ => "Jogado em " + when.LocalDateTime.ToString("dd/MM/yyyy") };
@@ -93,7 +94,14 @@ internal sealed class InstallationStore
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
     private readonly List<Installation> items;
 
-    internal InstallationStore() => items = Load();
+    internal InstallationStore()
+    {
+        items = Load();
+        // Until 2.2.0 this one was always in the list. Who played it keeps its worlds.
+        const string Old = "rust-26.3";
+        if (Directory.Exists(Path.Combine(AppPaths.Instances, Old)) && items.All(x => x.Id != Old))
+            items.Add(new Installation { Id = Old, Name = "Minecraft 26.3 em Rust", Profile = "26.3", Minecraft = "26.3", Loader = Loader.Rust });
+    }
 
     internal event Action? Changed;
     internal IReadOnlyList<Installation> Items => items;
@@ -105,7 +113,7 @@ internal sealed class InstallationStore
         {
             if (File.Exists(AppPaths.Installations))
                 return JsonSerializer.Deserialize<List<Installation>>(File.ReadAllText(AppPaths.Installations), Options)?
-                    .Where(x => IsSafeId(x.Id) && !x.IsHorizon).ToList() ?? [];
+                    .Where(x => IsSafeId(x.Id) && x.Id != RustService.Main.Id).ToList() ?? [];
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {

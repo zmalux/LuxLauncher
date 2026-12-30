@@ -13,7 +13,7 @@ internal static class LoaderBrush
     private static readonly Dictionary<Loader, Brush> Brushes = new()
     {
         [Loader.Vanilla] = Make(0x9BE08C), [Loader.Fabric] = Make(0xF0DDB4), [Loader.Quilt] = Make(0xE08CF0), [Loader.Forge] = Make(0x8FB4F2),
-        [Loader.NeoForge] = Make(0xFFB072), [Loader.OptiFine] = Make(0x7FE3E8), [Loader.Horizon] = Make(0xFF9BD4)
+        [Loader.NeoForge] = Make(0xFFB072), [Loader.OptiFine] = Make(0x7FE3E8), [Loader.Rust] = Make(0xFF9BD4)
     };
 
     private static SolidColorBrush Make(int rgb)
@@ -70,7 +70,7 @@ public sealed class InstallationIcon : FrameworkElement
         double side = Math.Min(ActualWidth, ActualHeight);
         var area = new Rect((ActualWidth - side) / 2, (ActualHeight - side) / 2, side, side);
         if (LocalImage.Load(Item.PicturePath, 128) is { } picture) { draw.DrawImage(picture, area); return; }
-        var shape = PixelArt.Icon(Item.IsHorizon ? "rust" : "cube");
+        var shape = PixelArt.Icon(Item.IsRust ? "rust" : "cube");
         double scale = side / Math.Max(shape.Bounds.Width, shape.Bounds.Height);
         draw.PushTransform(new MatrixTransform(scale, 0, 0, scale, area.X + (side - shape.Bounds.Width * scale) / 2 - shape.Bounds.X * scale, area.Y + (side - shape.Bounds.Height * scale) / 2 - shape.Bounds.Y * scale));
         draw.DrawGeometry(LoaderBrush.Of(Item.Loader), null, shape);

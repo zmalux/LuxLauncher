@@ -25,7 +25,7 @@ public partial class NewInstallationDialog : UserControl
         {
             Heading.Text = "Novo modpack";
             Create.Content = "Criar modpack";
-            foreach (RadioButton choice in LoaderChoices.Children) if (LoaderOf(choice) is Loader.Vanilla or Loader.OptiFine) choice.Visibility = Visibility.Collapsed;
+            foreach (RadioButton choice in LoaderChoices.Children) if (LoaderOf(choice) is Loader.Vanilla or Loader.OptiFine or Loader.Rust) choice.Visibility = Visibility.Collapsed;
             Choose(Loader.Fabric);
         }
         if (change != null)
@@ -79,11 +79,12 @@ public partial class NewInstallationDialog : UserControl
         Optifine.ItemsSource = editions;
         Optifine.SelectedIndex = editions.Length > 0 ? 0 : -1;
         if (editions.Length > 0) available.Add(Loader.OptiFine);
+        if (RustService.Supports(version.Id)) available.Add(Loader.Rust);
         foreach (RadioButton choice in LoaderChoices.Children) choice.IsEnabled = available.Contains(LoaderOf(choice));
-        if (modpack) available.ExceptWith([Loader.Vanilla, Loader.OptiFine]);
+        if (modpack) available.ExceptWith([Loader.Vanilla, Loader.OptiFine, Loader.Rust]);
         if (!available.Contains(loader) && available.Count > 0) Choose(available.OrderBy(x => x).First());
         Create.IsEnabled = available.Count > 0;
-        LoaderStatus.Text = !available.Any(x => x is not (Loader.Vanilla or Loader.OptiFine)) ? "Nenhum loader de mods foi publicado para esta versão." : "";
+        LoaderStatus.Text = !available.Any(x => x is not (Loader.Vanilla or Loader.OptiFine or Loader.Rust)) ? "Nenhum loader de mods foi publicado para esta versão." : "";
     }
 
     private void Choose(Loader wanted) => LoaderChoices.Children.Cast<RadioButton>().First(x => LoaderOf(x) == wanted).IsChecked = true;
@@ -99,10 +100,12 @@ public partial class NewInstallationDialog : UserControl
 
     private void UpdateName()
     {
+        RustHint.Visibility = loader == Loader.Rust ? Visibility.Visible : Visibility.Collapsed;
+        RustHint.Text = $"Entra em servidores {(Version?.Id == RustService.Newest ? "da 1.16.5 até a " + RustService.Newest : Version?.Id)}. Mundos de um jogador usam sempre os blocos e as regras da {RustService.Newest}. Pede uma conta Microsoft com o jogo.";
         Create.IsEnabled = Version != null;
         if (nameIsMine || Version == null) return;
         naming = true;
-        NameBox.Text = modpack ? "Meu modpack" : loader == Loader.Vanilla ? "Minecraft " + Version.Id : $"{loader} {Version.Id}";
+        NameBox.Text = modpack ? "Meu modpack" : loader switch { Loader.Vanilla => "Minecraft " + Version.Id, Loader.Rust => $"Minecraft {Version.Id} em Rust", _ => $"{loader} {Version.Id}" };
         naming = false;
     }
 

@@ -61,6 +61,30 @@ internal static class WindowTests
             window.CloseOverlay();
         }
 
+        // A Rust version of an old server, as a player would add it.
+        var rust = new NewInstallationDialog(launcher, window);
+        window.ShowOverlay(rust);
+        await Task.Delay(1500);
+        ((TextBox)rust.FindName("Filter")).Text = "1.16.5";
+        var choice = ((WrapPanel)rust.FindName("LoaderChoices")).Children.Cast<RadioButton>().Single(x => (string)x.Tag == "Rust");
+        for (int i = 0; i < 40 && !choice.IsEnabled; i++) await Task.Delay(250);
+        await Task.Delay(1500);
+        Check(choice.IsEnabled, "1.16.5 is offered in Rust");
+        choice.IsChecked = true;
+        await Task.Delay(300);
+        Save(root, Path.Combine(pictures, "dialog-rust.png"));
+        ((Button)rust.FindName("Create")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        for (int i = 0; i < 40 && !launcher.Installations.Items.Any(x => x.IsRust); i++) await Task.Delay(100);
+        var old = launcher.Installations.Items.Single(x => x.IsRust);
+        Check(old is { Minecraft: "1.16.5", Name: "Minecraft 1.16.5 em Rust", IsFixed: false }, "a Rust version is an installation like the others");
+        window.OpenInstallation(old, "Options");
+        await Task.Delay(400);
+        Check(((FrameworkElement)Page(window).FindName("JavaCard")).Visibility == Visibility.Collapsed, "a Rust version has no Java options");
+        Save(root, Path.Combine(pictures, "installation-rust.png"));
+        window.GoToInstallations();
+        await Task.Delay(300);
+        Save(root, Path.Combine(pictures, "Installations-rust.png"));
+
         var full = launcher.Installations.Items.First(x => x.RunsMods);
         File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(full.Directory, "screenshots")).FullName, "2026-12-27.png"), CoreTests.Png(64, 64, Enumerable.Repeat((byte)200, 64 * 64 * 4).ToArray()));
         Touch(full, "launcher-logs/2026-12-27.log");

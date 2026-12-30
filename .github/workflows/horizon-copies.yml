@@ -1,5 +1,5 @@
 name: Horizon copies
-# Horizon deletes its dated builds after a week. This keeps the exact ones LuxLauncher knows (HorizonService.cs),
+# Horizon deletes its dated builds after a week. This keeps the one the Rust game is made from (rust-game.yml), and 26.3's,
 # unchanged and with their source, as pre-releases so they are never taken for a new LuxLauncher.
 on:
   workflow_dispatch:

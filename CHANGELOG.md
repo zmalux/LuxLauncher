@@ -1,5 +1,12 @@
 # Novidades
 
+## 2.3.0
+
+- **Minecraft em Rust, da 1.16.5 até a 26.4.1.** Em Nova instalação, escolha a versão e depois "Em Rust". A versão vale para os servidores; os mundos de um jogador usam sempre os blocos e as regras da 26.4.1.
+- **Entrada própria no jogo em Rust**, com o logo, o cenário e o gatinho do LuxLauncher. O jogo é feito a partir do [Horizon](https://github.com/horizon-rust/horizon), com o crédito na tela inicial e em Créditos.
+- Todas as versões em Rust usam o mesmo jogo, então o download e o 1 GB de espaço são de uma vez só.
+- Se você jogava a 26.3 em Rust, os mundos dela continuam na lista. Eles passam para a 26.4.1 quando forem abertos, então faça um backup antes, na página da instalação.
+
 ## 2.2.0
 
 - **Instalador**, com atualização automática: cada versão nova baixa sozinha e entra quando você fecha o launcher.

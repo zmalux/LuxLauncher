@@ -92,7 +92,7 @@
                         <DockPanel Margin="0,0,0,14"><Button DockPanel.Dock="Right" Margin="16,0,0,0" Click="Version_Click">Mudar versão</Button><StackPanel><TextBlock FontWeight="SemiBold">Versão e loader</TextBlock><TextBlock x:Name="VersionText" Style="{StaticResource Muted}" Margin="0,2,0,0"/></StackPanel></DockPanel>
                         <DockPanel><Button x:Name="NoPicture" DockPanel.Dock="Right" Margin="10,0,0,0" Click="NoPicture_Click">Tirar imagem</Button><Button DockPanel.Dock="Right" Margin="16,0,0,0" Click="Picture_Click">Escolher imagem</Button><TextBlock FontWeight="SemiBold" VerticalAlignment="Center">Imagem</TextBlock></DockPanel>
                     </StackPanel></ui:PixelBorder>
-                    <ui:PixelBorder Fill="{StaticResource Card}" Padding="22,18" Margin="0,0,0,12"><StackPanel>
+                    <ui:PixelBorder x:Name="JavaCard" Fill="{StaticResource Card}" Padding="22,18" Margin="0,0,0,12"><StackPanel>
                         <CheckBox x:Name="OwnMemory" Click="Memory_Click">Memória só desta instalação</CheckBox>
                         <DockPanel x:Name="MemoryPanel" Margin="0,8,0,0"><TextBlock x:Name="MemoryText" DockPanel.Dock="Right" Width="64" TextAlignment="Right" FontWeight="Bold" Foreground="{StaticResource Pink}" VerticalAlignment="Center"/><Slider x:Name="Memory" Minimum="1024" TickFrequency="512" IsSnapToTickEnabled="True" SmallChange="512" LargeChange="1024" ValueChanged="Memory_ValueChanged" AutomationProperties.Name="Memória desta instalação"/></DockPanel>
                         <TextBlock Margin="0,18,0,7" FontWeight="SemiBold">Argumentos do Java</TextBlock>

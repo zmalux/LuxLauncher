@@ -60,29 +60,16 @@ internal static class LiveTests
         window.Close();
     }
 
-    /// <summary>Installs the Rust versions as if Horizon had already deleted its own releases.</summary>
-    internal static async Task RustCopiesAsync()
-    {
-        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(8));
-        var service = new HorizonService(new GameService());
-        foreach (var known in HorizonService.Builds)
-        {
-            var gone = known with { Tag = "lux-test-missing" };
-            await service.InstallAsync(gone, "", new Progress<JobProgress>(), limit.Token);
-            Check(gone.Read()?.Sha256 == known.Sha256 && await HorizonService.IsReadyAsync(known, limit.Token), $"Minecraft {known.Minecraft} em Rust installs from the kept copy");
-        }
-    }
-
-    /// <summary>Installs and opens each Rust version from the launcher, in Horizon's single-player without an account.</summary>
+    /// <summary>Installs the Rust game from the launcher and opens two of its versions, in single-player without an account.</summary>
     internal static async Task RustAsync()
     {
         using var launcher = new Launcher { Demo = true };
         string notice = "", shown = "";
         launcher.Noticed += x => notice = x.Text;
         launcher.JobChanged += () => { if (launcher.Job.Text != shown && !launcher.Job.Text.StartsWith("Baixando Minecraft")) Console.WriteLine("     " + (shown = launcher.Job.Text)); };
-        foreach (var item in HorizonService.Installations)
+        var old = launcher.Installations.Items.FirstOrDefault(x => x.IsRust) ?? launcher.Installations.Add("Minecraft 1.16.5 em Rust", "1.16.5", "1.16.5", Loader.Rust);
+        foreach (var item in new[] { RustService.Main, old })
         {
-            var build = HorizonService.Of(item);
             foreach (string round in new[] { "installs and opens", "opens again without preparing" })
             {
                 (notice, shown) = ("", "");
@@ -90,13 +77,13 @@ internal static class LiveTests
                 var play = launcher.PlayAsync(item);
                 while (launcher.Running == null && !play.IsCompleted) await Task.Delay(200);
                 var game = System.Diagnostics.Process.GetProcessesByName("horizon-client").FirstOrDefault(x => x.MainModule!.FileName.StartsWith(AppPaths.Root, StringComparison.OrdinalIgnoreCase));
-                Check(launcher.Running == item && game != null && build.IsInstalled, $"{item.Name} {round} in {watch.Elapsed.TotalSeconds:0} s {notice}");
+                Check(launcher.Running == item && game != null && RustService.IsCurrent, $"{item.Name} {round} in {watch.Elapsed.TotalSeconds:0} s {notice}");
                 string log = Path.Combine(item.Directory, "launcher-logs");
                 for (int i = 0; i < 40 && !Said("first frame"); i++) await Task.Delay(500);
                 Check(Said("first frame"), $"{item.Name} shows its first frame");
                 game!.Kill();
                 await play;
-                Check(launcher.Running == null && item.Subtitle.Contains("pronto"), $"{item.Name} returns to the launcher");
+                Check(launcher.Running == null && !item.Subtitle.Contains("instala"), $"{item.Name} returns to the launcher");
 
                 bool Said(string words) => Directory.GetFiles(log).Any(x => { using var reader = new StreamReader(new FileStream(x, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)); return reader.ReadToEnd().Contains(words); });
             }

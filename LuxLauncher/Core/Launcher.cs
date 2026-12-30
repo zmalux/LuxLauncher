@@ -39,10 +39,10 @@ internal sealed class Launcher : IDisposable
     internal ModrinthSource Modrinth { get; } = new();
     internal CurseForgeSource? CurseForge { get; }
     internal DiscordService Discord { get; }
-    internal HorizonService Rust { get; }
+    internal RustService Rust { get; }
     internal UpdateService Updates { get; } = new();
 
-    internal IEnumerable<Installation> All => Installations.Recent.Concat(HorizonService.Installations);
+    internal IEnumerable<Installation> All => Installations.Recent.Append(RustService.Main);
     internal Installation? Selected => All.FirstOrDefault(x => x.Id == Settings.InstallationId) ?? All.FirstOrDefault();
 
     internal bool IsBusy => cancel != null;
@@ -122,6 +122,8 @@ internal sealed class Launcher : IDisposable
     private async Task<string> PrepareAsync(GameVersion version, Loader loader, OptifineRelease? optifine, string? optifineFile, IProgress<JobProgress> progress, CancellationToken token) => loader switch
     {
         Loader.Vanilla => version.Id,
+        // One game serves every Rust version, and it installs when first played, with the account that owns it.
+        Loader.Rust => RustService.Supports(version.Id) ? version.Id : throw new InvalidOperationException($"O Minecraft {version.Id} ainda não existe em Rust."),
         Loader.OptiFine => await OptifineService.InstallAsync(optifine ?? throw new InvalidOperationException("Escolha uma edição do OptiFine."), optifineFile, Game, progress, token),
         _ => await Loaders.InstallAsync(loader, version.Id, null, Game, progress, token)
     };
@@ -180,7 +182,7 @@ internal sealed class Launcher : IDisposable
     {
         if (Running != null) { Notify(new("Já existe um jogo aberto.")); return; }
         Select(item);
-        if (item.IsHorizon) { await PlayHorizonAsync(item); return; }
+        if (item.IsRust) { await PlayRustAsync(item); return; }
         if (Accounts.Current == null && !AccountService.IsValidNickname(Settings.Nickname)) { Notify(new("Escolha um nick de 3 a 16 letras, números ou _ para jogar offline.", true)); return; }
 
         GameRun? run = null;
@@ -208,42 +210,33 @@ internal sealed class Launcher : IDisposable
         run.Process.Dispose();
     }
 
-    private async Task PlayHorizonAsync(Installation item)
+    private async Task PlayRustAsync(Installation item)
     {
         if (Accounts.Current == null && !Demo) { Notify(new("As versões em Rust pedem uma conta Microsoft que tenha o Minecraft: Java Edition. Entre com ela no menu da conta.", true)); return; }
-        var build = HorizonService.Of(item);
         GameRun? run = null;
         await RunJobAsync(async (progress, token) =>
         {
-            var session = await OwnerAsync(build, progress, token);
-            if (!await HorizonService.IsReadyAsync(build, token)) await Rust.InstallAsync(build, session?.UUID ?? "", progress, token);
+            var session = await OwnerAsync(progress, token);
+            bool ready = await RustService.IsReadyAsync(token);
+            try { if (!ready || !RustService.IsCurrent) await Rust.InstallAsync(session?.UUID ?? "", progress, token); }
+            // Without the new game, the one that is here still opens.
+            catch (Exception ex) when (ready && ex is System.Net.Http.HttpRequestException && RustService.IsInstalled) { }
             progress.Report(new("Abrindo o jogo..."));
-            run = HorizonService.Start(build, item, session, Settings);
+            run = RustService.Start(item, session, Settings);
         });
         if (run != null) await FollowAsync(item, run);
     }
 
     /// <summary>The session of an account that owns the game. Null only in the tests.</summary>
-    private async Task<MSession?> OwnerAsync(HorizonBuild build, IProgress<JobProgress> progress, CancellationToken token)
+    private async Task<MSession?> OwnerAsync(IProgress<JobProgress> progress, CancellationToken token)
     {
         if (Demo) return null;
         progress.Report(new("Conferindo sua conta Microsoft..."));
         MSession session;
         try { session = await Accounts.RenewAsync(token) ?? throw new InvalidOperationException("Entre com uma conta Microsoft."); }
         catch (Exception ex) when (ex is not OperationCanceledException) { throw new InvalidOperationException("Não foi possível usar sua conta. " + AccountService.Explain(ex), ex); }
-        await HorizonService.RequireOwnerAsync(build, session, token);
+        await RustService.RequireOwnerAsync(session, token);
         return session;
-    }
-
-    internal async Task UpdateHorizonAsync(Installation item)
-    {
-        if (Running == item) { Notify(new("Feche o jogo antes de atualizar.", true)); return; }
-        var build = HorizonService.Of(item);
-        await RunJobAsync(async (progress, token) =>
-        {
-            var session = await OwnerAsync(build, progress, token);
-            Notify(new(await Rust.InstallAsync(build, session?.UUID ?? "", progress, token) ? $"{item.Name} atualizado." : $"{item.Name} já está na versão mais nova."));
-        });
     }
 
     /// <summary>Looks for a new launcher now and every hour. Without internet it tries again later.</summary>

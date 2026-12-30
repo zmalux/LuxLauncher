@@ -17,7 +17,6 @@
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="Play_Click" AutomationProperties.Name="{Binding Name, StringFormat=Jogar {0}}">Jogar</Button>
                                     <Button x:Name="Options" DockPanel.Dock="Right" Style="{StaticResource Bare}" Margin="0,0,14,0" Click="Options_Click" ToolTip="Mods, mundos e opções" AutomationProperties.Name="{Binding Name, StringFormat=Gerenciar {0}}"><Path Data="{ui:Icon gear}" Style="{StaticResource Icon}"/></Button>
                                     <Button x:Name="Folder" DockPanel.Dock="Right" Style="{StaticResource Bare}" Margin="0,0,2,0" Click="Folder_Click" ToolTip="Abrir pasta" AutomationProperties.Name="{Binding Name, StringFormat=Abrir a pasta de {0}}"><Path Data="{ui:Icon folder}" Style="{StaticResource Icon}"/></Button>
-                                    <Button x:Name="Manage" DockPanel.Dock="Right" Visibility="Collapsed" Margin="0,0,12,0" Click="Update_Click" AutomationProperties.Name="{Binding Name, StringFormat=Atualizar {0}}">Atualizar</Button>
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding LastPlayedText}" Foreground="{StaticResource Soft}" VerticalAlignment="Center" Margin="16,0"/>
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="16" TextTrimming="CharacterEllipsis"/>
@@ -26,11 +25,8 @@
                                 </DockPanel>
                             </ui:PixelBorder>
                             <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding IsHorizon}" Value="True">
+                                <DataTrigger Binding="{Binding IsFixed}" Value="True">
                                     <Setter TargetName="Options" Property="Visibility" Value="Collapsed"/></DataTrigger>
-                                <DataTrigger Binding="{Binding CanUpdate}" Value="True">
-                                    <Setter TargetName="Manage" Property="Visibility" Value="Visible"/>
-                                </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

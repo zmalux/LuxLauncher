@@ -116,7 +116,9 @@ def main():
     print(f"the world was ready after {time.time() - begun:.1f} s, {status['chunks']} chunks")
     game("state")
     game("time 3000")
-    game.command("gamerule doDaylightCycle false")
+    old = version == "1.16.5"
+    game.command("gamerule doDaylightCycle false" if old else "gamerule advance_time false")
+    game.command("gamerule disableRaids")
     game.picture("world")
     game("key f3 tap")
     time.sleep(1.5)
@@ -128,9 +130,9 @@ def main():
     game.picture("inventory")
     game("close")
 
-    for text in ["give @s copper_ingot", "give @s netherite_ingot", "setblock ~ ~3 ~ deepslate", "summon warden", "summon ravager ~20 ~ ~"]:
+    for text in ["give @s copper_ingot", "give @s netherite_ingot", "setblock ~ ~3 ~ deepslate", "summon warden", "summon ravager ~20 ~ ~", "replaceitem entity @s hotbar.0 diamond 3", "fillbiome ~ ~ ~ ~ ~ ~ plains"]:
         game.command(text)
-    where = game.command("locate structure #minecraft:village")
+    where = game.command("locate village" if old else "locate structure #minecraft:village")
     found = re.search(r"\[?(-?\d+), ~, (-?\d+)", where)
     if found:
         x, z = map(int, found.groups())
@@ -140,7 +142,7 @@ def main():
         game.picture("village")
         game("entities 64")
     for biome in ["badlands", "jungle", "warm_ocean", "snowy_tundra", "dark_forest"]:
-        where = game.command(f"locate biome minecraft:{biome}", 3)
+        where = game.command(f"locatebiome minecraft:{biome}" if old else f"locate biome minecraft:{biome}", 3)
         found = re.search(r"\[?(-?\d+), ~, (-?\d+)", where)
         if found:
             x, z = map(int, found.groups())

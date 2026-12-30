@@ -99,10 +99,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     continue-on-error: true
-    env:
-      LUXLAUNCHER_DATA: ${{ runner.temp }}/data
     steps:
       - uses: actions/checkout@v4
+      - run: echo "LUXLAUNCHER_DATA=$RUNNER_TEMP\\data" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           name: game

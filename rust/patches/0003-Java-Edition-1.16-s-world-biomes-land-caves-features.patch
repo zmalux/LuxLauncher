@@ -1,7 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 03:17:10 +0000
-Subject: [PATCH 3/9] Java Edition 1.16's world: biomes, land, caves, features
+Subject: [PATCH 03/10] Java Edition 1.16's world: biomes, land, caves,
+ features
 
 ---
  .../src/game/runtime/launch_options.rs        |   1 +

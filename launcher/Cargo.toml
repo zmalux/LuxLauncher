@@ -1,0 +1,52 @@
+[package]
+name = "luxlauncher"
+version = "3.0.0"
+edition = "2024"
+publish = false
+description = "Launcher de Minecraft"
+
+[[bin]]
+name = "LuxLauncher"
+path = "src/main.rs"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
+ureq = { version = "3.6", default-features = false, features = ["native-tls", "gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+sha1 = "0.10"
+sha2 = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+time = { version = "0.3", features = ["formatting", "parsing", "local-offset", "macros"] }
+
+[target.'cfg(windows)'.dependencies]
+rfd = "0.18"
+velopack = "1.2"
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security_Cryptography",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"
+
+[profile.release]
+# Drawing the screens is the work of this program, so speed counts more than size.
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

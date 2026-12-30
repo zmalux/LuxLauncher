@@ -36,6 +36,71 @@ jobs:
       - run: dotnet run --project tests/LuxLauncher.Tests -c Release --no-build -- --keep --rust
         continue-on-error: true
 
+  # The launcher in Rust. It only informs until it takes the place of the other one.
+  launcher:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: cargo build --release
+        working-directory: launcher
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher
+          path: launcher/target/release/LuxLauncher.exe
+      - run: |
+          New-Item -ItemType Directory new | Out-Null
+          Copy-Item launcher/target/release/LuxLauncher.exe new
+          dotnet publish LuxLauncher -p:PublishProfile=Installer -o old
+      - run: launcher/tests-windows.ps1 -Exe $PWD/new/LuxLauncher.exe -Old $PWD/old/LuxLauncher.exe -Pictures $PWD/pictures
+        env:
+          LUXLAUNCHER_DATA: ${{ runner.temp }}/data
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: launcher-pictures
+          path: pictures
+      - run: cargo test --release
+        working-directory: launcher
+
+  launcher-live:
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [notes, installs_every_loader, opens_the_game, opens_the_rust_game, makes_a_modpack]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher
+          shared-key: live
+      # The runner has no graphics card, and the game needs OpenGL.
+      - if: matrix.check == 'opens_the_game'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo pal1000/mesa-dist-win --pattern '*release-msvc.7z' --output mesa.7z
+          7z x mesa.7z -omesa-all >/dev/null
+          mkdir mesa && cp mesa-all/x64/opengl32.dll mesa-all/x64/libgallium_wgl.dll mesa/
+          echo "LUX_MESA=$(cygpath -w "$PWD/mesa")" >> "$GITHUB_ENV"
+      - run: cargo test -- --ignored --nocapture live::${{ matrix.check }}
+        working-directory: launcher
+        env:
+          LUXLAUNCHER_DATA: ${{ runner.temp }}/data
+
   # A new number in LuxLauncher.csproj becomes a release, which every installed launcher downloads by itself.
   release:
     needs: windows

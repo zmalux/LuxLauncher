@@ -1,0 +1,288 @@
+import { Colors, Words, Icon, PixelBox, Corners, Picture, Section, Label, Muted, Title, Press, Button, Bare, Choice, Switch, Combo, Scroll, ListView, Field, Slider, Card, Space } from "parts.slint";
+import { Settings, Shell, Page, Installs, Item, Manage, ContentRow, WorldRow } from "data.slint";
+
+component Row inherits Rectangle {
+    in property <Item> item;
+    height: 78px;
+    PixelBox { height: 70px; y: 0; fill: over.has-hover && !root.item.fixed ? #29194A : Colors.card; }
+    over := TouchArea { height: 70px; y: 0; mouse-cursor: root.item.fixed ? default : pointer; clicked => { if !root.item.fixed { Installs.manage(root.item.id); } } }
+    if root.item.has-picture: Image { x: 18px; y: 18px; width: 34px; height: 34px; source: root.item.picture; }
+    if !root.item.has-picture: Icon { x: 18px; y: 18px; size: 34px; name: root.item.icon; tone: root.item.tint; }
+    HorizontalLayout {
+        x: 70px;
+        y: 0;
+        height: 70px;
+        width: root.width - 88px;
+        spacing: 2px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Words { text: root.item.name; font-size: 16px; font-weight: 700; overflow: elide; }
+            Text { text: root.item.subtitle; font-size: 14px; color: Colors.soft; overflow: elide; }
+        }
+        Text { text: root.item.last-played; color: Colors.soft; font-size: 14px; vertical-alignment: center; }
+        Space { size: 12px; }
+        VerticalLayout { alignment: center; Bare { icon: "folder"; tip: "Abrir pasta"; clicked => { Installs.folder(root.item.id); } } }
+        if !root.item.fixed: VerticalLayout { alignment: center; Bare { icon: "gear"; tip: "Gerenciar"; clicked => { Installs.manage(root.item.id); } } }
+        Space { size: 10px; }
+        VerticalLayout { alignment: center; Button { primary: true; text: "Jogar"; enabled: !Shell.taken; clicked => { Installs.play(root.item.id); } } }
+    }
+}
+
+export component InstallationsPage inherits Rectangle {
+    VerticalLayout {
+        padding-left: 36px;
+        padding-top: 28px;
+        padding-right: 16px;
+        spacing: 20px;
+        HorizontalLayout {
+            padding-right: 20px;
+            spacing: 10px;
+            Title { horizontal-stretch: 1; text: "Instalações"; vertical-alignment: center; }
+            Button { icon: "import"; text: "Importar"; clicked => { Installs.import(); } }
+            Button { icon: "star"; text: "Criar modpack"; clicked => { Installs.create-modpack(); } }
+            Button { primary: true; icon: "plus"; icon-size: 12px; text: "Nova instalação"; clicked => { Installs.create(); } }
+        }
+        ListView {
+            for item in Installs.items: Rectangle { height: 78px; Row { width: parent.width - 20px; x: 0; item: item; } }
+        }
+    }
+}
+
+// One installation
+
+component ContentLine inherits Rectangle {
+    in property <ContentRow> entry;
+    height: 64px;
+    PixelBox { height: 58px; y: 0; fill: Colors.card; }
+    Picture { x: 12px; y: 9px; width: 40px; height: 40px; source: root.entry.icon; ready: root.entry.has-icon; }
+    HorizontalLayout {
+        x: 66px;
+        y: 0;
+        height: 58px;
+        width: root.width - 78px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.entry.title; font-size: 15px; font-weight: 700; overflow: elide; color: root.entry.enabled ? Colors.text : Colors.soft; }
+            Text { text: root.entry.detail; font-size: 12.5px; color: Colors.soft; overflow: elide; }
+        }
+        if root.entry.update != "": VerticalLayout { alignment: center; Button { text: "Atualizar"; tip: "Nova versão: " + root.entry.update; enabled: !Shell.busy; clicked => { Manage.update(root.entry.path); } } }
+        VerticalLayout { alignment: center; Switch { checked: root.entry.enabled; label: "Usar " + root.entry.title; clicked => { Manage.switch(root.entry.path); } } }
+        VerticalLayout { alignment: center; Bare { icon: "trash"; tip: "Remover"; clicked => { Manage.remove-content(root.entry.path); } } }
+    }
+}
+
+component WorldLine inherits Rectangle {
+    in property <WorldRow> world;
+    height: 72px;
+    PixelBox { height: 66px; y: 0; fill: Colors.card; }
+    Picture { x: 12px; y: 9px; width: 48px; height: 48px; source: root.world.picture; ready: root.world.has-picture; }
+    HorizontalLayout {
+        x: 74px;
+        y: 0;
+        height: 66px;
+        width: root.width - 86px;
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Words { text: root.world.name; font-size: 15px; font-weight: 700; overflow: elide; }
+            Text { text: root.world.detail; font-size: 12.5px; color: Colors.soft; }
+        }
+        VerticalLayout { alignment: center; Button { text: "Backup"; enabled: !Shell.busy; clicked => { Manage.backup(root.world.path); } } }
+        VerticalLayout { alignment: center; Bare { icon: "folder"; tip: "Abrir pasta"; clicked => { Manage.open-world(root.world.path); } } }
+        VerticalLayout { alignment: center; Bare { icon: "trash"; tip: "Remover"; clicked => { Manage.remove-world(root.world.path); } } }
+    }
+}
+
+component MemorySlider inherits Slider {
+    label: "Memória desta instalação";
+    minimum: 1024;
+    maximum: Settings.most-memory;
+    step: 512;
+    value <=> Manage.memory;
+    changed => { Manage.save-memory(); }
+}
+
+component Options inherits Rectangle {
+    Scroll {
+        HorizontalLayout {
+            alignment: start;
+            VerticalLayout {
+                width: min(720px, root.width - 20px);
+                alignment: start;
+                spacing: 12px;
+                padding-bottom: 24px;
+                Card {
+                    spacing: 7px;
+                    Label { text: "Nome"; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Field { label: "Nome da instalação"; limit: 40; text <=> Manage.name; accepted => { Manage.rename(); } }
+                        Button { text: "Salvar nome"; clicked => { Manage.rename(); } }
+                    }
+                    Space { size: 6px; }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        VerticalLayout { horizontal-stretch: 1; alignment: center; Label { text: "Versão e loader"; } Muted { text: Manage.version-text; } }
+                        VerticalLayout { alignment: center; Button { text: "Mudar versão"; clicked => { Manage.change-version(); } } }
+                    }
+                    Space { size: 6px; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Label { horizontal-stretch: 1; text: "Imagem"; vertical-alignment: center; }
+                        Button { text: "Escolher imagem"; clicked => { Manage.choose-picture(); } }
+                        if Manage.item.has-picture: Button { text: "Tirar imagem"; clicked => { Manage.drop-picture(); } }
+                    }
+                }
+                // The Rust game uses neither Java nor its memory.
+                if !Manage.is-rust: Card {
+                    spacing: 8px;
+                    Switch { text: "Memória só desta instalação"; checked: Manage.own-memory; clicked => { Manage.own-memory = !Manage.own-memory; Manage.save-memory(); } }
+                    if Manage.own-memory: HorizontalLayout {
+                        spacing: 14px;
+                        MemorySlider { }
+                        Text { width: 60px; text: Manage.memory-text; color: Colors.pink; font-weight: 700; font-size: 14px; horizontal-alignment: right; vertical-alignment: center; }
+                    }
+                    Space { size: 6px; }
+                    Label { text: "Argumentos do Java"; }
+                    Field { label: "Argumentos do Java desta instalação"; hint: "Vazio usa os de Ajustes"; text <=> Manage.java; done => { Manage.save-java(); } }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 10px;
+                    Button { text: "Abrir pasta"; clicked => { Installs.folder(Manage.item.id); } }
+                    Button { text: "Duplicar"; enabled: !Shell.busy; clicked => { Manage.duplicate(); } }
+                    Button { text: "Remover instalação"; ink: Colors.alert; clicked => { Manage.remove(); } }
+                }
+            }
+        }
+    }
+}
+
+export component InstallationPage inherits Rectangle {
+    VerticalLayout {
+        padding-left: 36px;
+        padding-top: 22px;
+        padding-right: 16px;
+        spacing: 14px;
+        HorizontalLayout {
+            padding-left: -9px;
+            padding-right: 20px;
+            spacing: 10px;
+            VerticalLayout { alignment: center; Bare { icon: "back"; tip: "Voltar"; clicked => { Shell.go(Page.installations); } } }
+            face := Press {
+                width: 64px;
+                height: 64px;
+                label: "Trocar a imagem";
+                clicked => { Manage.choose-picture(); }
+                if Manage.item.has-picture: Image { width: 64px; height: 64px; source: Manage.item.picture; }
+                if !Manage.item.has-picture: PixelBox { fill: face.hover ? Colors.card-hover : Colors.card; Icon { x: 12px; y: 12px; size: 40px; name: Manage.item.icon; tone: Manage.item.tint; } }
+            }
+            Space { size: 2px; }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Title { text: Manage.item.name; font-size: 26px; }
+                Text { text: Manage.item.info; color: Colors.soft; font-size: 14px; overflow: elide; }
+            }
+            if Manage.can-export: VerticalLayout { alignment: center; Button { icon: "export"; text: "Exportar modpack"; above: 12px; clicked => { Manage.export(); } } }
+            VerticalLayout { alignment: center; Button { primary: true; icon: "play"; text: "Jogar"; side: 28px; above: 12px; enabled: !Shell.taken; clicked => { Installs.play(Manage.item.id); } } }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for name[at] in ["Conteúdo", "Mundos", "Capturas", "Registros", "Opções"]: Choice { text: name; checked: Manage.tab == at; clicked => { Manage.show-tab(at); } }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if Manage.tab == 0: VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    padding-right: 20px;
+                    spacing: 10px;
+                    Field { hint: "Filtrar pelo nome"; text <=> Manage.filter; edited => { Manage.filtered(); } }
+                    if Manage.updates > 0: Button { text: "Atualizar tudo (" + Manage.updates + ")"; enabled: !Shell.busy; clicked => { Manage.update-all(); } }
+                    Button { text: "Adicionar do PC"; tip: "Você também pode soltar os arquivos aqui"; clicked => { Manage.add-files(); } }
+                    Button { primary: true; icon: "plus"; icon-size: 12px; text: "Adicionar conteúdo"; clicked => { Manage.add-content(); } }
+                }
+                Muted { text: Manage.content-status; }
+                ListView {
+                    for row in Manage.content: Rectangle { height: 64px; ContentLine { x: 0; width: parent.width - 20px; entry: row; } }
+                }
+            }
+            if Manage.tab == 1: VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    padding-right: 20px;
+                    Muted { horizontal-stretch: 1; text: Manage.worlds-status; vertical-alignment: center; }
+                    Button { text: "Backup de todos"; enabled: Manage.worlds.length > 0 && !Shell.busy; clicked => { Manage.backup(""); } }
+                }
+                ListView {
+                    for world in Manage.worlds: Rectangle { height: 72px; WorldLine { x: 0; width: parent.width - 20px; world: world; } }
+                }
+            }
+            if Manage.tab == 2: VerticalLayout {
+                spacing: 12px;
+                HorizontalLayout {
+                    padding-right: 20px;
+                    Muted { horizontal-stretch: 1; text: Manage.shots-status; vertical-alignment: center; }
+                    Button { text: "Abrir pasta"; clicked => { Manage.open-shots(); } }
+                }
+                grid := Scroll {
+                    property <int> columns: max(1, floor((self.width - 14px) / 258px));
+                    Rectangle {
+                        x: 0;
+                        y: 0;
+                        width: grid.width;
+                        height: ceil(Manage.shots.length / grid.columns) * 150px;
+                        for shot[at] in Manage.shots: one := Press {
+                            x: mod(at, grid.columns) * 258px;
+                            y: floor(at / grid.columns) * 150px;
+                            width: 248px;
+                            height: 140px;
+                            label: "Captura " + (at + 1);
+                            clicked => { Manage.open-path(shot.path); }
+                            Picture { source: shot.picture; ready: shot.has-picture; behind: Colors.night; step: 3px; opacity: one.hover ? 0.85 : 1; }
+                        }
+                    }
+                }
+            }
+            if Manage.tab == 3: VerticalLayout {
+                spacing: 12px;
+                padding-bottom: 20px;
+                HorizontalLayout {
+                    padding-right: 20px;
+                    spacing: 10px;
+                    Combo { horizontal-stretch: 1; label: "Registro"; model: Manage.logs; index: Manage.log-index; chosen(at) => { Manage.show-log(at); } }
+                    Button { text: "Copiar"; enabled: Manage.logs.length > 0; clicked => { Manage.copy-log(); } }
+                    Button { text: "Abrir arquivo"; enabled: Manage.logs.length > 0; clicked => { Manage.open-log(); } }
+                }
+                HorizontalLayout {
+                    padding-right: 20px;
+                    PixelBox {
+                        vertical-stretch: 1;
+                        fill: Colors.field;
+                        ListView {
+                            x: 14px;
+                            y: 12px;
+                            width: parent.width - 20px;
+                            height: parent.height - 24px;
+                            content-y <=> Manage.log-scroll;
+                            // A new log opens at its end, where a failure shows.
+                            property <int> turn: Manage.log-turn;
+                            property <bool> settling: true;
+                            changed turn => { self.settling = true; }
+                            changed content-height => { if self.settling { self.content-y = min(0px, self.visible-height - self.content-height); } }
+                            moved => { self.settling = false; }
+                            for line in Manage.log-lines: Text { width: parent.width - 16px; text: line; font-family: "Consolas"; font-size: 12px; color: #DCCDF5; wrap: char-wrap; }
+                        }
+                    }
+                }
+            }
+            if Manage.tab == 4: Options { }
+        }
+    }
+}

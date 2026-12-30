@@ -1,0 +1,56 @@
+//! Keeps the installed launcher on the newest version published on GitHub. It downloads in the background
+//! and changes the program when the launcher closes, or at once when the player asks.
+
+use std::sync::{Mutex, OnceLock};
+
+use velopack::sources::{AutoSource, GithubSource, UpdateSource};
+use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackApp};
+
+use crate::core::{REPOSITORY, lock};
+
+/// Answers the installer and the updater first; in a normal start it returns at once.
+pub fn answer_installer() {
+    VelopackApp::build().run();
+}
+
+/// Nothing when the program was not installed by the installer, such as while developing.
+fn manager() -> Option<&'static UpdateManager> {
+    static MANAGER: OnceLock<Option<UpdateManager>> = OnceLock::new();
+    MANAGER
+        .get_or_init(|| {
+            // LUXLAUNCHER_UPDATES points to a folder with packages, to try an update before publishing it.
+            let source: Box<dyn UpdateSource> = match std::env::var("LUXLAUNCHER_UPDATES") {
+                Ok(folder) if !folder.is_empty() => Box::new(AutoSource::new(&folder)),
+                _ => Box::new(GithubSource::new(REPOSITORY, None, false)),
+            };
+            UpdateManager::new_boxed(source, None, None).ok()
+        })
+        .as_ref()
+}
+
+static READY: Mutex<Option<UpdateInfo>> = Mutex::new(None);
+
+pub fn is_installed() -> bool {
+    manager().is_some()
+}
+
+/// Downloads a newer version. Returns its number when it came now.
+pub fn download() -> Option<String> {
+    let manager = manager()?;
+    let UpdateCheck::UpdateAvailable(found) = manager.check_for_updates().ok()? else { return None };
+    let version = found.TargetFullRelease.Version.clone();
+    if lock(&READY).as_ref().is_some_and(|x| x.TargetFullRelease.Version == version) {
+        return None;
+    }
+    manager.download_updates(&found, None).ok()?;
+    *lock(&READY) = Some(*found);
+    Some(version)
+}
+
+/// Changes the program as soon as this one ends.
+pub fn apply_when_closed(reopen: bool) {
+    if let (Some(manager), Some(ready)) = (manager(), lock(&READY).take()) {
+        // When it fails, the next start tries again.
+        let _ = manager.wait_exit_then_apply_updates(&ready.TargetFullRelease, !reopen, reopen, Vec::<String>::new());
+    }
+}

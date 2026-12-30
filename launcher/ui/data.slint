@@ -1,0 +1,286 @@
+// What the program tells the screens, and what the screens ask from the program.
+
+export enum Page { home, installations, installation, explore, notes, skin, settings }
+export enum Dialog { none, accounts, new, export, import, confirm }
+
+export struct Item {
+    id: string,
+    name: string,
+    subtitle: string,
+    last-played: string,
+    info: string,
+    picture: image,
+    has-picture: bool,
+    icon: string,
+    tint: color,
+    fixed: bool,
+}
+
+export global Shell {
+    in-out property <Page> page: home;
+    in-out property <Dialog> dialog: none;
+    in property <bool> maximized;
+    in property <bool> busy;
+    in property <string> job-text;
+    in property <float> job-part: -1;
+    in property <bool> playing;
+    in property <bool> notice-shown;
+    in property <string> notice;
+    in property <string> notice-action;
+    in property <bool> notice-error;
+    /// Nobody can start another task now.
+    out property <bool> taken: root.busy || root.playing;
+
+    callback go(page: Page);
+    callback minimize();
+    callback maximize();
+    callback close();
+    callback cancel-job();
+    callback notice-clicked();
+    callback notice-closed();
+    callback close-dialog();
+    callback open-link(address: string);
+}
+
+/// The drawing that opens the launcher, over everything else.
+export global Opening {
+    in property <bool> shown;
+    /// Nothing of the launcher shows behind it yet.
+    in property <bool> covers;
+    in property <image> frame;
+    callback skip();
+}
+
+export global Installs {
+    in property <[Item]> items;
+    in property <[Item]> recent;
+    in property <[string]> names;
+    in property <Item> selected;
+    in property <int> selected-index: -1;
+    callback play(id: string);
+    callback select(id: string);
+    callback select-at(index: int);
+    callback manage(id: string);
+    callback folder(id: string);
+    callback create();
+    callback create-modpack();
+    callback import();
+}
+
+export global Scene {
+    in property <image> frame;
+    /// The size it is drawn at, for the program to paint the right number of pixels.
+    callback resized(width: length, height: length);
+}
+
+export struct AccountRow { id: string, name: string, current: bool }
+
+export global Accounts {
+    in property <string> name;
+    in property <string> kind;
+    in property <image> face;
+    in property <bool> has-face;
+    in property <[AccountRow]> rows;
+    in property <string> status;
+    in property <bool> signing-in;
+    in-out property <string> nickname;
+    callback open();
+    callback sign-in();
+    callback select(id: string);
+    callback sign-out(id: string);
+    callback play-offline();
+}
+
+export struct NoteCard { index: int, title: string, version: string, date: string, release: bool, picture: image, has-picture: bool }
+export enum BlockKind { text, big-heading, heading, small-heading, item, picture }
+export struct NoteBlock { kind: BlockKind, level: int, text: styled-text, picture: image, has-picture: bool }
+
+export global Notes {
+    /// The newest releases, for the first page.
+    in property <[NoteCard]> cards;
+    in property <[NoteCard]> list;
+    in property <NoteCard> current;
+    in property <[NoteBlock]> blocks;
+    in property <string> status;
+    in-out property <string> filter;
+    in-out property <bool> snapshots;
+    in-out property <length> scroll;
+    callback open(index: int);
+    callback filtered();
+    callback open-page();
+    callback play-version();
+}
+
+export struct ContentRow { path: string, title: string, detail: string, update: string, enabled: bool, icon: image, has-icon: bool }
+export struct WorldRow { path: string, name: string, detail: string, picture: image, has-picture: bool }
+export struct Shot { path: string, picture: image, has-picture: bool }
+
+/// The page of one installation.
+export global Manage {
+    in property <Item> item;
+    in-out property <int> tab;
+    in property <bool> is-rust;
+    in property <bool> can-export;
+    in property <string> version-text;
+    callback show-tab(tab: int);
+
+    in property <[ContentRow]> content;
+    in property <string> content-status;
+    in property <int> updates;
+    in-out property <string> filter;
+    callback filtered();
+    callback switch(path: string);
+    callback remove-content(path: string);
+    callback update(path: string);
+    callback update-all();
+    callback add-files();
+    callback add-content();
+
+    in property <[WorldRow]> worlds;
+    in property <string> worlds-status;
+    callback backup(path: string);
+    callback open-world(path: string);
+    callback remove-world(path: string);
+
+    in property <[Shot]> shots;
+    in property <string> shots-status;
+    callback open-path(path: string);
+    callback open-shots();
+
+    in property <[string]> logs;
+    in property <int> log-index;
+    in property <[string]> log-lines;
+    in-out property <length> log-scroll;
+    /// Counts the logs that opened, each of which shows its end.
+    in-out property <int> log-turn;
+    public function log-to-end() { self.log-turn += 1; }
+    callback show-log(index: int);
+    callback copy-log();
+    callback open-log();
+
+    in-out property <string> name;
+    in-out property <bool> own-memory;
+    in-out property <float> memory;
+    in property <string> memory-text;
+    in-out property <string> java;
+    callback rename();
+    callback change-version();
+    callback choose-picture();
+    callback drop-picture();
+    callback save-memory();
+    callback save-java();
+    callback duplicate();
+    callback remove();
+    callback export();
+}
+
+export struct FoundRow { id: string, name: string, author: string, summary: string, downloads: string, icon: image, has-icon: bool, installed: bool }
+
+export global Explore {
+    in property <[string]> sources;
+    in-out property <int> source;
+    in property <bool> has-worlds;
+    in-out property <int> kind;
+    in-out property <string> query;
+    in-out property <int> sort;
+    in property <[string]> targets;
+    in-out property <int> target;
+    in property <string> status;
+    in property <[FoundRow]> results;
+    in-out property <length> scroll;
+    callback search();
+    callback kind-changed();
+    callback source-changed();
+    callback target-changed();
+    callback near-end();
+    callback install(id: string);
+    callback open(id: string);
+}
+
+export struct VersionRow { id: string, date: string }
+export struct LoaderRow { name: string, text: string, available: bool }
+
+export global New {
+    in property <string> heading;
+    in property <string> action;
+    in property <bool> asks-name;
+    in-out property <string> filter;
+    in-out property <int> channel;
+    in property <[VersionRow]> versions;
+    in property <int> version: -1;
+    in property <[LoaderRow]> loaders;
+    in property <int> loader;
+    in property <string> status;
+    in property <string> hint;
+    in property <[string]> optifine;
+    in-out property <int> optifine-index;
+    in property <bool> is-optifine;
+    in-out property <string> name;
+    in property <bool> ready;
+    in-out property <length> scroll;
+    callback filtered();
+    callback choose-version(index: int);
+    callback choose-loader(index: int);
+    callback name-edited();
+    callback local-optifine();
+    callback accept();
+}
+
+export struct PartRow { name: string, text: string, chosen: bool }
+
+export global Export {
+    in-out property <string> name;
+    in-out property <string> version;
+    in-out property <string> summary;
+    in property <[PartRow]> parts;
+    callback toggle(index: int);
+    callback accept();
+}
+
+export global Confirm {
+    in property <string> title;
+    in property <string> text;
+    in property <string> action;
+    callback accept();
+}
+
+export global Import { callback accept(); callback later(); }
+
+export global Skin {
+    in property <image> preview;
+    in property <bool> has-preview;
+    in property <string> file: "PNG de 64 × 64 ou 64 × 32 pixels.";
+    in property <bool> slim;
+    in property <bool> can-slim: true;
+    in property <string> title;
+    in property <string> text;
+    in property <[string]> targets;
+    in-out property <int> target;
+    in property <bool> asks-target;
+    in property <bool> ready;
+    callback choose();
+    callback arms(slim: bool);
+    callback apply();
+}
+
+export global Settings {
+    in-out property <float> memory;
+    in property <float> most-memory: 8192;
+    in property <string> memory-text;
+    in property <string> memory-hint;
+    in-out property <string> width;
+    in-out property <string> height;
+    in-out property <bool> full-screen;
+    in-out property <int> while-playing;
+    in-out property <string> java;
+    in-out property <bool> discord;
+    in property <string> discord-status;
+    in-out property <bool> animate;
+    in-out property <bool> opening;
+    in property <bool> has-legacy;
+    in property <string> about;
+    callback save();
+    callback open-data();
+    callback import();
+    callback open-site();
+}

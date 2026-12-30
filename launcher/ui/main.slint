@@ -1,0 +1,150 @@
+import { Colors, Words, Icons, Icon, PixelBox, Press, Button, Bare, Progress } from "parts.slint";
+import { Page, Dialog, Shell, Opening, Installs, Item, Scene, Accounts, AccountRow, Notes, NoteCard, NoteBlock, BlockKind, Manage, ContentRow, WorldRow, Shot, Explore, FoundRow, New, VersionRow, LoaderRow, Export, PartRow, Confirm, Import, Skin, Settings } from "data.slint";
+import { HomePage, NotesPage } from "home.slint";
+import { InstallationsPage, InstallationPage } from "installations.slint";
+import { ExplorePage, SkinPage, SettingsPage } from "others.slint";
+import { Dialogs } from "dialogs.slint";
+
+export { Icons, Page, Dialog, Shell, Opening, Installs, Item, Scene, Accounts, AccountRow, Notes, NoteCard, NoteBlock, BlockKind, Manage, ContentRow, WorldRow, Shot, Explore, FoundRow, New, VersionRow, LoaderRow, Export, PartRow, Confirm, Import, Skin, Settings }
+
+component Chrome inherits Press {
+    in property <string> icon;
+    width: 44px;
+    Rectangle { background: root.hover ? Colors.quiet-hover : transparent; }
+    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; size: 10px; name: root.icon; tone: root.hover ? Colors.text : Colors.soft; }
+}
+
+component RailItem inherits Press {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> current;
+    property <color> ink: root.current ? Colors.ink : root.hover ? Colors.text : Colors.soft;
+    label: root.text;
+    accessible-role: tab;
+    width: 80px;
+    height: 66px;
+    PixelBox { fill: root.current ? Colors.lilac : root.hover ? Colors.card : transparent; }
+    Icon { x: 28px; y: 11px; size: 24px; name: root.icon; tone: root.ink; }
+    Text { y: 41px; width: 100%; text: root.text; font-size: 12px; font-weight: 600; color: root.ink; horizontal-alignment: center; }
+}
+
+export component Main inherits Window {
+    title: "LuxLauncher";
+    icon: @image-url("../assets/icon.png");
+    no-frame: true;
+    resize-border-width: Shell.maximized ? 0px : 6px;
+    preferred-width: 1200px;
+    preferred-height: 780px;
+    min-width: 980px;
+    min-height: 640px;
+    background: Colors.night;
+    default-font-family: "Segoe UI";
+    default-font-size: 14px;
+
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if event.text == Key.Escape && Shell.dialog != Dialog.none && Shell.dialog != Dialog.import { Shell.close-dialog(); return accept; }
+            reject
+        }
+        VerticalLayout {
+            visible: !Opening.covers;
+            Rectangle {
+                height: 38px;
+                background: Colors.rail;
+                WindowMoveArea {
+                    // Two clicks on the bar do what Windows does everywhere.
+                    TouchArea { double-clicked => { Shell.maximize(); } }
+                }
+                Image { x: 14px; y: 7px; width: 24px; height: 24px; source: @image-url("../assets/cat.png"); }
+                Path { x: 48px; y: 12px; width: 132px; height: 14px; commands: Icons.path("LuxLauncher"); fill: Colors.text; }
+                HorizontalLayout {
+                    x: parent.width - self.width;
+                    width: 132px;
+                    Chrome { icon: "minimize"; label: "Minimizar"; clicked => { Shell.minimize(); } }
+                    Chrome { icon: "maximize"; label: "Maximizar ou restaurar"; clicked => { Shell.maximize(); } }
+                    Chrome { icon: "close"; label: "Fechar"; clicked => { Shell.close(); } }
+                }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                rail := Rectangle {
+                    width: 96px;
+                    background: Colors.rail;
+                    VerticalLayout {
+                        padding: 8px;
+                        padding-top: 3px;
+                        spacing: 6px;
+                        alignment: start;
+                        RailItem { text: "Jogar"; icon: "home"; current: Shell.page == Page.home || Shell.page == Page.notes; clicked => { Shell.go(Page.home); } }
+                        RailItem { text: "Instalações"; icon: "boxes"; current: Shell.page == Page.installations || Shell.page == Page.installation; clicked => { Shell.go(Page.installations); } }
+                        RailItem { text: "Explorar"; icon: "compass"; current: Shell.page == Page.explore; clicked => { Shell.go(Page.explore); } }
+                        RailItem { text: "Skin"; icon: "shirt"; current: Shell.page == Page.skin; clicked => { Shell.go(Page.skin); } }
+                    }
+                    RailItem { x: 8px; y: parent.height - 76px; text: "Ajustes"; icon: "gear"; current: Shell.page == Page.settings; clicked => { Shell.go(Page.settings); } }
+                }
+                body := Rectangle {
+                    horizontal-stretch: 1;
+                    if Shell.page == Page.home: HomePage { }
+                    if Shell.page == Page.notes: NotesPage { }
+                    if Shell.page == Page.installations: InstallationsPage { }
+                    if Shell.page == Page.installation: InstallationPage { }
+                    if Shell.page == Page.explore: ExplorePage { }
+                    if Shell.page == Page.skin: SkinPage { }
+                    if Shell.page == Page.settings: SettingsPage { }
+                    if Shell.notice-shown: notice := PixelBox {
+                        x: (parent.width - self.width) / 2;
+                        y: parent.height - self.height - 24px;
+                        width: min(720px, parent.width - 48px, inside.preferred-width);
+                        height: inside.preferred-height;
+                        fill: #3A2467;
+                        stroke: Shell.notice-error ? Colors.alert : Colors.lilac;
+                        thickness: 2px;
+                        accessible-role: text;
+                        accessible-label: Shell.notice;
+                        inside := HorizontalLayout {
+                            padding-left: 18px;
+                            padding-right: 10px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 14px;
+                            Words { horizontal-stretch: 1; text: Shell.notice; font-size: 14px; wrap: word-wrap; vertical-alignment: center; }
+                            if Shell.notice-action != "": VerticalLayout { alignment: center; Button { text: Shell.notice-action; clicked => { Shell.notice-clicked(); } } }
+                            VerticalLayout { alignment: center; Bare { icon: "close"; icon-size: 10px; label: "Fechar aviso"; clicked => { Shell.notice-closed(); } } }
+                        }
+                    }
+                }
+            }
+            if Shell.busy: Rectangle {
+                height: 64px;
+                background: #2B1A4E;
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 16px;
+                    spacing: 20px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 7px;
+                        HorizontalLayout {
+                            Words { horizontal-stretch: 1; text: Shell.job-text; font-size: 14px; overflow: elide; }
+                            if Shell.job-part >= 0: Text { text: floor(Shell.job-part * 100) + "%"; font-size: 14px; font-weight: 600; color: Colors.pink; }
+                        }
+                        Progress { part: Shell.job-part; }
+                    }
+                    VerticalLayout { alignment: center; Button { text: "Cancelar"; clicked => { Shell.cancel-job(); } } }
+                }
+            }
+        }
+        if Shell.dialog != Dialog.none: Dialogs { y: 38px; height: root.height - 38px; }
+        if Opening.shown: Image {
+            width: 100%;
+            height: 100%;
+            source: Opening.frame;
+            image-fit: fill;
+            image-rendering: pixelated;
+            TouchArea { clicked => { Opening.skip(); } }
+        }
+    }
+}

@@ -33,7 +33,7 @@ PROTOCOLS = {
 
 
 class Game:
-    def __init__(self, program, resources, folder, version, rays=False, small=False):
+    def __init__(self, program, resources, folder, version, rays=False, small=False, more=None):
         self.folder = folder
         self.endpoint = folder / "control.json"
         environment = dict(os.environ)
@@ -49,6 +49,7 @@ class Game:
             (home / "horizon-graphics.txt").write_text("rayTracing:auto\ngraphicsApi:vulkan\n")
             (home / "horizon-extras.txt").write_text("luxDefaults:1\ndynamicLights:true\n")
             environment["LUX_SOFTWARE_RAYS"] = "1"
+        environment.update(more or {})
         arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", *((320, "--height", 180) if small else (854, "--height", 480) if rays else (1280, "--height", 720))]
         arguments += ["--render-distance", int(os.environ.get("LUX_DISTANCE", 8)), "--developer-single-player", "--offscreen", "--control-socket", self.endpoint]
         self.log = open(folder / "output.txt", "w", encoding="utf-8", errors="replace")
@@ -318,6 +319,44 @@ def held(game, x, z, version, brief):
     game.picture("ores-rays", 1100)
 
 
+def rays_time(program, resources, folder, version):
+    """Where the processor's part of a frame goes with rays and 12 chunks, as it is and with frames handed to the
+    graphics card by a thread of their own."""
+    os.environ["LUX_DISTANCE"] = "12"
+    for name, more in ("usual", {}), ("submit-thread", {"HORIZON_SUBMIT_THREAD": "1"}):
+        folder.mkdir(parents=True, exist_ok=True)
+        game = Game(program, resources, folder / name, version, rays=True, small=True, more=more)
+        game.title()
+        game("open Time 20210115 creative")
+        game.ready()
+        game("time 3000", quiet=True)
+        game("look 45 5")
+        for kind in "plain", "rays":
+            if kind == "rays":
+                game("options graphics")
+                time.sleep(2)
+                if not game.press("Ray Tracing"):
+                    game.fail("there is no switch for ray tracing")
+                for _ in range(3):
+                    if game("status", quiet=True).get("screen") != "playing":
+                        game("key escape tap", quiet=True)
+                        time.sleep(1)
+                time.sleep(90)
+            game("stats reset", quiet=True)
+            game("profile client start --seconds 20 --wall")
+            time.sleep(24)
+            game("stats")
+            newest = max((folder / name / "home" / "reports").glob("*.hzperf"), key=lambda f: f.stat().st_mtime)
+            text = base64.b64encode(newest.read_bytes()).decode()
+            print(f"PICTURE {name}-{kind}.hzperf begins")
+            for at in range(0, len(text), 3000):
+                print("PIC " + text[at:at + 3000])
+            print(f"PICTURE {name}-{kind}.hzperf ends", flush=True)
+        game("quit")
+        print("exit code", game.process.wait(60))
+        game.said()
+
+
 def rays(program, resources, folder, version):
     """The game with its ray tracing switched on while it runs, and the same place without it."""
     game = Game(program, resources, folder, version, rays=True)
@@ -502,6 +541,8 @@ def main():
     if "fps" in sys.argv[5:]:
         return fps(program, resources, folder, version)
     if "rays" in sys.argv[5:]:
+        if (Path(__file__).parent / "rays.txt").read_text(encoding="utf-8").startswith("Time"):
+            return rays_time(program, resources, folder, version)
         return rays(program, resources, folder, version)
     start = time.time()
     game = Game(program, resources, folder, version)

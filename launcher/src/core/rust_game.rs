@@ -1,7 +1,8 @@
 //! Installs and opens LuxLauncher's Minecraft in Rust, made from Horizon (rust/README.md), through Horizon's Launch API:
 //! https://github.com/horizon-rust/horizon/blob/main/docs/api/launch-guide.md
 //!
-//! One game plays every version: its worlds are always of `NEWEST`, and the version chosen says how it talks to servers.
+//! One game plays every version in `VERSIONS`, each with a folder of its own resources: what `NEWEST`'s preparer makes of
+//! the player's Minecraft, and for the older ones what lux-prepare makes of that and of the older Minecraft.
 //! It is only for an account that owns Java Edition, because the resources come from the player's own Minecraft.
 
 use std::fs::{self, File};
@@ -27,58 +28,30 @@ pub const NEWEST: &str = "26.4.1";
 pub const MAIN: &str = "rust-26.4.1";
 const CLIENT: &str = "horizon-client.exe";
 const PREPARER: &str = "horizon-prepare.exe";
+const OLDER_PREPARER: &str = "lux-prepare.exe";
 const ASSET: &str = "luxlauncher-rust-windows-x64.zip";
 /// The build this launcher opens, published by .github/workflows/rust-game.yml.
 const BUILD: &str = "1";
 const SHA256: &str = "a50aedf8989183fc920af4c09e5f47937f88f76ad103a04cb7fad2941a499129";
 
-/// Protocol number of each version's servers.
-const PROTOCOLS: &[(&str, u16)] = &[
-    ("26.4.1", 779),
-    ("26.4", 778),
-    ("26.3", 777),
-    ("26.2", 776),
-    ("26.1.2", 775),
-    ("26.1.1", 775),
-    ("26.1", 775),
-    ("1.21.11", 774),
-    ("1.21.10", 773),
-    ("1.21.9", 773),
-    ("1.21.8", 772),
-    ("1.21.7", 772),
-    ("1.21.6", 771),
-    ("1.21.5", 770),
-    ("1.21.4", 769),
-    ("1.21.3", 768),
-    ("1.21.2", 768),
-    ("1.21.1", 767),
-    ("1.21", 767),
-    ("1.20.6", 766),
-    ("1.20.5", 766),
-    ("1.20.4", 765),
-    ("1.20.3", 765),
-    ("1.20.2", 764),
-    ("1.20.1", 763),
-    ("1.20", 763),
-    ("1.19.4", 762),
-    ("1.19.3", 761),
-    ("1.19.2", 760),
-    ("1.19.1", 760),
-    ("1.19", 759),
-    ("1.18.2", 758),
-    ("1.18.1", 757),
-    ("1.18", 757),
-    ("1.17.1", 756),
-    ("1.17", 755),
-    ("1.16.5", 754),
-];
+/// The versions that are ready in Rust, with the protocol number of their servers. `lux-prepare --list` has the older ones.
+const VERSIONS: &[(&str, u16)] = &[(NEWEST, 779), ("1.16.5", 754)];
 
 fn protocol(minecraft: &str) -> Option<u16> {
-    PROTOCOLS.iter().find(|x| x.0 == minecraft).map(|x| x.1)
+    VERSIONS.iter().find(|x| x.0 == minecraft).map(|x| x.1)
 }
 
 pub fn supports(minecraft: &str) -> bool {
     protocol(minecraft).is_some()
+}
+
+/// The ready versions as a sentence says them: "26.4.1 e 1.16.5".
+pub fn ready_versions() -> String {
+    let names: Vec<&str> = VERSIONS.iter().map(|x| x.0).collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} e {last}", rest.join(", ")),
+        _ => names.concat(),
+    }
 }
 
 pub fn main_installation() -> Installation {
@@ -88,8 +61,9 @@ pub fn main_installation() -> Installation {
 fn root() -> PathBuf {
     paths::root().join("Rust")
 }
-fn resources() -> PathBuf {
-    root().join("resources")
+/// What the game reads to be that version.
+fn resources(minecraft: &str) -> PathBuf {
+    if minecraft == NEWEST { root().join("resources") } else { root().join("versions").join(minecraft) }
 }
 /// Where the launcher kept Horizon's own builds until 2.2.0.
 fn old() -> PathBuf {
@@ -135,15 +109,21 @@ pub fn require_owner(session: &Session) -> Result<()> {
     }
 }
 
-/// Downloads the game and prepares it with the player's Minecraft. The previous one stays until the new one is ready.
-pub fn install(owner: &str, job: &Job) -> Result<()> {
+/// Downloads the game and prepares that version with the player's Minecraft. The previous game stays until the new one is ready.
+pub fn install(minecraft: &str, owner: &str, job: &Job) -> Result<()> {
     let staging = paths::Staging::new()?;
     let name = &SHA256[..12];
     let folder = root().join(name);
     let result = (|| {
         if !is_current() {
             let (zip, unpacked) = (staging.join(ASSET), staging.join("build"));
-            http::fetch(&format!("{REPOSITORY}/releases/download/rust-{BUILD}/{ASSET}"), &zip, &Hash::Sha256(SHA256.into()), job, "Baixando o Minecraft em Rust")?;
+            let zip = match given() {
+                Some(given) => given,
+                None => {
+                    http::fetch(&format!("{REPOSITORY}/releases/download/rust-{BUILD}/{ASSET}"), &zip, &Hash::Sha256(SHA256.into()), job, "Baixando o Minecraft em Rust")?;
+                    zip
+                }
+            };
             job.say("Abrindo o pacote do jogo...");
             unpack(&zip, &unpacked, job)?;
             paths::delete_quietly(&folder);
@@ -151,11 +131,14 @@ pub fn install(owner: &str, job: &Job) -> Result<()> {
         }
         // What Horizon's own 26.4.1 prepared serves this game too, and saves the player some minutes.
         let before = old().join(NEWEST).join("resources");
-        if !resources().exists() && before.is_dir() {
-            let _ = fs::rename(before, resources());
+        if !resources(NEWEST).exists() && before.is_dir() {
+            let _ = fs::rename(before, resources(NEWEST));
         }
-        if check(&folder, job)? != 0 {
+        if !check(&folder, NEWEST, job)? {
             prepare(&folder, &staging, job)?;
+        }
+        if minecraft != NEWEST && !check(&folder, minecraft, job)? {
+            prepare_older(&folder, minecraft, job)?;
         }
         Ok(())
     })();
@@ -167,7 +150,7 @@ pub fn install(owner: &str, job: &Job) -> Result<()> {
     }
     paths::delete_quietly(&folder.join(".local")); // The preparer's copies of files the launcher already has.
     paths::write_atomically(&root().join("build.json"), serde_json::to_vec(&Installed { folder: name.into(), sha256: SHA256.into(), owner: owner.into() })?)?;
-    for other in paths::list(&root()).into_iter().filter(|x| x.is_dir() && *x != folder && *x != resources()) {
+    for other in paths::list(&root()).into_iter().filter(|x| x.is_dir() && *x != folder && !["resources", "versions"].contains(&paths::name_of(x).as_str())) {
         paths::delete_quietly(&other);
     }
     paths::delete_quietly(&old());
@@ -190,18 +173,58 @@ fn unpack(zip: &Path, folder: &Path, job: &Job) -> Result<()> {
     Ok(())
 }
 
-/// Whether the installed game has everything it needs to open.
-pub fn is_ready(job: &Job) -> Result<bool> {
-    match program() {
-        Some(folder) => Ok(check(&folder, job)? == 0),
-        None => Ok(false),
-    }
+/// A built game to use in place of the published one, for the tests.
+fn given() -> Option<PathBuf> {
+    if cfg!(test) { std::env::var_os("LUX_RUST_GAME").map(PathBuf::from) } else { None }
 }
 
-fn check(folder: &Path, job: &Job) -> Result<i32> {
-    let mut command = preparer(folder);
-    command.arg("--check").arg("--output").arg(resources());
-    Ok(game::run(command, job, |_| {})?.0)
+/// Whether the installed game has everything it needs to open that version.
+pub fn is_ready(minecraft: &str, job: &Job) -> Result<bool> {
+    let Some(folder) = program() else { return Ok(false) };
+    Ok(check(&folder, NEWEST, job)? && (minecraft == NEWEST || check(&folder, minecraft, job)?))
+}
+
+fn check(folder: &Path, minecraft: &str, job: &Job) -> Result<bool> {
+    let command = if minecraft == NEWEST {
+        let mut command = preparer(folder);
+        command.arg("--check").arg("--output").arg(resources(NEWEST));
+        command
+    } else {
+        // A game from before the older versions were ready has no preparer for them.
+        if !folder.join(OLDER_PREPARER).is_file() {
+            return Ok(false);
+        }
+        let mut command = older_preparer(folder, minecraft);
+        command.arg("--check");
+        command
+    };
+    Ok(game::run(command, job, |_| {})?.0 == 0)
+}
+
+fn older_preparer(folder: &Path, minecraft: &str) -> Command {
+    let mut command = Command::new(folder.join(OLDER_PREPARER));
+    command.current_dir(folder).args(["--version", minecraft]).arg("--base").arg(resources(NEWEST)).arg("--output").arg(resources(minecraft));
+    command
+}
+
+/// Makes an older version's resources from the newest one's and from the player's own copy of that version.
+fn prepare_older(folder: &Path, minecraft: &str, job: &Job) -> Result<()> {
+    let profile = game::install(minecraft, job)?;
+    let text = format!("Preparando o Minecraft {minecraft} em Rust...");
+    job.say(&text);
+    paths::parent(&resources(minecraft))?;
+    let mut command = older_preparer(folder, minecraft);
+    command.arg("--client-jar").arg(profile.jar()).arg("--asset-index").arg(profile.asset_index()?).arg("--assets-dir").arg(paths::minecraft().join("assets"));
+    let error = Mutex::new(String::new());
+    let (code, _) = game::run(command, job, |line| {
+        if let Some(said) = line.strip_prefix("error: ") {
+            *super::lock(&error) = said.into();
+        }
+    })?;
+    if code != 0 {
+        return Err(format!("A preparação do Minecraft {minecraft} em Rust falhou. {}", super::lock(&error)).into());
+    }
+    Ok(())
 }
 
 fn preparer(folder: &Path) -> Command {
@@ -232,7 +255,7 @@ fn prepare(folder: &Path, staging: &Path, job: &Job) -> Result<()> {
     let error = Mutex::new(String::new());
     let mut command = preparer(folder);
     command.arg("--prepare").arg("--server-jar").arg(&jar).arg("--version-json").arg(&described).arg("--minecraft-dir").arg(paths::minecraft());
-    command.arg("--java-home").arg(java).arg("--output").arg(resources()).args(["--complete", "--progress", "json"]);
+    command.arg("--java-home").arg(java).arg("--output").arg(resources(NEWEST)).args(["--complete", "--progress", "json"]);
     let (code, _) = game::run(command, job, |line| {
         let Ok(said) = serde_json::from_str::<Value>(line) else { return };
         if let Some(part) = said["fraction"].as_f64() {
@@ -279,20 +302,36 @@ fn libraries(version: &Value) -> Result<Vec<http::Item>> {
 pub fn start(item: &Installation, session: Option<&Session>, settings: &Settings) -> Result<GameRun> {
     let folder = program().ok_or("O jogo em Rust não está instalado.")?;
     fs::create_dir_all(item.folder())?;
+    keep_newer_worlds_apart(item)?;
     let mut command = Command::new(folder.join(CLIENT));
     command.current_dir(item.folder()).args(arguments(item, session.is_some(), settings));
-    for (name, value) in variables(&item.minecraft) {
-        match value {
-            Some(value) => command.env(name, value),
-            None => command.env_remove(name),
-        };
+    match server_protocol(&item.minecraft) {
+        Some(number) => command.env("HORIZON_SERVER_PROTOCOL", number),
+        None => command.env_remove("HORIZON_SERVER_PROTOCOL"),
+    };
+    if let Some(icon) = game::asset(&item.minecraft, &["icons/icon_48x48.png", "icons/icon_32x32.png"]) {
+        command.env("LUX_WINDOW_ICON", icon);
     }
     GameRun::start(command, &item.folder().join("launcher-logs"), session.map(said))
 }
 
+/// Until rust-1 the older versions played worlds of `NEWEST`, which their own land and blocks don't fit.
+/// Those worlds stay in the installation's folder, in one of their own.
+fn keep_newer_worlds_apart(item: &Installation) -> Result<()> {
+    let (saves, mark) = (item.folder().join("saves"), item.folder().join("lux-version.txt"));
+    if item.minecraft == NEWEST || mark.exists() {
+        return Ok(());
+    }
+    if saves.is_dir() {
+        fs::rename(&saves, item.folder().join(format!("saves-{NEWEST}")))?;
+    }
+    fs::write(mark, &item.minecraft)?;
+    Ok(())
+}
+
 fn arguments(item: &Installation, online: bool, settings: &Settings) -> Vec<String> {
     let folder = item.folder().to_string_lossy().into_owned();
-    let mut all = vec!["--resources".into(), resources().to_string_lossy().into_owned(), "--game-dir".into(), folder.clone(), "--home".into(), folder];
+    let mut all = vec!["--resources".into(), resources(&item.minecraft).to_string_lossy().into_owned(), "--game-dir".into(), folder.clone(), "--home".into(), folder];
     all.extend(["--width".into(), settings.screen_width.to_string(), "--height".into(), settings.screen_height.to_string()]);
     if settings.full_screen {
         all.push("--fullscreen".into());
@@ -301,10 +340,9 @@ fn arguments(item: &Installation, online: bool, settings: &Settings) -> Vec<Stri
     all
 }
 
-/// How the game talks to servers. The newest version asks each server which one it is; the others are what the player chose.
-fn variables(minecraft: &str) -> [(&'static str, Option<String>); 2] {
-    let chosen = protocol(minecraft).filter(|_| minecraft != NEWEST);
-    [("HORIZON_SERVER_PROTOCOL", chosen.map(|x| x.to_string())), ("LUX_VERSION", chosen.map(|_| minecraft.into()))]
+/// How the game talks to servers: the newest version asks each one which it is, and the others speak their own protocol.
+fn server_protocol(minecraft: &str) -> Option<String> {
+    protocol(minecraft).filter(|_| minecraft != NEWEST).map(|x| x.to_string())
 }
 
 fn said(session: &Session) -> String {
@@ -321,9 +359,10 @@ mod tests {
 
     #[test]
     fn the_chosen_version_says_how_to_talk_to_servers() {
-        assert!(supports("26.4.1") && supports("1.16.5") && !supports("1.16.4") && !supports("1.8.9"));
-        assert_eq!(variables("1.16.5"), [("HORIZON_SERVER_PROTOCOL", Some("754".into())), ("LUX_VERSION", Some("1.16.5".into()))]);
-        assert_eq!(variables(NEWEST), [("HORIZON_SERVER_PROTOCOL", None), ("LUX_VERSION", None)]);
+        assert!(supports("26.4.1") && supports("1.16.5") && !supports("1.19.1") && !supports("1.8.9"));
+        assert_eq!(ready_versions(), "26.4.1 e 1.16.5");
+        assert_eq!(server_protocol("1.16.5").as_deref(), Some("754"));
+        assert_eq!(server_protocol(NEWEST), None);
         assert_eq!(MAIN, format!("rust-{NEWEST}"));
     }
 
@@ -335,6 +374,25 @@ mod tests {
         let all = arguments(&item, true, &Settings { full_screen: true, ..Default::default() });
         assert!(all.contains(&"--session-stdin".into()) && all.contains(&"--fullscreen".into()) && !all.iter().any(|x| x.contains("secret")));
         assert!(arguments(&item, false, &Settings::default()).contains(&"--developer-single-player".into()));
+    }
+
+    #[test]
+    fn each_version_reads_its_own_resources() {
+        let of = |minecraft: &str| arguments(&Installation { id: "x".into(), minecraft: minecraft.into(), ..Default::default() }, true, &Settings::default())[1].clone();
+        assert!(of(NEWEST).ends_with("resources") && of("1.16.5").ends_with("1.16.5"));
+    }
+
+    #[test]
+    fn worlds_of_the_newest_version_leave_an_older_ones_list_once() {
+        let item = Installation { id: "worlds-apart".into(), minecraft: "1.16.5".into(), loader: Loader::Rust, ..Default::default() };
+        paths::delete_quietly(&item.folder());
+        fs::create_dir_all(item.folder().join("saves/Casa")).unwrap();
+        keep_newer_worlds_apart(&item).unwrap();
+        assert!(!item.folder().join("saves").exists() && item.folder().join("saves-26.4.1/Casa").is_dir());
+        fs::create_dir_all(item.folder().join("saves/Vila")).unwrap();
+        keep_newer_worlds_apart(&item).unwrap();
+        assert!(item.folder().join("saves/Vila").is_dir());
+        paths::delete_quietly(&item.folder());
     }
 
     #[test]

@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Plays a version of the Rust game by itself and says what it saw.
+
+    python rust/check/play.py 1.16.5 <horizon-client> <resources> <new folder>
+
+It talks to the game through its control socket (docs/agent-control.md in the game's source). The pictures go to the
+folder, and to the output as text between PICTURE lines, because a workflow's files are not always at hand.
+"""
+import base64
+import io
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from PIL import Image
+
+PROTOCOLS = {"26.4.1": None, "1.16.5": "754"}
+
+
+class Game:
+    def __init__(self, program, resources, folder, version):
+        self.folder = folder
+        self.endpoint = folder / "control.json"
+        environment = dict(os.environ)
+        if PROTOCOLS[version]:
+            environment["HORIZON_SERVER_PROTOCOL"] = PROTOCOLS[version]
+        home = folder / "home"
+        home.mkdir(parents=True)
+        arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", 1280, "--height", 720]
+        arguments += ["--render-distance", 8, "--developer-single-player", "--control-socket", self.endpoint]
+        self.log = open(folder / "output.txt", "w", encoding="utf-8", errors="replace")
+        self.process = subprocess.Popen([program, *map(str, arguments)], cwd=home, env=environment, stdout=self.log, stderr=subprocess.STDOUT)
+        until = time.time() + 180
+        while not self.endpoint.is_file():
+            if self.process.poll() is not None or time.time() > until:
+                self.fail("the game did not open")
+            time.sleep(0.2)
+        time.sleep(0.5)
+        said = json.loads(self.endpoint.read_text())
+        self.socket = socket.create_connection(("127.0.0.1", said["port"]), timeout=180)
+        self.lines = self.socket.makefile("rw", encoding="utf-8", newline="\n")
+        self.lines.write(f"auth {said['token']}\n")
+
+    def fail(self, why):
+        self.log.flush()
+        print((self.folder / "output.txt").read_text(encoding="utf-8", errors="replace")[-6000:])
+        raise SystemExit(f"FAIL {why}")
+
+    def __call__(self, line, quiet=False):
+        self.lines.write(line + "\n")
+        self.lines.flush()
+        answer = self.lines.readline()
+        if not answer:
+            self.fail(f"the game closed at: {line}")
+        answer = json.loads(answer)
+        if not quiet:
+            print(f"> {line}\n  {json.dumps(answer, ensure_ascii=False)[:700]}", flush=True)
+        return answer
+
+    def picture(self, name, wide=800):
+        file = self.folder / f"{name}.png"
+        self(f"screenshot {file}", quiet=True)
+        image = Image.open(file).convert("RGB")
+        image.thumbnail((wide, wide))
+        out = io.BytesIO()
+        image.save(out, "JPEG", quality=70)
+        text = base64.b64encode(out.getvalue()).decode()
+        print(f"PICTURE {name} begins")
+        for at in range(0, len(text), 3000):
+            print("PIC " + text[at:at + 3000])
+        print(f"PICTURE {name} ends", flush=True)
+
+    def ready(self, limit=240):
+        until = time.time() + limit
+        while time.time() < until:
+            status = self("status", quiet=True)
+            if status.get("player") and status.get("pending_chunks") == 0 and not status.get("terrain_loading"):
+                return status
+            time.sleep(0.5)
+        print(json.dumps(status)[:1500])
+        self.fail("the world did not finish loading")
+
+    def command(self, text, wait=1.0):
+        """What the game answers to a command."""
+        answer = self(f"command {text}")
+        time.sleep(wait)
+        return json.dumps(answer, ensure_ascii=False)
+
+    def go(self, x, y, z):
+        self.command(f"tp @s {x} {y} {z}", 0.3)
+        time.sleep(1)
+        return self.ready()
+
+
+def main():
+    version, program, resources, folder = sys.argv[1], Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), Path(sys.argv[4]).resolve()
+    start = time.time()
+    game = Game(program, resources, folder, version)
+    game("hello")
+    until = time.time() + 120
+    while game("status", quiet=True).get("screen") not in ("title", "Title") and time.time() < until:
+        time.sleep(0.3)
+    print(f"the title screen came after {time.time() - start:.1f} s")
+    time.sleep(3)
+    game("screen")
+    game.picture("title")
+
+    begun = time.time()
+    game("open Lux 20210115 creative")
+    status = game.ready()
+    print(f"the world was ready after {time.time() - begun:.1f} s, {status['chunks']} chunks")
+    game("state")
+    game("time 3000")
+    game.command("gamerule doDaylightCycle false")
+    game.picture("world")
+    game("key f3 tap")
+    time.sleep(1.5)
+    game.picture("f3", 1280)
+    game("key f3 tap")
+    game("open-inventory")
+    time.sleep(1)
+    game("ui")
+    game.picture("inventory")
+    game("close")
+
+    for text in ["give @s copper_ingot", "give @s netherite_ingot", "setblock ~ ~3 ~ deepslate", "summon warden", "summon ravager ~20 ~ ~"]:
+        game.command(text)
+    where = game.command("locate structure #minecraft:village")
+    found = re.search(r"\[?(-?\d+), ~, (-?\d+)", where)
+    if found:
+        x, z = map(int, found.groups())
+        game.go(x, 100, z)
+        game("look 45 35")
+        time.sleep(3)
+        game.picture("village")
+        game("entities 64")
+    for biome in ["badlands", "jungle", "warm_ocean", "snowy_tundra", "dark_forest"]:
+        where = game.command(f"locate biome minecraft:{biome}", 3)
+        found = re.search(r"\[?(-?\d+), ~, (-?\d+)", where)
+        if found:
+            x, z = map(int, found.groups())
+            game.go(x, 110, z)
+            game("look 30 30")
+            time.sleep(2)
+            game.picture(biome)
+    game("find-block diamond_ore 48")
+    game("find-block copper_ore 48")
+    game("find-block deepslate 48")
+    game("stats reset", quiet=True)
+    time.sleep(5)
+    game("stats")
+    game("memory")
+    game.command("execute in minecraft:the_nether run tp @s 0 80 0", 3)
+    game.ready()
+    time.sleep(2)
+    game.picture("nether")
+    game("save")
+    game("quit")
+    print("exit code", game.process.wait(60))
+    print(f"PASS {version} plays")
+
+
+if __name__ == "__main__":
+    main()

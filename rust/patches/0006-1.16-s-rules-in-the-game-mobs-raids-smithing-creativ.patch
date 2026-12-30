@@ -1,0 +1,616 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 03:47:54 +0000
+Subject: [PATCH 6/9] 1.16's rules in the game: mobs, raids, smithing, creative
+ tabs, commands
+
+---
+ crates/horizon-client/src/animate_tick.rs     |  7 +++
+ crates/horizon-client/src/creative.rs         | 22 +++++--
+ .../src/game/blocks/stations.rs               | 15 ++++-
+ .../src/game/blocks/stations/draw.rs          | 10 ++++
+ .../horizon-client/src/game/interface/chat.rs | 22 +++++++
+ .../src/game/mobs/creatures/mod.rs            |  1 +
+ .../horizon-client/src/game/mobs/raids/mod.rs | 29 +++++++++
+ crates/horizon-client/src/mobs/conversion.rs  |  3 +-
+ crates/horizon-client/src/mobs/finalize.rs    | 60 ++++++++++++++++---
+ crates/horizon-client/src/mobs/piglin.rs      |  4 +-
+ crates/horizon-client/src/mobs/tame.rs        |  8 ++-
+ crates/horizon-core/src/lib.rs                |  2 +-
+ crates/horizon-core/src/lux.rs                | 21 ++++++-
+ crates/lux-versions/data/1.16/content.json    | 17 +++++-
+ crates/lux-versions/src/content.rs            | 32 ++++++++++
+ 15 files changed, 231 insertions(+), 22 deletions(-)
+
+diff --git a/crates/horizon-client/src/animate_tick.rs b/crates/horizon-client/src/animate_tick.rs
+index ec9c3bf..c7f1a13 100644
+--- a/crates/horizon-client/src/animate_tick.rs
++++ b/crates/horizon-client/src/animate_tick.rs
+@@ -149,6 +149,13 @@ fn classify(name: &str, prop: &dyn Fn(&str) -> Option<String>) -> Animate {
+         "soul_campfire" if lit => Animate::Campfire {
+             spawn_particles: false,
+         },
++        // No leaves fell from these before.
++        "oak_leaves" | "birch_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves"
++        | "mangrove_leaves"
++            if horizon_core::lux::older_than([1, 21, 5]) =>
++        {
++            Animate::Leaves(None, None, false)
++        }
+         "oak_leaves" | "birch_leaves" | "jungle_leaves" | "acacia_leaves" | "dark_oak_leaves"
+         | "mangrove_leaves" => Animate::Leaves(Some((T::TintedLeaves, 0.01)), None, false),
+         "cherry_leaves" => Animate::Leaves(Some((T::CherryLeaves, 0.1)), None, false),
+diff --git a/crates/horizon-client/src/creative.rs b/crates/horizon-client/src/creative.rs
+index 7d359ac..5e45077 100644
+--- a/crates/horizon-client/src/creative.rs
++++ b/crates/horizon-client/src/creative.rs
+@@ -663,6 +663,14 @@ pub fn item_group_key(id: &str) -> Option<&'static str> {
+         "spawn_eggs" => "itemGroup.spawnEggs",
+         "op_blocks" => "itemGroup.op",
+         "inventory" => "itemGroup.inventory",
++        // The tabs of the editions before 1.19.3 (`lux-prepare`).
++        "decorations" => "itemGroup.decorations",
++        "redstone" => "itemGroup.redstone",
++        "transportation" => "itemGroup.transportation",
++        "misc" => "itemGroup.misc",
++        "food" => "itemGroup.food",
++        "tools" => "itemGroup.tools",
++        "brewing" => "itemGroup.brewing",
+         _ => return None,
+     })
+ }
+@@ -987,11 +995,15 @@ impl Creative {
+                 .find(|(tab, _)| tab == id)
+                 .map_or(&[][..], |(_, edits)| edits.as_slice())
+         };
++        // Stacks the game makes from its data belong in the tabs since 1.19.3. An older edition's
++        // tabs are complete as they are.
++        let fixed = horizon_core::lux::older_than([1, 19, 3]);
+         let regenerated_stews = self
+             .stew_holders
+             .as_ref()
++            .filter(|_| !fixed)
+             .map(|(holders, order)| holders.creative_stacks(order.iter().map(Arc::as_ref)));
+-        let regenerated_placeable_paintings = self.painting_holders.as_ref().map(|holders| {
++        let regenerated_placeable_paintings = self.painting_holders.as_ref().filter(|_| !fixed).map(|holders| {
+             let mut filtered: Vec<&PaintingHolder> =
+                 holders.iter().filter(|h| h.placeable).collect();
+             filtered.sort_by_key(|h| (h.width * h.height, h.width));
+@@ -1000,7 +1012,7 @@ impl Creative {
+                 .map(|h| preset_painting_stack(&h.id))
+                 .collect::<Vec<_>>()
+         });
+-        let regenerated_op_paintings = self.painting_holders.as_ref().map(|holders| {
++        let regenerated_op_paintings = self.painting_holders.as_ref().filter(|_| !fixed).map(|holders| {
+             if !self.permissions {
+                 return Vec::new();
+             }
+@@ -1012,20 +1024,20 @@ impl Creative {
+                 .map(|h| preset_painting_stack(&h.id))
+                 .collect::<Vec<_>>()
+         });
+-        let regenerated_horns = self.instrument_holders.as_ref().map(|holders| {
++        let regenerated_horns = self.instrument_holders.as_ref().filter(|_| !fixed).map(|holders| {
+             holders
+                 .iter()
+                 .map(|h| goat_horn_stack(&h.id))
+                 .collect::<Vec<_>>()
+         });
+-        let regenerated_max_books = self.live_enchantments.then(|| {
++        let regenerated_max_books = (self.live_enchantments && !fixed).then(|| {
+             self.enchantments
+                 .list
+                 .iter()
+                 .map(|e| enchanted_book_stack(&e.id, e.max_level))
+                 .collect::<Vec<_>>()
+         });
+-        let regenerated_all_books = self.live_enchantments.then(|| {
++        let regenerated_all_books = (self.live_enchantments && !fixed).then(|| {
+             self.enchantments
+                 .list
+                 .iter()
+diff --git a/crates/horizon-client/src/game/blocks/stations.rs b/crates/horizon-client/src/game/blocks/stations.rs
+index 5a7915c..a1eb5ab 100644
+--- a/crates/horizon-client/src/game/blocks/stations.rs
++++ b/crates/horizon-client/src/game/blocks/stations.rs
+@@ -204,6 +204,7 @@ impl Kind {
+     fn title_pos(self) -> (f32, f32) {
+         match self {
+             Self::Anvil => (60.0, 6.0),
++            Self::Smithing if no_smithing_templates() => (60.0, 18.0),
+             Self::Smithing => (44.0, 15.0),
+             Self::Stonecutter => (8.0, 5.0),
+             Self::Cartography | Self::Loom => (8.0, 4.0),
+@@ -211,6 +212,10 @@ impl Kind {
+         }
+     }
+     fn input_pos(self, i: usize) -> (f32, f32) {
++        if self == Self::Smithing && no_smithing_templates() {
++            // The slot for the template is there, out of the screen and of reach.
++            return [(-10_000.0, 0.0), (27.0, 47.0), (76.0, 47.0)][i.min(2)];
++        }
+         let table: &[(f32, f32)] = match self {
+             Self::Enchanting => &[(15.0, 47.0), (35.0, 47.0)],
+             Self::Anvil => &[(27.0, 47.0), (76.0, 47.0)],
+@@ -233,6 +238,7 @@ impl Kind {
+             Self::Enchanting => None,
+             Self::Anvil => Some((134.0, 47.0)),
+             Self::Grindstone => Some((129.0, 34.0)),
++            Self::Smithing if no_smithing_templates() => Some((134.0, 47.0)),
+             Self::Smithing => Some((98.0, 48.0)),
+             Self::Stonecutter => Some((143.0, 33.0)),
+             Self::Merchant => Some((170.0, 37.0)),
+@@ -243,6 +249,12 @@ impl Kind {
+     }
+ }
+ 
++/// The smithing table of the editions before 1.20 takes the item and the netherite, on the
++/// anvil's places.
++pub(super) fn no_smithing_templates() -> bool {
++    horizon_core::lux::older_than([1, 20, 0])
++}
++
+ /// `CyclingSlotBackground`: the icons an empty slot cycles through, one every
+ /// 30 ticks, the next fading in over 4 (`CyclingSlotBackground.tick` in
+ /// `advance`, `CyclingSlotBackground.extractRenderState` in `shown`).
+@@ -821,7 +833,8 @@ impl Game<'_> {
+         }
+         if s.kind == Kind::Smithing && self.remote.is_none() {
+             self.prepare_smithing_answer(&mut s);
+-            s.smithing_error = s.inputs.iter().all(Option::is_some) && s.result.is_none();
++            let from = usize::from(no_smithing_templates());
++            s.smithing_error = s.inputs[from..].iter().all(Option::is_some) && s.result.is_none();
+         }
+         self.station = Some(s);
+     }
+diff --git a/crates/horizon-client/src/game/blocks/stations/draw.rs b/crates/horizon-client/src/game/blocks/stations/draw.rs
+index 7853773..5cd6df9 100644
+--- a/crates/horizon-client/src/game/blocks/stations/draw.rs
++++ b/crates/horizon-client/src/game/blocks/stations/draw.rs
+@@ -441,6 +441,16 @@ impl Game<'_> {
+                         );
+                     }
+                 }
++                Kind::Smithing if no_smithing_templates() => {
++                    if s.smithing_error {
++                        batch.sprite(
++                            atlas,
++                            "gui/sprites/container/smithing/error",
++                            ox + 99.0,
++                            oy + 45.0,
++                        );
++                    }
++                }
+                 Kind::Smithing => {
+                     self.draw_smithing_armor_stand(
+                         batch,
+diff --git a/crates/horizon-client/src/game/interface/chat.rs b/crates/horizon-client/src/game/interface/chat.rs
+index 6b47bef..8fa888a 100644
+--- a/crates/horizon-client/src/game/interface/chat.rs
++++ b/crates/horizon-client/src/game/interface/chat.rs
+@@ -1067,6 +1067,28 @@ impl Game<'_> {
+         // After the export, which keys the registry with vanilla's tags.
+         self.sync_stat_registries();
+         self.sync_pack_tag_ids();
++        self.keep_the_editions_ids();
++    }
++    /// Commands neither offer nor take what an older edition did not have.
++    fn keep_the_editions_ids(&mut self) {
++        use horizon_core::lux::has;
++        let reg = &mut self.ui.registries;
++        reg.items.retain(|id| has("item", id));
++        reg.summonable.retain(|id| has("entity_type", id));
++        reg.entity_types.retain(|id| has("entity_type", id));
++        reg.effects.retain(|id| has("mob_effect", id));
++        reg.enchantments.retain(|id| has("enchantment", id));
++        if reg.blocks.keys().any(|id| !has("block", id)) {
++            let blocks = reg.blocks.iter().filter(|(id, _)| has("block", id));
++            let blocks: BlockProperties =
++                blocks.map(|(id, all)| (id.clone(), all.clone())).collect();
++            reg.blocks = std::sync::Arc::new(blocks).into();
++        }
++        for registry in ["item", "entity_type", "mob_effect", "enchantment", "block"] {
++            if let Some(keyed) = reg.by_registry.get_mut(&format!("minecraft:{registry}")) {
++                keyed.ids.retain(|id| has(registry, id));
++            }
++        }
+     }
+     /// The block the player is looking at, for coordinate suggestions, and
+     /// the entity, for entity arguments (ClientSuggestionProvider).
+diff --git a/crates/horizon-client/src/game/mobs/creatures/mod.rs b/crates/horizon-client/src/game/mobs/creatures/mod.rs
+index 924235b..680ea24 100644
+--- a/crates/horizon-client/src/game/mobs/creatures/mod.rs
++++ b/crates/horizon-client/src/game/mobs/creatures/mod.rs
+@@ -2199,6 +2199,7 @@ impl Game<'_> {
+         // leaves it out; ServerPlayer.awardKillScore counts the rest.
+         if !killed_by_mob(m) {
+             self.award_stat("killed", &m.kind.id, 1);
++            self.captain_killed(m);
+         }
+         self.award_custom_stat("mob_kills", 1);
+         self.score_player_killed(super::commands::Target::Mob(m.id));
+diff --git a/crates/horizon-client/src/game/mobs/raids/mod.rs b/crates/horizon-client/src/game/mobs/raids/mod.rs
+index d06edda..ee27225 100644
+--- a/crates/horizon-client/src/game/mobs/raids/mod.rs
++++ b/crates/horizon-client/src/game/mobs/raids/mod.rs
+@@ -458,6 +458,11 @@ impl Game<'_> {
+                         .nearby(pos)
+                         .is_none_or(|(_, r)| r.omen_level < raid::MAX_OMEN_LEVEL)
+                 {
++                    // The raid came with the village before 1.20.5.
++                    if horizon_core::lux::older_than([1, 20, 5]) {
++                        self.create_or_extend_raid(pos, Some(e.amplifier));
++                        return OmenTick::Remove;
++                    }
+                     self.remember_raid_omen(pos);
+                     return OmenTick::Add(EffectInstance::new("raid_omen", 600, e.amplifier));
+                 }
+@@ -1260,6 +1265,30 @@ impl Game<'_> {
+             .map(|(id, (_, v))| (*id, v.clone()))
+             .collect()
+     }
++    /// A patrol's captain put Bad Omen on whom it fell to before it carried a bottle of it
++    /// (1.20.5): one level more each time, outside of a raid.
++    pub(super) fn captain_killed(&mut self, m: &Mob) {
++        let captain = raider::state(m).is_some_and(|s| s.patrol_leader && s.raid_id.is_none());
++        if !captain
++            || !horizon_core::lux::older_than([1, 20, 5])
++            || !self
++                .ui
++                .rules
++                .bool_at(horizon_client::gamerules::vanilla::RAIDS)
++        {
++            return;
++        }
++        self.load_raids();
++        if self.raiding.raids.nearby(block_of(m.position)).is_some() {
++            return;
++        }
++        let had = self.potions.effects.amplifier("bad_omen");
++        let amplifier = had.map_or(0, |amplifier| amplifier + 1).clamp(0, 4);
++        self.potions.effects.list.retain(|e| e.id != "bad_omen");
++        let mut effect = EffectInstance::new("bad_omen", 120_000, amplifier);
++        effect.visible = false;
++        self.potions.effects.add(effect);
++    }
+     /// `Raider.die`: the wave loses its leader, the killing player becomes
+     /// a hero of the village, and the raider leaves the raid (its health
+     /// stays in the bar's total).
+diff --git a/crates/horizon-client/src/mobs/conversion.rs b/crates/horizon-client/src/mobs/conversion.rs
+index d788712..93d1512 100644
+--- a/crates/horizon-client/src/mobs/conversion.rs
++++ b/crates/horizon-client/src/mobs/conversion.rs
+@@ -62,7 +62,8 @@ impl After {
+ /// `Pig.thunderHit`'s completion after `single`: choose the converted pig's
+ /// weapon from the source pig's RNG and prevent the result from despawning.
+ pub fn pig_thunder_hit(from: &mut Mob, to: &mut Mob) {
+-    let spear = from.random.next_int_bound(20).unwrap_or(1) == 0;
++    let spear = horizon_core::lux::has("item", "minecraft:golden_spear")
++        && from.random.next_int_bound(20).unwrap_or(1) == 0;
+     to.extra.set_main_hand(Some(if spear {
+         "minecraft:golden_spear".into()
+     } else {
+diff --git a/crates/horizon-client/src/mobs/finalize.rs b/crates/horizon-client/src/mobs/finalize.rs
+index d0145d4..85b2d1b 100644
+--- a/crates/horizon-client/src/mobs/finalize.rs
++++ b/crates/horizon-client/src/mobs/finalize.rs
+@@ -1761,12 +1761,18 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
+         if self.float() >= 0.15 * self.special() {
+             return;
+         }
+-        let mut kind = self.int(3);
++        // Without copper there is one material less to roll, and rarer steps up.
++        let copper = horizon_core::lux::has("item", "minecraft:copper_helmet");
++        let (kinds, step) = if copper { (3, 0.1087) } else { (2, 0.095) };
++        let mut kind = self.int(kinds);
+         for _ in 1..=3 {
+-            if self.float() < 0.1087 {
++            if self.float() < step {
+                 kind += 1;
+             }
+         }
++        if !copper && kind > 0 {
++            kind += 1;
++        }
+         let partial = if self.difficulty.hard { 0.1 } else { 0.25 };
+         // One material's set, head to feet (`EQUIPMENT_POPULATION_ORDER`):
+         // the ids the rolls name, spelled once instead of formatted per roll.
+@@ -1809,7 +1815,12 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
+             ],
+         ];
+         let mut first = true;
+-        for (i, slot) in [HEAD, CHEST, LEGS, FEET].into_iter().enumerate() {
++        let mut slots = [(0, HEAD), (1, CHEST), (2, LEGS), (3, FEET)];
++        // From the feet up before `EQUIPMENT_POPULATION_ORDER`.
++        if horizon_core::lux::older_than([1, 21, 2]) {
++            slots.reverse();
++        }
++        for (i, slot) in slots {
+             if !first && self.float() < partial {
+                 break;
+             }
+@@ -1829,9 +1840,10 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
+                 self.armor(m);
+                 let chance = if self.difficulty.hard { 0.05 } else { 0.01 };
+                 if self.float() < chance {
+-                    let weapon = match self.int(6) {
++                    let spears = horizon_core::lux::has("item", "minecraft:iron_spear");
++                    let weapon = match self.int(if spears { 6 } else { 3 }) {
+                         0 => "minecraft:iron_sword",
+-                        1 => "minecraft:iron_spear",
++                        1 if spears => "minecraft:iron_spear",
+                         _ => "minecraft:iron_shovel",
+                     };
+                     set_item(m, MAINHAND, weapon);
+@@ -1855,7 +1867,8 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
+                 }
+             }
+             S::ZombifiedPiglin => {
+-                let weapon = if self.int(20) == 0 {
++                let spears = horizon_core::lux::has("item", "minecraft:golden_spear");
++                let weapon = if spears && self.int(20) == 0 {
+                     "minecraft:golden_spear"
+                 } else {
+                     "minecraft:golden_sword"
+@@ -2088,6 +2101,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
+             husk: Some(tried @ false),
+             ..
+         }) = &mut g
++            && horizon_core::lux::has("entity_type", "minecraft:camel_husk")
+         {
+             let (bx, by, bz) = (
+                 m.position.x.floor(),
+@@ -2224,7 +2238,9 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
+                 let r = &mut m.random;
+                 let weapon = if f64::from(r.next_float()) < 0.5 {
+                     "minecraft:crossbow"
+-                } else if r.next_int_bound(10).unwrap_or(1) == 0 {
++                } else if horizon_core::lux::has("item", "minecraft:golden_spear")
++                    && r.next_int_bound(10).unwrap_or(1) == 0
++                {
+                     "minecraft:golden_spear"
+                 } else {
+                     "minecraft:golden_sword"
+@@ -2506,6 +2522,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
+             S::Donkey | S::Mule | S::SkeletonHorse => self.horse(m, g),
+             S::ZombieHorse => {
+                 if reason == Reason::Natural
++                    && horizon_core::lux::has("item", "minecraft:iron_spear")
+                     && let Some(mut zombie) = self.create("minecraft:zombie", Reason::Jockey, m)
+                     && self.rider_kept(&mut zombie, reason, None)
+                 {
+@@ -3251,6 +3268,35 @@ pub const BIOME_VILLAGER_TYPES: &[(&str, u8)] = &[
+     ("windswept_hills", 6),
+     ("taiga", 6),
+     ("windswept_forest", 6),
++    // Biomes before 1.18, for the editions that have them.
++    ("badlands_plateau", 1),
++    ("desert_hills", 1),
++    ("desert_lakes", 1),
++    ("modified_badlands_plateau", 1),
++    ("modified_wooded_badlands_plateau", 1),
++    ("wooded_badlands_plateau", 1),
++    ("bamboo_jungle_hills", 2),
++    ("jungle_edge", 2),
++    ("jungle_hills", 2),
++    ("modified_jungle", 2),
++    ("modified_jungle_edge", 2),
++    ("shattered_savanna", 3),
++    ("shattered_savanna_plateau", 3),
++    ("snowy_mountains", 4),
++    ("snowy_taiga_hills", 4),
++    ("snowy_taiga_mountains", 4),
++    ("snowy_tundra", 4),
++    ("swamp_hills", 5),
++    ("giant_spruce_taiga", 6),
++    ("giant_spruce_taiga_hills", 6),
++    ("giant_tree_taiga", 6),
++    ("giant_tree_taiga_hills", 6),
++    ("gravelly_mountains", 6),
++    ("modified_gravelly_mountains", 6),
++    ("mountains", 6),
++    ("taiga_hills", 6),
++    ("taiga_mountains", 6),
++    ("wooded_mountains", 6),
+ ];
+ /// `VillagerType.byBiome` over vanilla's table.
+ pub fn villager_type(biome: &str) -> u8 {
+diff --git a/crates/horizon-client/src/mobs/piglin.rs b/crates/horizon-client/src/mobs/piglin.rs
+index 0822e38..779e081 100644
+--- a/crates/horizon-client/src/mobs/piglin.rs
++++ b/crates/horizon-client/src/mobs/piglin.rs
+@@ -29,7 +29,9 @@ const CELEBRATION: i32 = 300;
+ /// time in 20 a golden spear, off `random` (`Pig.thunderHit` passes the pig's
+ /// own, `this.getRandom()`).
+ pub fn default_equipment(random: &mut impl RandomSource) -> &'static str {
+-    if random.next_int_bound(20).unwrap_or(1) == 0 {
++    if horizon_core::lux::has("item", "minecraft:golden_spear")
++        && random.next_int_bound(20).unwrap_or(1) == 0
++    {
+         "minecraft:golden_spear"
+     } else {
+         "minecraft:golden_sword"
+diff --git a/crates/horizon-client/src/mobs/tame.rs b/crates/horizon-client/src/mobs/tame.rs
+index 28d75eb..9e2ce9f 100644
+--- a/crates/horizon-client/src/mobs/tame.rs
++++ b/crates/horizon-client/src/mobs/tame.rs
+@@ -235,15 +235,17 @@ pub fn angry(m: &Mob) -> bool {
+ pub fn set_tame(m: &mut Mob, tame: bool) {
+     use super::finalize::{Attr, set_base};
+     m.extra.tame = tame;
++    // Twice as much since 1.20.5.
++    let most = if horizon_core::lux::older_than([1, 20, 5]) { 20.0 } else { 40.0 };
+     if tame {
+-        m.health = 40.0;
++        m.health = most;
+     }
+     // `setBaseValue`: it makes the attribute's instance, which the save then
+     // writes, and replaces a base kept from the load or `/attribute`.
+     if m.species() == Species::Wolf {
+-        set_base(m, Attr::MaxHealth, if tame { 40.0 } else { 8.0 });
++        set_base(m, Attr::MaxHealth, if tame { f64::from(most) } else { 8.0 });
+     } else {
+-        m.attrs.max_health = if tame { 40.0 } else { 8.0 };
++        m.attrs.max_health = if tame { most.into() } else { 8.0 };
+     }
+ }
+ /// `TamableAnimal.getOwner`: the player the saved owner UUID names, among
+diff --git a/crates/horizon-core/src/lib.rs b/crates/horizon-core/src/lib.rs
+index a8f3700..025dda2 100644
+--- a/crates/horizon-core/src/lib.rs
++++ b/crates/horizon-core/src/lib.rs
+@@ -31,9 +31,9 @@ pub mod json_nbt;
+ pub mod level_id;
+ pub mod level_key;
+ pub mod level_name;
++pub mod lux;
+ pub mod nbt;
+ pub mod neighbour_update;
+-pub mod lux;
+ pub mod no_ai;
+ pub mod no_follow;
+ pub mod noise;
+diff --git a/crates/horizon-core/src/lux.rs b/crates/horizon-core/src/lux.rs
+index e970f46..2c4b63c 100644
+--- a/crates/horizon-core/src/lux.rs
++++ b/crates/horizon-core/src/lux.rs
+@@ -2,6 +2,7 @@
+ //! 26.4.1 into one of an older edition (`lux-prepare`) and says in its `lux.json` which one, and
+ //! which of the rules written in the code it plays by. A folder without the file is 26.4.1's.
+ 
++use std::collections::{HashMap, HashSet};
+ use std::path::Path;
+ use std::sync::OnceLock;
+ 
+@@ -16,6 +17,9 @@ pub struct Edition {
+     pub overworld: (i32, i32),
+     /// The brightest block light the Overworld's monsters still appear in.
+     pub monster_block_light: i32,
++    /// What the game knows and the edition did not have, by registry (`block`, `item`,
++    /// `entity_type`, `enchantment`, `mob_effect`), as full ids.
++    pub without: HashMap<String, HashSet<String>>,
+ }
+ impl Default for Edition {
+     fn default() -> Self {
+@@ -23,6 +27,7 @@ impl Default for Edition {
+             name: crate::version::VANILLA_VERSION.to_owned(),
+             overworld: (-64, 384),
+             monster_block_light: 0,
++            without: HashMap::new(),
+         }
+     }
+ }
+@@ -52,6 +57,13 @@ pub fn edition() -> &'static Edition {
+     EDITION.get_or_init(Edition::default)
+ }
+ 
++/// Whether the edition being played has `id` of `registry`: `has("item", "minecraft:mace")`.
++/// What isn't the game's own is a mod's or a pack's, and stays.
++pub fn has(registry: &str, id: &str) -> bool {
++    let without = edition().without.get(registry);
++    without.is_none_or(|ids| !ids.contains(id))
++}
++
+ /// Whether the edition being played came before `version`: `older_than([1, 17, 0])`.
+ pub fn older_than(version: [u32; 3]) -> bool {
+     static PLAYED: OnceLock<[u32; 3]> = OnceLock::new();
+@@ -70,7 +82,9 @@ mod tests {
+ 
+     #[test]
+     fn versions_are_in_the_order_they_came_out() {
+-        let order = ["1.16.5", "1.17", "1.17.1", "1.20", "1.21.11", "26.1", "26.4.1"];
++        let order = [
++            "1.16.5", "1.17", "1.17.1", "1.20", "1.21.11", "26.1", "26.4.1",
++        ];
+         assert!(order.map(numbers).is_sorted());
+     }
+ 
+@@ -78,6 +92,9 @@ mod tests {
+     fn the_shipped_edition_reads() {
+         let json = include_str!("../../lux-versions/data/1.16/lux.json");
+         let edition: Edition = serde_json::from_str(json).unwrap();
+-        assert_eq!((edition.name.as_str(), edition.overworld), ("1.16.5", (0, 256)));
++        assert_eq!(
++            (edition.name.as_str(), edition.overworld),
++            ("1.16.5", (0, 256))
++        );
+     }
+ }
+diff --git a/crates/lux-versions/data/1.16/content.json b/crates/lux-versions/data/1.16/content.json
+index 61163e4..55b0a00 100644
+--- a/crates/lux-versions/data/1.16/content.json
++++ b/crates/lux-versions/data/1.16/content.json
+@@ -92,7 +92,22 @@
+     "woodland_mansion_map": [["filled_map", "#ffffff"], ["filled_map_markings", "#524c44"]],
+     "buried_treasure_map": [["filled_map", "#ffffff"], ["filled_map_markings", "#46402e"]]
+   },
+-  "keep_textures": ["gui/container/smithing"],
++  "empty_tags": [
++    "block/triggers_ambient_desert_sand_block_sounds",
++    "block/triggers_ambient_desert_dry_vegetation_block_sounds",
++    "block/triggers_ambient_dried_ghast_block_sounds",
++    "block/triggers_ambient_ice_block_sounds",
++    "block/triggers_ambient_ice_crystal_sounds"
++  ],
++  "data": {
++    "dimension_type/overworld": {
++      "min_y": 0,
++      "height": 256,
++      "logical_height": 256,
++      "monster_spawn_block_light_limit": 15,
++      "attributes": {"minecraft:visual/cloud_height": 128.33}
++    }
++  },
+   "spawn_eggs": {
+     "bat": ["#4c3e30", "#0f0f0f"],
+     "bee": ["#edc343", "#43241b"],
+diff --git a/crates/lux-versions/src/content.rs b/crates/lux-versions/src/content.rs
+index 8bfede7..b11a7ba 100644
+--- a/crates/lux-versions/src/content.rs
++++ b/crates/lux-versions/src/content.rs
+@@ -7,6 +7,7 @@ pub fn write(old: &mut Old, output: &Output) -> Result<(), String> {
+     tags(old, output)?;
+     trades(old, output)?;
+     variants(old, output)?;
++    data(old, output)?;
+     advancements(old, output)
+ }
+ 
+@@ -186,6 +187,37 @@ fn trades(old: &Old, output: &Output) -> Result<(), String> {
+     Ok(())
+ }
+ 
++/// `changes` over `value`, field by field.
++fn merge(value: &mut Value, changes: &Value) {
++    match (value, changes) {
++        (Value::Object(value), Value::Object(changes)) => {
++            for (key, change) in changes {
++                merge(value.entry(key).or_insert(Value::Null), change);
++            }
++        }
++        (value, changes) => *value = changes.clone(),
++    }
++}
++
++/// Other files with something of the version's in them, and tags it had nothing in.
++fn data(old: &Old, output: &Output) -> Result<(), String> {
++    for (name, changes) in old.content["data"].as_object().into_iter().flatten() {
++        let file = format!("data/minecraft/{name}.json");
++        let mut json = output.read_json(&file)?;
++        merge(&mut json, changes);
++        output.write_json(&file, &json)?;
++    }
++    for name in old.content["empty_tags"].as_array().into_iter().flatten() {
++        let name = name.as_str().unwrap_or_default();
++        let file = format!("data/minecraft/tags/{name}.json");
++        if !output.exists(&file) {
++            return Err(format!("{file}: there is no such tag"));
++        }
++        output.write_json(&file, &json!({"values": []}))?;
++    }
++    Ok(())
++}
++
+ /// Wolves of one coat, where the version had only that one.
+ fn variants(old: &Old, output: &Output) -> Result<(), String> {
+     let Some(wild) = old.content["wild_wolves"].as_array() else {

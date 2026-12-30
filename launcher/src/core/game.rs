@@ -57,8 +57,13 @@ impl Profile {
         self.first(name).and_then(Value::as_str)
     }
 
-    fn jar(&self) -> PathBuf {
+    pub fn jar(&self) -> PathBuf {
         paths::version_file(self.text("jar").unwrap_or(&self.id), "jar")
+    }
+
+    /// The list of its sounds, languages and icons.
+    pub fn asset_index(&self) -> Result<PathBuf> {
+        paths::inside(&paths::minecraft().join("assets/indexes"), &format!("{}.json", self.assets()))
     }
 
     fn libraries(&self) -> Vec<Library> {
@@ -273,6 +278,16 @@ fn install_index(profile: &Profile, job: &Job) -> Result<Value> {
         return Err(error);
     }
     Ok(serde_json::from_slice(&fs::read(path)?)?)
+}
+
+/// The first of `names` that an installed version has among its assets.
+pub fn asset(id: &str, names: &[&str]) -> Option<PathBuf> {
+    let version: Value = serde_json::from_slice(&fs::read(paths::version_file(id, "json")).ok()?).ok()?;
+    let index = Profile { id: id.into(), chain: vec![version] }.asset_index().ok()?;
+    let index: Value = serde_json::from_slice(&fs::read(index).ok()?).ok()?;
+    let hash = names.iter().find_map(|x| index["objects"][x]["hash"].as_str())?;
+    let file = paths::inside(&paths::minecraft().join("assets/objects"), &format!("{}/{hash}", hash.get(..2)?)).ok()?;
+    file.is_file().then_some(file)
 }
 
 // Java

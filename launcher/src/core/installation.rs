@@ -165,11 +165,10 @@ impl Installation {
     pub fn subtitle(&self) -> String {
         let mut parts = Vec::new();
         if self.is_rust() {
-            parts.push("Em Rust, feito a partir do Horizon".into());
-            if !self.is_fixed() {
-                parts.push(format!("para servidores {}", self.minecraft));
-            }
-            if !rust_game::is_installed() {
+            parts.push(format!("Minecraft {} em Rust", self.minecraft));
+            if !rust_game::supports(&self.minecraft) {
+                parts.push("ainda está sendo feito".into());
+            } else if !rust_game::is_installed() {
                 parts.push("instala na primeira vez que você jogar".into());
             }
         } else {

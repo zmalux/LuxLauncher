@@ -117,10 +117,12 @@ fn opens_the_game() -> Result<()> {
 #[ignore = "uses the internet"]
 fn opens_the_rust_game() -> Result<()> {
     let start = Instant::now();
-    rust_game::install("test", &job())?;
-    assert!(rust_game::is_current() && rust_game::is_ready(&job())?);
-    println!("PASS the Rust game is prepared in {} s", start.elapsed().as_secs());
     let old = Installation { id: "old-rust".into(), minecraft: "1.16.5".into(), profile: "1.16.5".into(), loader: Loader::Rust, ..Default::default() };
+    for item in [&rust_game::main_installation(), &old] {
+        rust_game::install(&item.minecraft, "test", &job())?;
+        assert!(rust_game::is_current() && rust_game::is_ready(&item.minecraft, &job())?);
+    }
+    println!("PASS the Rust game is prepared in {} s", start.elapsed().as_secs());
     for item in [rust_game::main_installation(), old] {
         let mut run = rust_game::start(&item, None, &Settings::default())?;
         let start = Instant::now();

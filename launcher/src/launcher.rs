@@ -94,7 +94,7 @@ fn prepare(wanted: &Wanted, job: &Job) -> Result<String> {
     let id = &wanted.version.id;
     match wanted.loader {
         Loader::Vanilla => Ok(id.clone()),
-        // One game serves every Rust version, and it installs when first played, with the account that owns it.
+        // It installs when first played, with the account that owns it.
         Loader::Rust if rust_game::supports(id) => Ok(id.clone()),
         Loader::Rust => Err(format!("O Minecraft {id} ainda não existe em Rust.").into()),
         Loader::OptiFine => optifine::install(wanted.optifine.as_ref().ok_or("Escolha uma edição do OptiFine.")?, wanted.local.as_deref(), job),
@@ -197,6 +197,10 @@ pub fn play(id: &str) {
     let Some(item) = installation::find(id) else { return };
     select(id);
     let signed_in = account::current().is_some();
+    if item.is_rust() && !rust_game::supports(&item.minecraft) {
+        shell::fail(&format!("O Minecraft {} em Rust ainda está sendo feito. Por enquanto estão prontas a {}. O que você tem nesta instalação continua guardado.", item.minecraft, rust_game::ready_versions()));
+        return;
+    }
     if item.is_rust() && !signed_in {
         shell::fail("As versões em Rust pedem uma conta Microsoft que tenha o Minecraft: Java Edition. Entre com ela no menu da conta.");
         return;
@@ -224,9 +228,9 @@ fn open_rust(item: &Installation, job: &Job) -> Result<game::GameRun> {
     job.say("Conferindo sua conta Microsoft...");
     let session = renew()?.ok_or("Entre com uma conta Microsoft.")?;
     rust_game::require_owner(&session)?;
-    let ready = rust_game::is_ready(job)?;
+    let ready = rust_game::is_ready(&item.minecraft, job)?;
     if !ready || !rust_game::is_current() {
-        match rust_game::install(&session.id, job) {
+        match rust_game::install(&item.minecraft, &session.id, job) {
             // Without the new game, the one that is here still opens.
             Err(error) if ready && error.is_offline() && rust_game::is_installed() => {}
             result => result?,

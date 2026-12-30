@@ -31,7 +31,7 @@ class Game:
             environment["HORIZON_SERVER_PROTOCOL"] = PROTOCOLS[version]
         home = folder / "home"
         home.mkdir(parents=True)
-        (home / "options.txt").write_text("onboardAccessibility:false\n")
+        (home / "options.txt").write_text("onboardAccessibility:false\ntutorialStep:none\n")
         arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", 1280, "--height", 720]
         arguments += ["--render-distance", int(os.environ.get("LUX_DISTANCE", 8)), "--developer-single-player", "--offscreen", "--control-socket", self.endpoint]
         self.log = open(folder / "output.txt", "w", encoding="utf-8", errors="replace")
@@ -96,9 +96,18 @@ class Game:
 
     def command(self, text, wait=1.0):
         """What the game answers to a command."""
-        answer = self(f"command {text}")
+        before = self("chat-log 60", quiet=True).get("chat", [])
+        self(f"command {text}", quiet=True)
+        until, after = time.time() + 20, before
+        while after == before and time.time() < until:
+            time.sleep(0.3)
+            after = self("chat-log 60", quiet=True).get("chat", [])
+        # The newest line comes first.
+        new = next((k for k in range(len(after) + 1) if after[k:] == before[:len(after) - k]), len(after))
+        said = after[:new][::-1]
+        print(f"/{text}\n  {' | '.join(said) or '(nothing)'}", flush=True)
         time.sleep(wait)
-        return json.dumps(answer, ensure_ascii=False)
+        return " | ".join(said)
 
     def go(self, x, y, z):
         self.command(f"tp @s {x} {y} {z}", 0.3)
@@ -168,6 +177,9 @@ def main():
     game("memory")
     game.command("execute in minecraft:the_nether run tp @s 0 80 0", 3)
     game.ready()
+    game.command("spreadplayers 0 0 0 40 under 100 false @s", 3)
+    game.ready()
+    game("look 30 10")
     time.sleep(2)
     game.picture("nether")
     game("save")

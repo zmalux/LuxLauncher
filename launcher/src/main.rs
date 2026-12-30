@@ -79,14 +79,19 @@ fn begin() {
     });
 }
 
-/// Looks for a new launcher now and every hour. Without internet it tries again later.
+/// Looks for a new launcher now and every hour. When it can't, it tries again sooner: in ten seconds, then in a minute.
 #[cfg(windows)]
 fn keep_updated() {
+    const HOUR: u64 = 3600;
+    let mut soon = 10;
     while system::update::is_installed() {
-        if let Some(version) = system::update::download() {
+        let found = system::update::download();
+        let wait = if found.is_ok() { HOUR } else { soon };
+        soon = if found.is_ok() { 10 } else { (soon * 6).min(HOUR) };
+        if let Ok(Some(version)) = found {
             let text = format!("O {} {version} está pronto. Ele entra quando você fechar o launcher.", core::NAME);
             screens::shell::offer(&text, false, "Atualizar agora", screens::shell::restart);
         }
-        std::thread::sleep(std::time::Duration::from_secs(3600));
+        std::thread::sleep(std::time::Duration::from_secs(wait));
     }
 }

@@ -34,17 +34,18 @@ pub fn is_installed() -> bool {
     manager().is_some()
 }
 
-/// Downloads a newer version. Returns its number when it came now.
-pub fn download() -> Option<String> {
-    let manager = manager()?;
-    let UpdateCheck::UpdateAvailable(found) = manager.check_for_updates().ok()? else { return None };
+/// Downloads a newer version. Returns its number when it came now. It fails without internet, and while the updater
+/// still finishes the last change.
+pub fn download() -> Result<Option<String>, velopack::Error> {
+    let Some(manager) = manager() else { return Ok(None) };
+    let UpdateCheck::UpdateAvailable(found) = manager.check_for_updates()? else { return Ok(None) };
     let version = found.TargetFullRelease.Version.clone();
     if lock(&READY).as_ref().is_some_and(|x| x.TargetFullRelease.Version == version) {
-        return None;
+        return Ok(None);
     }
-    manager.download_updates(&found, None).ok()?;
+    manager.download_updates(&found, None)?;
     *lock(&READY) = Some(*found);
-    Some(version)
+    Ok(Some(version))
 }
 
 /// Changes the program as soon as this one ends.

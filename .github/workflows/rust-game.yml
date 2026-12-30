@@ -44,7 +44,12 @@ jobs:
       - id: source
         run: |
           rust/source.sh /d/lux
-          echo "HORIZON_VERSION=lux-$(tr -d '\r\n' < rust/build.txt)" >> "$GITHUB_ENV"
+          {
+            echo "HORIZON_VERSION=lux-$(tr -d '\r\n' < rust/build.txt)"
+            # Which build this is. Horizon's scripts ask git, and this source has no repository of its own.
+            echo "HORIZON_GAME_BUILD_ID=$GITHUB_SHA"
+            echo "HORIZON_COMMIT=$GITHUB_SHA"
+          } >> "$GITHUB_ENV"
           echo "rust=$(tr -d '\r\n' < /d/lux/tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
       - run: |
           rustup toolchain install "${{ steps.source.outputs.rust }}" --profile minimal
@@ -72,9 +77,11 @@ jobs:
           set -euo pipefail
           cd out/luxlauncher-rust
           python /d/lux/tools/check_imports.py horizon-client.exe
-          ./horizon-client.exe --launch-api
-          ./horizon-client.exe --help | grep -q -- '--session-stdin'
-          ./horizon-prepare.exe --launch-api | grep -q '"26.4.1"'
+          ./horizon-client.exe --launch-api | tee client.json
+          ./horizon-prepare.exe --launch-api | tee prepare.json
+          grep -q -- '--session-stdin' client.json
+          grep -q '"26.4.1"' prepare.json
+          rm client.json prepare.json
       - run: cd out && 7z a -tzip ../luxlauncher-rust-windows-x64.zip luxlauncher-rust > /dev/null && sha256sum ../luxlauncher-rust-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:

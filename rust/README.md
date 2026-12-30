@@ -12,6 +12,7 @@ O que muda e a licença estão em [`NOTICE.md`](NOTICE.md). O Horizon é LGPL 3.
 ```bash
 rust/source.sh ../lux-rust     # baixa o Horizon e aplica os patches
 cd ../lux-rust
+export HORIZON_GAME_BUILD_ID=32847fd831fbc510add5a2596e3350a8df2d0790   # esta pasta não é um repositório git
 cargo build --release --locked -p horizon-game --no-default-features --features audio,controllers --bin horizon-client
 ```
 

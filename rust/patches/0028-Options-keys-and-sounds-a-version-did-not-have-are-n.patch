@@ -1,0 +1,307 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 14:01:08 +0000
+Subject: [PATCH 28/30] Options, keys and sounds a version did not have are not
+ in its screens
+
+---
+ Cargo.lock                                    |   1 +
+ crates/horizon-client-input/Cargo.toml        |   1 +
+ crates/horizon-client-input/src/keybinds.rs   |  24 +++-
+ .../horizon-client-render/src/options_ui.rs   |  13 ++-
+ .../src/options_ui/classic.rs                 | 106 +++++++++++++++++-
+ .../src/options_ui/layout.rs                  |   1 +
+ crates/lux-versions/src/content.rs            |   8 ++
+ 7 files changed, 146 insertions(+), 8 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 9dc20e1..fce2361 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2544,6 +2544,7 @@ version = "0.1.0"
+ dependencies = [
+  "arboard",
+  "horizon-client-core",
++ "horizon-core",
+  "horizon-hooks",
+  "horizon-mod-api-macros",
+  "horizon-theme",
+diff --git a/crates/horizon-client-input/Cargo.toml b/crates/horizon-client-input/Cargo.toml
+index 331a798..6f873a9 100644
+--- a/crates/horizon-client-input/Cargo.toml
++++ b/crates/horizon-client-input/Cargo.toml
+@@ -9,6 +9,7 @@ description = "The client's input layer: key bindings and their names, mouse, co
+ [dependencies]
+ horizon-mod-api-macros = { path = "../horizon-mod-api-macros" }
+ horizon-client-core = { path = "../horizon-client-core" }
++horizon-core = { path = "../horizon-core" }
+ horizon-hooks = { path = "../horizon-hooks" }
+ horizon-threads = { path = "../horizon-threads" }
+ log = "0.4"
+diff --git a/crates/horizon-client-input/src/keybinds.rs b/crates/horizon-client-input/src/keybinds.rs
+index b7eb726..647f1c3 100644
+--- a/crates/horizon-client-input/src/keybinds.rs
++++ b/crates/horizon-client-input/src/keybinds.rs
+@@ -110,6 +110,22 @@ fn active_non_vanilla(
+ pub fn all_mappings() -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
+     MAPPINGS.iter().chain(non_vanilla_mappings())
+ }
++/// Whether the version being played lacks this mapping: its key then does nothing.
++fn lacks(name: &str) -> bool {
++    match name {
++        "key.quickActions" | "key.friends" | "key.otherPlayers" | "key.repeatRecipeOrTrade" => {
++            !horizon_core::lux::has("word", name)
++        }
++        "key.emote" => horizon_core::lux::older_than([26, 4, 0]),
++        _ => false,
++    }
++}
++/// Whether Key Binds lists this mapping. What F3 and F1 do had no mapping before 1.21.9, and
++/// worked all the same.
++pub fn listed(name: &str) -> bool {
++    let ours = matches!(name, "key.emote" | "key.fullbright");
++    horizon_core::lux::has("word", name) && !(ours && horizon_core::lux::older_than([26, 4, 0]))
++}
+ /// Mappings Options builds as `ToggleKeyMapping` (hold or toggle by option).
+ pub fn is_toggle(name: &str) -> bool {
+     matches!(name, "key.sneak" | "key.sprint" | "key.use" | "key.attack")
+@@ -448,6 +464,9 @@ fn distinct<T: PartialEq>(keys: Vec<T>) -> Vec<T> {
+ 
+ impl KeyBinds {
+     pub fn get(&self, name: &str) -> &str {
++        if lacks(name) {
++            return "key.keyboard.unknown";
++        }
+         self.keys
+             .get(name)
+             .map_or("key.keyboard.unknown", String::as_str)
+@@ -458,7 +477,7 @@ impl KeyBinds {
+             .map_or("key.keyboard.unknown", |m| m.1)
+     }
+     pub fn is_default(&self, name: &str) -> bool {
+-        self.get(name) == Self::default_of(name)
++        lacks(name) || self.get(name) == Self::default_of(name)
+     }
+     /// `KeyBindsScreen.extractRenderState`: Reset All is active only while a
+     /// mapping differs from its default (`KeyMapping.isDefault`, the bound key
+@@ -534,7 +553,8 @@ impl KeyBinds {
+     /// Whether a mapping (other than a debug key) whose default is `key` was
+     /// bound elsewhere.
+     fn default_moved(&self, key: &str) -> bool {
+-        all_mappings().any(|(n, d, c)| *d == key && *c != "debug" && !self.is_default(n))
++        let moved = |name: &str| lacks(name) || !self.is_default(name);
++        all_mappings().any(|(n, d, c)| *d == key && *c != "debug" && moved(n))
+     }
+     /// Translate a physical key into the default key of the mapping it is
+     /// bound to, so game code written against vanilla defaults follows the
+diff --git a/crates/horizon-client-render/src/options_ui.rs b/crates/horizon-client-render/src/options_ui.rs
+index 0f72c80..7e799e5 100644
+--- a/crates/horizon-client-render/src/options_ui.rs
++++ b/crates/horizon-client-render/src/options_ui.rs
+@@ -254,7 +254,7 @@ impl Opt {
+             Opt::Sensitivity => "options.sensitivity",
+             Opt::WheelSensitivity => "options.mouseWheelSensitivity",
+             Opt::InvertX => "options.invertMouseX",
+-            Opt::InvertY => "options.invertMouseY",
++            Opt::InvertY => classic::caption("options.invertMouseY"),
+             Opt::DiscreteScroll => "options.discrete_mouse_scroll",
+             Opt::AllowCursorChanges => "options.allowCursorChanges",
+             Opt::Volume(_) => "soundCategory.master",
+@@ -267,8 +267,7 @@ impl Opt {
+             Opt::Vsync => "options.vsync",
+             Opt::Fullscreen => "options.fullscreen",
+             Opt::ExclusiveFullscreen => "options.exclusiveFullscreen",
+-            Opt::ExclusiveMode if classic::graphics() => "options.fullscreen.resolution",
+-            Opt::ExclusiveMode => "options.fullscreen.exclusive.mode",
++            Opt::ExclusiveMode => classic::caption("options.fullscreen.exclusive.mode"),
+             Opt::GraphicsBackend => "options.graphicsApi",
+             Opt::TextureFiltering => "options.textureFiltering",
+             Opt::MaxAnisotropy => "options.maxAnisotropy",
+@@ -383,7 +382,7 @@ impl Opt {
+             Opt::MacosShiftHotbarScrollFix => "horizon.options.macos_shift_hotbar_scroll_fix",
+             Opt::MainHand => "options.mainHand",
+             Opt::AllowServerListing => "options.allowServerListing",
+-            Opt::RealmsNotifications => "options.realmsNotifications.button",
++            Opt::RealmsNotifications => classic::caption("options.realmsNotifications.button"),
+             Opt::InGameNotification => "options.inGameNotification",
+             Opt::SharePresence => "options.sharePresence",
+             Opt::DirectionalAudio => "options.directionalAudio",
+@@ -3164,6 +3163,9 @@ impl OptionsUi {
+     }
+ 
+     fn list_rows(&self, s: &Settings) -> Vec<Row> {
++        classic::kept(self.page(), self.all_rows(s))
++    }
++    fn all_rows(&self, s: &Settings) -> Vec<Row> {
+         match self.page() {
+             Page::SplitSetup => Vec::new(),
+             Page::Pvp => {
+@@ -3450,6 +3452,9 @@ impl OptionsUi {
+                 Opt::SaveChatDrafts,
+             ]),
+             Page::Accessibility => {
++                if let Some(rows) = classic::accessibility() {
++                    return rows;
++                }
+                 let mut rows = vec![Row::Buttons(
+                     option_widget(s, Opt::Narrator, 0.0, 0.0, 150.0),
+                     Some(button(
+diff --git a/crates/horizon-client-render/src/options_ui/classic.rs b/crates/horizon-client-render/src/options_ui/classic.rs
+index 9a4fbaf..def0009 100644
+--- a/crates/horizon-client-render/src/options_ui/classic.rs
++++ b/crates/horizon-client-render/src/options_ui/classic.rs
+@@ -1,7 +1,7 @@
+ //! The options screens as older versions had them.
+-use super::{Act, Opt, Page, Row, button, pairs, tr};
++use super::{Act, Opt, Page, Row, SOUND_SOURCES, WKind, button, pairs, tr};
+ use crate::settings::Settings;
+-use horizon_core::lux::older_than;
++use horizon_core::lux::{has, older_than};
+ 
+ /// Whether Graphics is one button of three states. From 1.21.11 it is a slider of presets.
+ pub(super) fn graphics() -> bool {
+@@ -112,3 +112,105 @@ pub(super) fn had(key: &str) -> bool {
+         _ => false,
+     }
+ }
++
++/// The word an option had before it got the one it has.
++fn earlier(caption: &str) -> Option<&'static str> {
++    Some(match caption {
++        "options.fullscreen.exclusive.mode" => "options.fullscreen.resolution",
++        "options.invertMouseY" => "options.invertMouse",
++        "options.realmsNotifications.button" => "options.realmsNotifications",
++        _ => return None,
++    })
++}
++
++/// What an option is called in the version being played.
++pub(super) fn caption(now: &'static str) -> &'static str {
++    match earlier(now) {
++        Some(then) if !has("word", now) => then,
++        _ => now,
++    }
++}
++
++/// Whether the version being played had this option.
++fn known(opt: Opt) -> bool {
++    match opt {
++        // Its words are this game's own, the option is not.
++        Opt::ChatDelay => true,
++        // Until then these keys could only be held.
++        Opt::ToggleAttack | Opt::ToggleUse => !older_than([1, 21, 9]),
++        Opt::Preset if graphics() => true,
++        Opt::Volume(i) => has("word", &format!("soundCategory.{}", SOUND_SOURCES[i])),
++        _ => {
++            let word = opt.caption();
++            !word.starts_with("horizon.") && has("word", word)
++        }
++    }
++}
++
++/// The rows of an options screen, without what came after the version.
++pub(super) fn kept(page: Page, rows: Vec<Row>) -> Vec<Row> {
++    let of_the_game = matches!(
++        page,
++        Page::Video
++            | Page::Sound
++            | Page::Skin
++            | Page::Online
++            | Page::Controls
++            | Page::Mouse
++            | Page::Chat
++            | Page::Accessibility
++            | Page::Font
++    );
++    if !of_the_game || !older_than([26, 4, 0]) {
++        return rows;
++    }
++    let mut kept = Vec::new();
++    // Options two to a row close up over the ones that are gone.
++    let mut small = Vec::new();
++    for row in rows {
++        if let Row::Pair(left, right) = row {
++            small.extend(
++                [Some(left), right]
++                    .into_iter()
++                    .flatten()
++                    .filter(|opt| known(*opt)),
++            );
++            continue;
++        }
++        kept.extend(pairs(&std::mem::take(&mut small)));
++        let stays = match &row {
++            Row::Big(opt) => known(*opt),
++            Row::Header(word) => has("word", word),
++            Row::Buttons(left, _) => !matches!(
++                left.kind,
++                WKind::Button {
++                    act: Act::Push(Page::Controller | Page::Music),
++                    ..
++                }
++            ),
++            _ => true,
++        };
++        if stays {
++            kept.push(row);
++        }
++    }
++    kept.extend(pairs(&small));
++    kept
++}
++
++/// `AccessibilityOptionsScreen` when it still had what Controls has too, and no way there.
++pub(super) fn accessibility() -> Option<Vec<Row>> {
++    use super::ACCESSIBILITY_OPTIONS;
++    if !older_than([1, 20, 2]) {
++        return None;
++    }
++    let mut options = ACCESSIBILITY_OPTIONS.to_vec();
++    options.retain(|opt| *opt != Opt::ViewBobbing);
++    let after = options
++        .iter()
++        .position(|opt| *opt == Opt::DistortionEffects);
++    let controls = [Opt::AutoJump, Opt::ToggleCrouch, Opt::ToggleSprint];
++    let at = after.unwrap_or(options.len());
++    options.splice(at..at, controls);
++    Some(pairs(&options))
++}
+diff --git a/crates/horizon-client-render/src/options_ui/layout.rs b/crates/horizon-client-render/src/options_ui/layout.rs
+index 8b378f9..80c4f27 100644
+--- a/crates/horizon-client-render/src/options_ui/layout.rs
++++ b/crates/horizon-client-render/src/options_ui/layout.rs
+@@ -272,6 +272,7 @@ impl OptionsUi {
+                 let mut mappings: Vec<(&'static str, &'static str)> =
+                     keybinds::all_mappings().map(|(n, _, c)| (*n, *c)).collect();
+                 let query = self.settings_search.value.to_lowercase();
++                mappings.retain(|(name, _)| keybinds::listed(name));
+                 mappings.retain(|(name, _)| {
+                     query.is_empty() || lang::get(name).to_lowercase().contains(&query)
+                 });
+diff --git a/crates/lux-versions/src/content.rs b/crates/lux-versions/src/content.rs
+index e7ab559..d3fde17 100644
+--- a/crates/lux-versions/src/content.rs
++++ b/crates/lux-versions/src/content.rs
+@@ -11,6 +11,9 @@ pub fn write(old: &mut Old, output: &Output) -> Result<(), String> {
+     advancements(old, output)
+ }
+ 
++/// The words that tell which options, keys and sounds a version had.
++const WORDS: [&str; 3] = ["options.", "key.", "soundCategory."];
++
+ /// The engine's blocks, items and mobs that the version did not have.
+ pub fn without(old: &Old, output: &Output) -> Result<Value, String> {
+     let missing = |folder: &str, known: &dyn Fn(&str) -> bool| -> Result<Vec<String>, String> {
+@@ -26,7 +29,12 @@ pub fn without(old: &Old, output: &Output) -> Result<Value, String> {
+         let names = names.filter(|name| !name.contains('.') && !known(name));
+         names.map(full).collect()
+     };
++    let mut unsaid: Vec<&String> = words.as_object().into_iter().flat_map(Map::keys).collect();
++    unsaid.retain(|key| {
++        WORDS.iter().any(|kind| key.starts_with(kind)) && !old.english.contains_key(*key)
++    });
+     Ok(json!({
++        "word": unsaid,
+         "block": missing("assets/minecraft/blockstates", &|id| {
+             let split = old.content["had_as_another"]["block"].as_array();
+             old.has_block(id) || split.is_some_and(|split| split.iter().any(|name| *name == *id))

@@ -67,4 +67,6 @@ jobs:
           game="$(dirname "$rust"/*/horizon-client.exe)"
           version='${{ matrix.version }}'
           resources="$rust/versions/$version"; [[ $version == 26.4.1 ]] && resources="$rust/resources"
+          pack=/d/lux/crates/horizon-client/assets/lux/ray_tracing
+          [[ -d $pack ]] && export LUX_PACK="$(cygpath -w "$pack")"
           PYTHONUTF8=1 python rust/check/play.py "$version" "$game/horizon-client.exe" "$resources" "$RUNNER_TEMP/play-$version"

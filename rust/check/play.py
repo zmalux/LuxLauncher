@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -32,7 +33,7 @@ PROTOCOLS = {
 
 
 class Game:
-    def __init__(self, program, resources, folder, version):
+    def __init__(self, program, resources, folder, version, rays=False):
         self.folder = folder
         self.endpoint = folder / "control.json"
         environment = dict(os.environ)
@@ -41,6 +42,11 @@ class Game:
         home = folder / "home"
         home.mkdir(parents=True)
         (home / "options.txt").write_text("onboardAccessibility:false\ntutorialStep:none\n")
+        if rays:
+            # On, as Auto leaves a graphics card made of software without them.
+            (home / "horizon-graphics.txt").write_text("rayTracing:on\n")
+            if os.environ.get("LUX_PACK"):
+                shutil.copytree(os.environ["LUX_PACK"], home / "shaderpacks" / "LuxLauncher Ray Tracing")
         arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", 1280, "--height", 720]
         arguments += ["--render-distance", int(os.environ.get("LUX_DISTANCE", 8)), "--developer-single-player", "--offscreen", "--control-socket", self.endpoint]
         self.log = open(folder / "output.txt", "w", encoding="utf-8", errors="replace")
@@ -55,6 +61,13 @@ class Game:
         self.socket = socket.create_connection(("127.0.0.1", said["port"]), timeout=180)
         self.lines = self.socket.makefile("rw", encoding="utf-8", newline="\n")
         self.lines.write(f"auth {said['token']}\n")
+        self.lines.flush()
+        self.lines.readline()
+
+    def title(self):
+        until = time.time() + 120
+        while self("status", quiet=True).get("screen") not in ("title", "Title") and time.time() < until:
+            time.sleep(0.3)
 
     def fail(self, why):
         self.said()
@@ -139,14 +152,87 @@ class Game:
         return self.ready()
 
 
+SCENE = """
+fill -16 160 -16 16 160 16 grass_block
+fill -6 158 -4 6 160 8 stone_bricks
+fill -5 159 -3 5 160 7 water
+fill -8 161 10 -4 166 10 red_concrete
+fill 4 161 10 8 164 10 white_concrete
+fill -2 165 9 2 167 13 oak_leaves[persistent=true]
+fill 0 161 11 0 165 11 oak_log
+fill -9 161 -2 -9 164 -2 stone_bricks
+fill 9 161 2 9 164 2 stone_bricks
+fill 8 161 5 8 162 5 oak_planks
+setblock -7 161 -5 torch
+setblock 7 161 3 lantern
+setblock 7 161 -5 soul_lantern
+summon iron_golem 3 161 -7 {NoAI:1b}
+""".strip().splitlines()
+
+
+def rays(program, resources, folder, version):
+    """The game's own shader pack over a pool, by day and by night, and the same without it."""
+    game = Game(program, resources, folder, version, rays=True)
+    game.title()
+    game("open Rays 20210115 creative")
+    game.ready()
+    game.command("gamerule doDaylightCycle false" if tuple(map(int, version.split("."))) < (1, 21, 11) else "gamerule advance_time false")
+    game.command("gamemode spectator")
+    game.go(0, 165, -13)
+    for line in SCENE:
+        game.command(line, 0)
+    game("key f1 tap")
+    game("look 0 22")
+
+    def views(kind):
+        for name, hour in ("day", 1700), ("night", 18000):
+            game(f"time {hour}", quiet=True)
+            time.sleep(6)
+            game.picture(f"{name}-{kind}", 1100)
+        game("stats reset", quiet=True)
+        time.sleep(4)
+        game("stats")
+
+    views("plain")
+    game("options shader-packs")
+    time.sleep(2)
+    screen = game("ui", quiet=True)
+    print(json.dumps(screen, ensure_ascii=False)[:6000])
+    game.picture("shaders", 1000)
+
+    def widgets(part):
+        if isinstance(part, dict):
+            if "id" in part:
+                yield part
+            part = list(part.values())
+        if isinstance(part, list):
+            for item in part:
+                yield from widgets(item)
+
+    pack = next((w["id"] for w in widgets(screen) if "LuxLauncher Ray" in json.dumps(w)), None)
+    if pack is None:
+        game.fail("the pack is not in the list")
+    game(f"click {pack}")
+    time.sleep(8)
+    game.picture("picked", 1000)
+    for _ in range(3):
+        if game("status", quiet=True).get("screen") != "playing":
+            game("key escape tap", quiet=True)
+            time.sleep(1)
+    game("screen")
+    time.sleep(10)
+    views("rays")
+    game("quit")
+    print("exit code", game.process.wait(60))
+    game.said()
+
+
 def main():
     version, program, resources, folder = sys.argv[1], Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), Path(sys.argv[4]).resolve()
     start = time.time()
     game = Game(program, resources, folder, version)
     game("hello")
-    until = time.time() + 120
-    while game("status", quiet=True).get("screen") not in ("title", "Title") and time.time() < until:
-        time.sleep(0.3)
+    game.title()
     print(f"the title screen came after {time.time() - start:.1f} s")
     time.sleep(3)
     game("screen")
@@ -246,6 +332,8 @@ def main():
     game("quit")
     print("exit code", game.process.wait(60))
     game.said()
+    if version in ("1.16.5", "1.21.4", "26.4.1"):
+        rays(program, resources, folder.with_name(folder.name + "-rays"), version)
     print(f"PASS {version} plays")
 
 

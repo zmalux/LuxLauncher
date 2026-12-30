@@ -73,7 +73,7 @@ fn water(input: MaterialInput) -> Surface {
         seen = mirrored(input.position + input.normal * 0.02, away, input.light.y);
     }
     let along = 1.0 - clamp(-dot(view, normal), 0.0, 1.0);
-    let part = (0.03 + 0.97 * pow(along, 5.0)) * reflections;
+    let part = (0.05 + 0.95 * pow(along, 4.5)) * reflections;
     color = mix(color, seen.rgb, clamp(part, 0.0, 1.0));
     let glint = pow(max(dot(away, frame.light_direction), 0.0), 900.0);
     color += body_light() * glint * 9.0 * open * (1.0 - seen.a) * reflections;
@@ -92,7 +92,7 @@ fn material(input: MaterialInput) -> Surface {
         if (input.tags & 1u) != 0u {
             gloss = 0.9;
         } else if (input.tags & 2u) != 0u {
-            gloss = 0.42;
+            gloss = 0.34;
         }
         if frame.wetness > 0.0 && input.normal.y > 0.9 && input.light.y > 0.9 && frame.precipitation == 1u {
             let place = input.position.xz + fract(frame.camera_position.xz / 256.0) * 256.0;

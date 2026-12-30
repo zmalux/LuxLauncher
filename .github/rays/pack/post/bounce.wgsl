@@ -20,9 +20,11 @@ fn post(input: PostInput) -> vec4<f32> {
     let origin = position + normal * (0.01 + 0.0015 * length(position));
     let hit = trace(origin, direction, 48.0);
     if hit.distance < 0.0 {
-        let sky = albedo_at(texel).light.y;
+        let open = albedo_at(texel).light.y;
+        var sky = sky_light(direction);
+        sky = mix(sky, vec3<f32>(dot(sky, frame.luminance)) * vec3<f32>(1.04, 1.0, 0.98), 0.35);
         // A long way inside, what a ray misses is not the sky.
-        return vec4<f32>(mix(deep_light(), sky_light(direction), smoothstep(0.02, 0.3, sky)), 1.0);
+        return vec4<f32>(mix(deep_light(), sky, smoothstep(0.02, 0.3, open)), 1.0);
     }
     return vec4<f32>(min(met(hit), vec3<f32>(6.0)), 1.0);
 }

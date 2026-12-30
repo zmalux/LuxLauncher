@@ -196,7 +196,7 @@ def rays(program, resources, folder, version, kind=True):
     game("look 0 22")
 
     def views(kind):
-        for name, hour, look in ("day", 1700, "0 22"), ("sunset", 12300, "-90 2"), ("night", 18000, "0 22"), ("sky", 3000, "-60 -28"):
+        for name, hour, look in ("day", 1700, "0 22"), ("sunset", 12300, "80 -4"), ("night", 18000, "0 22"), ("sky", 3000, "-60 -28"):
             if kind == "plain" and name in ("sunset", "sky"):
                 continue
             game(f"time {hour}", quiet=True)
@@ -236,6 +236,26 @@ def rays(program, resources, folder, version, kind=True):
     game("screen")
     time.sleep(10)
     views("rays")
+    # The water from beside it, and a room with a window and a torch.
+    game("time 1700", quiet=True)
+    game.go(x - 3, 161, z - 6)
+    game("look -12 7")
+    time.sleep(20)
+    game.picture("water-rays", 1100)
+    for line in f"fill {x + 40} 160 {z} {x + 50} 166 {z + 10} stone_bricks hollow", f"fill {x + 40} 162 {z + 3} {x + 40} 164 {z + 7} glass", f"fill {x + 41} 160 {z + 1} {x + 49} 160 {z + 9} oak_planks", f"setblock {x + 48} 161 {z + 8} torch", f"setblock {x + 48} 161 {z + 2} gold_block", f"setblock {x + 46} 161 {z + 6} red_wool":
+        game.command(line, 0)
+    game.go(x + 42, 161, z + 2)
+    game("time 10000", quiet=True)
+    game("look -50 8")
+    time.sleep(20)
+    game.picture("room-rays", 1100)
+    game("weather rain", quiet=True)
+    game.command("weather rain")
+    game.go(x, 165, z - 13)
+    game("look 0 22")
+    time.sleep(20)
+    game.picture("rain-rays", 1100)
+    game.command("weather clear")
     if village and kind == "vulkan":
         game("time 400", quiet=True)
         game.go(int(village[1]) - 20, 78, int(village[2]) - 20)

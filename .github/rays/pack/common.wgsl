@@ -62,7 +62,7 @@ fn sky_light(direction: vec3<f32>) -> vec3<f32> {
     let up = max(direction.y, 0.0);
     let sun = frame.sun_direction;
     let low = pow(1.0 - up, 3.4);
-    let day = mix(vec3<f32>(0.105, 0.30, 0.86), vec3<f32>(0.60, 0.82, 1.12), low);
+    let day = mix(vec3<f32>(0.075, 0.27, 0.90), vec3<f32>(0.42, 0.70, 1.12), low);
     let night = mix(vec3<f32>(0.010, 0.019, 0.052), vec3<f32>(0.034, 0.055, 0.115), low);
     var color = mix(night, day, daylight());
 
@@ -74,7 +74,7 @@ fn sky_light(direction: vec3<f32>) -> vec3<f32> {
     color = mix(color, color * 0.5 + burning * exp(-up * 4.5), dusk());
 
     let near = max(dot(direction, sun), 0.0);
-    let halo = pow(near, 8.0) * 0.16 + pow(near, 90.0) * 0.55;
+    let halo = pow(near, 12.0) * 0.12 + pow(near, 120.0) * 0.55;
     color += vec3<f32>(1.0, 0.70, 0.40) * halo * smoothstep(-0.12, 0.05, sun.y);
     color += vec3<f32>(0.25, 0.38, 0.62) * pow(max(-dot(direction, sun), 0.0), 60.0) * 0.12 * (1.0 - daylight());
 
@@ -88,7 +88,9 @@ fn sky_light(direction: vec3<f32>) -> vec3<f32> {
 fn open_sky(normal: vec3<f32>) -> vec3<f32> {
     let above = sky_light(vec3<f32>(0.0, 1.0, 0.0));
     let beside = sky_light(normalize(vec3<f32>(normal.x + 0.001, 0.25, normal.z)));
-    return mix(beside, above * 0.55 + beside * 0.45, 0.5 + 0.5 * normal.y) * (0.75 + 0.25 * normal.y);
+    let light = mix(beside, above * 0.55 + beside * 0.45, 0.5 + 0.5 * normal.y) * (0.75 + 0.25 * normal.y);
+    // Eyes take some of the blue out of shade.
+    return mix(light, vec3<f32>(dot(light, frame.luminance)) * vec3<f32>(1.04, 1.0, 0.98), 0.35);
 }
 
 // Light of a level the world keeps, 0..1.
@@ -139,7 +141,7 @@ fn through_air(color: vec3<f32>, position: vec3<f32>) -> vec3<f32> {
         return mix(color, frame.fog_color, engine);
     }
     let far = sky_light(normalize(vec3<f32>(direction.x, max(direction.y, 0.015), direction.z)));
-    let haze = (1.0 - exp(-distance * mix(0.0011, 0.007, frame.rain))) * squared(max(frame.eye_light_smooth.y, 0.25));
+    let haze = (1.0 - exp(-distance * mix(0.0007, 0.006, frame.rain))) * squared(max(frame.eye_light_smooth.y, 0.25));
     return mix(color, far, max(haze, engine));
 }
 

@@ -42,7 +42,10 @@ fn sky(input: SkyInput) -> vec4<f32> {
     }
     let disc = smoothstep(0.99905, 0.99935, dot(direction, sun));
     color += body_light() * disc * 6.0 * clear * step(0.0, sun.y);
-    let veil = clouds(direction, 12, fract(52.9829189 * fract(dot(floor(direction.xz * 900.0), vec2<f32>(0.06711056, 0.00583715)))));
+    // Each pixel looks between the steps of the ones beside it.
+    let clip = frame.previous_view_projection * vec4<f32>(direction * 1000.0 + frame.camera_motion, 1.0);
+    let pixel = floor(clip.xy / max(clip.w, 0.001) * frame.resolution * 0.25);
+    let veil = clouds(direction, 24, fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715)))));
     color = mix(color, veil.rgb, veil.a);
     return vec4<f32>(color, 1.0);
 }

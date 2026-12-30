@@ -12,7 +12,7 @@ fn tonemap(input: TonemapInput) -> vec3<f32> {
     let eyes = mix(1.0, 0.46, bright);
     var color = input.color * eyes * exposure;
     let gray = dot(color, frame.luminance);
-    color = max(mix(vec3<f32>(gray), color, 1.10), vec3<f32>(0.0));
+    color = max(mix(vec3<f32>(gray), color, 1.22), vec3<f32>(0.0));
     let shown = film(color);
     // A brighter screen shows more of what is past white.
     let past = clamp(max(color.r, max(color.g, color.b)) / 9.0, 0.0, 1.0);

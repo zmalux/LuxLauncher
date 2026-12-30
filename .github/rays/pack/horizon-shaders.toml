@@ -141,7 +141,7 @@ sprites = ["block/iron_block", "block/gold_block", "block/diamond_block", "block
 
 [[tags]]
 id = "polished"
-sprites = ["block/polished_*", "block/quartz_block*", "block/smooth_quartz*", "block/*_glazed_terracotta", "block/obsidian", "block/crying_obsidian", "block/packed_ice", "block/blue_ice", "block/sea_lantern", "block/prismarine_bricks", "block/dark_prismarine", "block/*_concrete", "block/smooth_stone", "block/chiseled_quartz_block*"]
+sprites = ["block/polished_*", "block/quartz_block*", "block/smooth_quartz*", "block/*_glazed_terracotta", "block/obsidian", "block/crying_obsidian", "block/packed_ice", "block/blue_ice", "block/sea_lantern", "block/prismarine_bricks", "block/dark_prismarine", "block/smooth_stone", "block/chiseled_quartz_block*"]
 
 [[tags]]
 id = "glass"

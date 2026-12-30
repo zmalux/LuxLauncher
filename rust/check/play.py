@@ -319,10 +319,13 @@ def rays(program, resources, folder, version):
         game(f"time {hour}", quiet=True)
         time.sleep(20)
         game.picture(f"{name}-rays", 1100)
+    # With what F1 hid.
+    game("key f1 tap", quiet=True)
     game("key f3 tap", quiet=True)
     time.sleep(2)
     game.picture("f3-rays", 1100)
     game("key f3 tap", quiet=True)
+    game("key f1 tap", quiet=True)
     # The water from beside it, and a room with a window and a torch.
     game("time 1700", quiet=True)
     game.go(x - 3, 161, z - 6)

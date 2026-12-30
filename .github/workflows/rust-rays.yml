@@ -62,4 +62,6 @@ jobs:
           game="$(dirname "$rust"/*/horizon-client.exe)"
           cp /d/mesa/loader/vulkan-1.dll "$game/"
           export LUX_PATIENCE=6 LUX_DISTANCE=5
+          # On its own it looks at what is new, with the pack in rust/check/pack if there is one.
+          export LUX_QUICK="${{ github.workflow == 'Rust game, ray tracing seen' && '1' || '0' }}"
           PYTHONUTF8=1 python rust/check/play.py 1.16.5 "$game/horizon-client.exe" "$rust/versions/1.16.5" "$RUNNER_TEMP/play" rays

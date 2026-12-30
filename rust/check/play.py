@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -44,6 +45,7 @@ class Game:
         if rays:
             # On, as Auto leaves a graphics card made of software without them.
             (home / "horizon-graphics.txt").write_text("rayTracing:auto\ngraphicsApi:vulkan\n")
+            (home / "horizon-extras.txt").write_text("luxDefaults:1\ndynamicLights:true\n")
             environment["LUX_SOFTWARE_RAYS"] = "1"
         arguments = ["--resources", resources, "--game-dir", home, "--home", home, "--width", *((854, "--height", 480) if rays else (1280, "--height", 720))]
         arguments += ["--render-distance", int(os.environ.get("LUX_DISTANCE", 8)), "--developer-single-player", "--offscreen", "--control-socket", self.endpoint]
@@ -256,10 +258,62 @@ def busy(process, seconds=10):
     print("busy, in % of a core:", ", ".join(f"{name} {100 * used / took:.1f}" for name, used in sorted(sums.items(), key=lambda one: -one[1]) if used > 0.002 * took))
 
 
+def materials(x, z, old):
+    """A dark room whose far wall has what blocks are made of, and what casts shadows before it."""
+    walls = "oak_planks cobblestone bricks stone_bricks iron_block gold_block polished_andesite mossy_cobblestone deepslate_bricks copper_block netherite_block diamond_ore iron_ore gold_ore dirt sandstone".split()
+    if old:
+        walls = [{"deepslate_bricks": "polished_blackstone_bricks", "copper_block": "bookshelf"}.get(w, w) for w in walls]
+    yield f"fill {x} 160 {z} {x + 9} 165 {z + 9} spruce_planks hollow"
+    for k, block in enumerate(walls):
+        a, b = x + 1 + k % 8, 161 + k // 8 * 2
+        yield f"fill {a} {b} {z + 9} {a} {b + 1} {z + 9} {block}"
+    yield f"setblock {x + 3} 161 {z + 6} oak_fence"
+    yield f"setblock {x + 6} 161 {z + 7} cobblestone_wall"
+
+
+def held(game, x, z, version):
+    """What shines in the hand, with ray tracing on: beside the wall of materials, and outside."""
+    old = tuple(map(int, version.split("."))) < (1, 17)
+    for line in materials(x + 60, z, old):
+        game.command(line, 0)
+    game("time 18000", quiet=True)
+    game.go(x + 65, 161, z + 2)
+    game.command("gamemode creative")
+    game("look 0 4")
+    for item in "torch", "soul_torch", "air":
+        game.command((f"replaceitem entity @s weapon.mainhand {item}" if old else f"item replace entity @s weapon.mainhand with {item}"))
+        time.sleep(20)
+        game.picture(f"held-{item}-rays", 1100)
+    game.command("replaceitem entity @s weapon.mainhand torch" if old else "item replace entity @s weapon.mainhand with torch")
+    game.go(x + 1, 161, z - 9)
+    game("look 10 12")
+    game("key f1 tap", quiet=True)
+    time.sleep(20)
+    game.picture("held-outside-rays", 1100)
+    game("key f1 tap", quiet=True)
+    # The same wall by day, with the sun on it from the side.
+    game.command("gamemode spectator")
+    game.command(f"fill {x + 60} 161 {z} {x + 69} 165 {z + 8} air")
+    game("time 4500", quiet=True)
+    game.go(x + 65, 162, z + 4)
+    game("look 8 4")
+    time.sleep(20)
+    game.picture("materials-rays", 1100)
+    game("time 9500", quiet=True)
+    game.go(x + 66, 163, z + 6)
+    game("look 20 18")
+    time.sleep(20)
+    game.picture("materials-near-rays", 1100)
+
+
 def rays(program, resources, folder, version):
     """The game with its ray tracing switched on while it runs, and the same place without it."""
     game = Game(program, resources, folder, version, rays=True)
     game.title()
+    # Another version of the pack than the game has, to look at before a build.
+    newer = Path(__file__).parent / "pack"
+    if newer.is_dir():
+        shutil.copytree(newer, folder / "home" / "shaderpacks" / "LuxLauncher Ray Tracing", dirs_exist_ok=True)
     game("open Rays 20210115 creative")
     game.ready()
     game.command("gamerule doDaylightCycle false" if tuple(map(int, version.split("."))) < (1, 21, 11) else "gamerule advance_time false")
@@ -297,7 +351,10 @@ def rays(program, resources, folder, version):
         time.sleep(4)
         game("stats")
 
-    views("plain")
+    # Some of the pictures, to be quick: only what is new.
+    quick = os.environ.get("LUX_QUICK") == "1"
+    if not quick:
+        views("plain")
     game("options graphics")
     time.sleep(2)
     game.picture("rays-off", 1000)
@@ -311,7 +368,13 @@ def rays(program, resources, folder, version):
             time.sleep(1)
     game("screen")
     time.sleep(10)
-    views("rays")
+    held(game, x, z, version)
+    if quick:
+        game("stats reset", quiet=True)
+        time.sleep(4)
+        game("stats")
+    else:
+        views("rays")
     # Mirrors, light through coloured glass, and what glows at night.
     game.go(x + 88, 163, z - 1)
     game("look 0 14")

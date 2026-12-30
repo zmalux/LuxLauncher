@@ -1,10 +1,10 @@
 name: Rust game, played
 # Prepares each version of the Rust game from Mojang's files, as the launcher does on the player's PC, and plays it.
-# After a build, or with the last build of the branch when only the way it is played changed.
+# After a build, or with the last build of the branch when play.txt changes.
 on:
   workflow_call:
   push:
-    paths: [rust/check/**, .github/workflows/rust-play.yml]
+    paths: [rust/check/play.txt]
 permissions:
   contents: read
   actions: read
@@ -67,6 +67,4 @@ jobs:
           game="$(dirname "$rust"/*/horizon-client.exe)"
           version='${{ matrix.version }}'
           resources="$rust/versions/$version"; [[ $version == 26.4.1 ]] && resources="$rust/resources"
-          pack=/d/lux/crates/horizon-client/assets/lux/ray_tracing
-          [[ -d $pack ]] && export LUX_PACK="$(cygpath -w "$pack")"
           PYTHONUTF8=1 python rust/check/play.py "$version" "$game/horizon-client.exe" "$resources" "$RUNNER_TEMP/play-$version"

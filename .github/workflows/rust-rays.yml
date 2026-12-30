@@ -1,15 +1,13 @@
 name: Rust game, ray tracing seen
-# Draws the shader pack of the Rust game with rays, which the graphics card made of software that Windows has cannot:
-# Mesa's can. Only when this file changes, for a look at the pack.
+# Turns ray tracing on in the Rust game and looks at it, which the graphics card made of software that Windows has
+# cannot: Mesa's can. After a build, or with the last build of the branch when rays.txt changes.
 on:
+  workflow_call:
   push:
-    paths: [.github/workflows/rust-rays.yml]
+    paths: [rust/check/rays.txt]
 permissions:
   contents: read
   actions: read
-concurrency:
-  group: rust-rays-${{ github.ref }}
-  cancel-in-progress: true
 defaults:
   run:
     shell: bash
@@ -24,7 +22,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "LUXLAUNCHER_DATA=$RUNNER_TEMP\\data" >> "$GITHUB_ENV"
-          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=game&per_page=50" --jq "[.artifacts[] | select(.workflow_run.head_branch == \"$GITHUB_REF_NAME\" and (.expired | not))][0].workflow_run.id")"
+          here="repos/$GITHUB_REPOSITORY/actions"
+          run="$(gh api "$here/artifacts?name=game&per_page=50" --jq "[.artifacts[] | select(.workflow_run.head_branch == \"$GITHUB_REF_NAME\" and (.expired | not))][0].workflow_run.id")"
+          if gh api "$here/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].name' | grep -qx game; then run="$GITHUB_RUN_ID"; fi
           echo "The game is from run $run"
           echo "run=$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
@@ -62,6 +62,4 @@ jobs:
           game="$(dirname "$rust"/*/horizon-client.exe)"
           cp /d/mesa/loader/vulkan-1.dll "$game/"
           export LUX_PATIENCE=6 LUX_DISTANCE=5
-          export LUX_PACK="$(cygpath -w "$PWD/.github/rays/pack")"
-          PYTHONUTF8=1 python .github/rays/play.py 1.16.5 "$game/horizon-client.exe" "$rust/versions/1.16.5" "$RUNNER_TEMP/play" rays
-# look 5
+          PYTHONUTF8=1 python rust/check/play.py 1.16.5 "$game/horizon-client.exe" "$rust/versions/1.16.5" "$RUNNER_TEMP/play" rays

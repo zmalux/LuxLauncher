@@ -100,6 +100,13 @@ jobs:
       actions: read
     uses: ./.github/workflows/rust-play.yml
 
+  rays:
+    needs: windows
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/rust-rays.yml
+
   release:
     needs: [source, windows]
     runs-on: ubuntu-latest

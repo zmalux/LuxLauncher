@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 13:11:57 +0000
-Subject: [PATCH 24/30] Before 1.21.9 F3 shows the lines it showed then
+Subject: [PATCH 24/32] Before 1.21.9 F3 shows the lines it showed then
 
 ---
  crates/horizon-client/src/debug_layout.rs     |  50 +++

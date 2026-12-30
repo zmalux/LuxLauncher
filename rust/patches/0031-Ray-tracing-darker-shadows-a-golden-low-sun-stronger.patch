@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 14:51:05 +0000
+Subject: [PATCH 31/32] Ray tracing: darker shadows, a golden low sun, stronger
+ torches and reflections
+
+---
+ .../horizon-client/assets/lux/ray_tracing/compose.wgsl | 10 ++++++----
+ .../assets/lux/ray_tracing/horizon-shaders.toml        |  6 +++---
+ .../horizon-client/assets/lux/ray_tracing/light.wgsl   |  4 ++--
+ .../assets/lux/ray_tracing/material.wgsl               |  4 ++--
+ 4 files changed, 13 insertions(+), 11 deletions(-)
+
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/compose.wgsl b/crates/horizon-client/assets/lux/ray_tracing/compose.wgsl
+index 4d82652..566a9b5 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/compose.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/compose.wgsl
+@@ -1,6 +1,6 @@
+ // LuxLauncher Ray Tracing: the light on the picture.
+-override shadows: f32 = 0.65;
+-override torches: f32 = 0.7;
++override shadows: f32 = 0.8;
++override torches: f32 = 1.0;
+ 
+ // The light around a pixel, without what lies on another surface: one ray a pixel is grainy.
+ fn even(pixel: vec2<i32>, depth: f32) -> vec4<f32> {
+@@ -40,11 +40,13 @@ fn post(input: PostInput) -> vec4<f32> {
+     let body = select(0.4, 1.0, height > 0.0) * smoothstep(0.02, 0.18, abs(height));
+     let strength = body * sky * near * (1.0 - 0.8 * frame.rain) * f32(frame.dimension == 0);
+     let shade = mix(vec3<f32>(1.0), vec3<f32>(0.24, 0.3, 0.44), shadows);
+-    let sun = mix(vec3<f32>(1.0), vec3<f32>(1.16, 1.1, 1.0), shadows * f32(height > 0.0));
++    // Gold while the sun is low, and nearly white over the head.
++    let warm = mix(vec3<f32>(1.34, 1.04, 0.74), vec3<f32>(1.2, 1.13, 1.02), smoothstep(0.1, 0.55, height));
++    let sun = mix(vec3<f32>(1.0), warm, shadows * f32(height > 0.0));
+     var color = input.color.rgb * mix(vec3<f32>(1.0), mix(shade, sun, light.a), strength);
+ 
+     // A torch shows little in the sun, and the most in the dark.
+     let day = sky * clamp(height * 3.0 + 0.2, 0.0, 1.0) * light.a;
+-    color *= 1.0 + light.rgb * torches * 1.6 * near * (1.0 - 0.85 * day);
++    color *= 1.0 + light.rgb * torches * 2.2 * near * (1.0 - 0.85 * day);
+     return vec4<f32>(color, input.color.a);
+ }
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+index 1086575..05db18e 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
++++ b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+@@ -44,7 +44,7 @@ id = "shadows"
+ name = "Shadows"
+ description = "How dark the shadows of the sun and the moon are."
+ type = "float"
+-default = 0.65
++default = 0.8
+ min = 0.0
+ max = 1.0
+ step = 0.05
+@@ -63,7 +63,7 @@ step = 0.1
+ id = "mirror"
+ name = "Water reflections"
+ type = "float"
+-default = 0.8
++default = 0.9
+ min = 0.0
+ max = 1.0
+ step = 0.05
+@@ -73,7 +73,7 @@ id = "torches"
+ name = "Torch light"
+ description = "How strong the light of torches, lanterns and other blocks is. At 0 it costs nothing."
+ type = "float"
+-default = 0.7
++default = 1.0
+ min = 0.0
+ max = 1.5
+ step = 0.1
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/light.wgsl b/crates/horizon-client/assets/lux/ray_tracing/light.wgsl
+index 7f796c6..e8d7e84 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/light.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/light.wgsl
+@@ -1,8 +1,8 @@
+ // LuxLauncher Ray Tracing: what light reaches each point. rgb is what torches and other blocks
+ // give, and alpha how much of the sun or the moon it sees.
+-override shadows: f32 = 0.65;
++override shadows: f32 = 0.8;
+ override softness: f32 = 0.5;
+-override torches: f32 = 0.7;
++override torches: f32 = 1.0;
+ 
+ const REACH: f32 = 256.0;
+ 
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/material.wgsl b/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+index 4eae4fc..9c7f252 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+@@ -1,6 +1,6 @@
+ // LuxLauncher Ray Tracing: every block is as the game draws it, and water also reflects what a ray
+ // off it meets.
+-override mirror: f32 = 0.8;
++override mirror: f32 = 0.9;
+ 
+ // How far a reflected ray looks, in blocks.
+ const REACH: f32 = 96.0;
+@@ -53,6 +53,6 @@ fn material(input: MaterialInput) -> Surface {
+     }
+     // Water reflects little from above and nearly everything along it (Schlick).
+     let along = 1.0 - clamp(-dot(view, normal), 0.0, 1.0);
+-    let part = clamp(0.1 + 0.9 * pow(along, 4.0), 0.0, 1.0) * mirror;
++    let part = clamp(0.16 + 0.84 * pow(along, 4.0), 0.0, 1.0) * mirror;
+     return Surface(vec4<f32>(mix(lit.rgb, seen, part), mix(lit.a, 1.0, part)));
+ }

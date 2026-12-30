@@ -48,9 +48,18 @@ class Game:
         self.lines.write(f"auth {said['token']}\n")
 
     def fail(self, why):
-        self.log.flush()
-        print((self.folder / "output.txt").read_text(encoding="utf-8", errors="replace")[-6000:])
+        self.said()
         raise SystemExit(f"FAIL {why}")
+
+    def said(self):
+        """What the game wrote, without the adapters it lists and with one line of each kind of complaint."""
+        self.log.flush()
+        kinds = {}
+        for line in (self.folder / "output.txt").read_text(encoding="utf-8", errors="replace").splitlines():
+            kind = " ".join(line.split()[:4])
+            kinds[kind] = kinds.get(kind, 0) + 1
+            if "Horizon renderer" not in line and kinds[kind] <= 40:
+                print("   | " + line[:400])
 
     def __call__(self, line, quiet=False):
         self.lines.write(line + "\n")
@@ -85,9 +94,13 @@ class Game:
         print(f"PICTURE {name} ends", flush=True)
 
     def ready(self, limit=240):
-        until = time.time() + limit * int(os.environ.get("LUX_PATIENCE", 1))
+        until, told = time.time() + limit * int(os.environ.get("LUX_PATIENCE", 1)), 0
         while time.time() < until:
+            asked = time.time()
             status = self("status", quiet=True)
+            if time.time() - told > 15:
+                told = time.time()
+                print(f"  waiting: {told - asked:.1f} s to answer, " + json.dumps({k: v for k, v in status.items() if isinstance(v, (int, float, str, bool))})[:900], flush=True)
             if status.get("player") and status.get("pending_chunks") == 0 and not status.get("terrain_loading"):
                 return status
             time.sleep(0.5)
@@ -185,6 +198,7 @@ def main():
     game("save")
     game("quit")
     print("exit code", game.process.wait(60))
+    game.said()
     print(f"PASS {version} plays")
 
 

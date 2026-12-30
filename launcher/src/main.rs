@@ -84,6 +84,10 @@ fn begin() {
 fn keep_updated() {
     const HOUR: u64 = 3600;
     let mut soon = 10;
+    // Right after a change the updater may still be at work.
+    if !system::update::is_installed() {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+    }
     while system::update::is_installed() {
         let found = system::update::download();
         let wait = if found.is_ok() { HOUR } else { soon };

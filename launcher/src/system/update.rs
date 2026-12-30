@@ -13,19 +13,19 @@ pub fn answer_installer() {
     VelopackApp::build().run();
 }
 
-/// Nothing when the program was not installed by the installer, such as while developing.
+/// Nothing when the program was not installed by the installer, such as while developing, and also while the updater
+/// still finishes the last change: so a miss is not remembered.
 fn manager() -> Option<&'static UpdateManager> {
-    static MANAGER: OnceLock<Option<UpdateManager>> = OnceLock::new();
-    MANAGER
-        .get_or_init(|| {
-            // LUXLAUNCHER_UPDATES points to a folder with packages, to try an update before publishing it.
-            let source: Box<dyn UpdateSource> = match std::env::var("LUXLAUNCHER_UPDATES") {
-                Ok(folder) if !folder.is_empty() => Box::new(AutoSource::new(&folder)),
-                _ => Box::new(GithubSource::new(REPOSITORY, None, false)),
-            };
-            UpdateManager::new_boxed(source, None, None).ok()
-        })
-        .as_ref()
+    static MANAGER: OnceLock<UpdateManager> = OnceLock::new();
+    if MANAGER.get().is_none() {
+        // LUXLAUNCHER_UPDATES points to a folder with packages, to try an update before publishing it.
+        let source: Box<dyn UpdateSource> = match std::env::var("LUXLAUNCHER_UPDATES") {
+            Ok(folder) if !folder.is_empty() => Box::new(AutoSource::new(&folder)),
+            _ => Box::new(GithubSource::new(REPOSITORY, None, false)),
+        };
+        let _ = MANAGER.set(UpdateManager::new_boxed(source, None, None).ok()?);
+    }
+    MANAGER.get()
 }
 
 static READY: Mutex<Option<UpdateInfo>> = Mutex::new(None);

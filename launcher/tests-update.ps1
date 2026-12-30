@@ -16,6 +16,7 @@ function Update-To($wanted) {
   if (!$p.WaitForExit(15000)) { throw 'the launcher did not close' }
   foreach ($i in 1..80) { try { if ((Installed) -eq $wanted) { break } } catch {}; Start-Sleep -Milliseconds 500 }
   if ((Installed) -ne $wanted) { throw "still on $(Installed)" }
+  Get-Process Update -ErrorAction SilentlyContinue | Wait-Process -Timeout 30
   Write-Host "PASS updated to $wanted"
 }
 

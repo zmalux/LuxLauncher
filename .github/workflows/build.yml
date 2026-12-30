@@ -13,6 +13,8 @@ jobs:
   launcher:
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -51,6 +53,12 @@ jobs:
         with:
           name: installer
           path: packages/LuxLauncher.App-win-Setup.exe
+      # A pull request's launcher to try, in a draft that only the repository's owner sees.
+      - if: always() && github.event_name == 'pull_request' && hashFiles('publish/LuxLauncher.exe') != ''
+        shell: bash
+        run: |
+          gh release view teste > /dev/null 2>&1 || gh release create teste --draft --title "Teste do launcher" --notes "O launcher do pull request, para testar antes de publicar."
+          gh release upload teste publish/LuxLauncher.exe --clobber
 
   live:
     if: github.event_name == 'pull_request'
@@ -60,8 +68,6 @@ jobs:
       fail-fast: false
       matrix:
         check: [notes, installs_every_loader, opens_the_game, opens_the_rust_game, makes_a_modpack]
-    # Red until the release of the Rust game that prepares older versions is out.
-    continue-on-error: ${{ matrix.check == 'opens_the_rust_game' }}
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2

@@ -1,0 +1,66 @@
+name: Rust game, ray tracing seen
+# Draws the shader pack of the Rust game with rays, which the graphics card made of software that Windows has cannot:
+# Mesa's can. Only when this file changes, for a look at the pack.
+on:
+  push:
+    paths: [.github/workflows/rust-rays.yml]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rust-rays-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  rays:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "LUXLAUNCHER_DATA=$RUNNER_TEMP\\data" >> "$GITHUB_ENV"
+          run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=game&per_page=50" --jq "[.artifacts[] | select(.workflow_run.head_branch == \"$GITHUB_REF_NAME\" and (.expired | not))][0].workflow_run.id")"
+          echo "The game is from run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: game
+          run-id: ${{ steps.build.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: A graphics card made of software that traces rays
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p /d/mesa && cd /d/mesa
+          gh release download --repo pal1000/mesa-dist-win --pattern 'mesa3d-*-release-msvc.7z'
+          7z x -y mesa3d-*.7z x64 > /dev/null
+          ls x64 | grep -i "vulkan\|lvp\|json"
+          curl -fsSL -o runtime.zip https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip
+          7z e -y runtime.zip -oloader '*/x64/vulkan-1.dll' > /dev/null
+          ls -la loader
+          icd="$(ls x64/lvp_icd*.json)"; cat "$icd"
+          MSYS2_ARG_CONV_EXCL='*' reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$(cygpath -w "$PWD/$icd")" /t REG_DWORD /d 0 /f
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: launcher
+          shared-key: live-rust
+          save-if: false
+      - working-directory: launcher
+        env:
+          LUX_VERSION: 1.16.5
+        run: |
+          export LUX_RUST_GAME="$(cygpath -w "$PWD/../luxlauncher-rust-windows-x64.zip")"
+          cargo test -- --ignored --nocapture live::opens_the_rust_game
+      - run: pip install pillow
+      - run: |
+          rust="$(cygpath "$LUXLAUNCHER_DATA")/Rust"
+          game="$(dirname "$rust"/*/horizon-client.exe)"
+          cp /d/mesa/loader/vulkan-1.dll "$game/"
+          export LUX_PATIENCE=6 LUX_DISTANCE=5
+          export LUX_PACK="$(cygpath -w "$PWD/.github/rays")"
+          PYTHONUTF8=1 python .github/rays/play.py 1.16.5 "$game/horizon-client.exe" "$rust/versions/1.16.5" "$RUNNER_TEMP/play" rays

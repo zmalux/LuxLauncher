@@ -1,0 +1,82 @@
+schema = 1
+id = "luxlauncher_ray_tracing"
+name = "LuxLauncher Ray Tracing"
+version = "1.0.0"
+api = "0.2"
+description = "Ray traced sun and moon shadows, reflections in water and light from torches. Needs a GPU with ray tracing."
+authors = ["LuxLauncher"]
+license = "MIT"
+
+[ray_tracing]
+lights = true
+
+[material]
+file = "material.wgsl"
+name = "Water that reflects"
+
+[[post]]
+file = "light.wgsl"
+name = "Sun, moon and torches"
+output = "lux_light"
+
+[[post]]
+file = "compose.wgsl"
+name = "Light on the picture"
+
+[[lights]]
+color = [1.0, 0.76, 0.47]
+blocks = ["torch", "wall_torch", "lantern", "campfire", "fire", "glowstone", "jack_o_lantern", "shroomlight", "lava_cauldron", "furnace", "blast_furnace", "smoker", "redstone_lamp"]
+
+[[lights]]
+color = [0.35, 0.75, 1.0]
+blocks = ["soul_torch", "soul_wall_torch", "soul_lantern", "soul_fire", "soul_campfire"]
+
+[[lights]]
+color = [1.0, 0.35, 0.25]
+blocks = ["redstone_torch", "redstone_wall_torch"]
+
+[[lights]]
+color = [0.65, 0.95, 1.0]
+blocks = ["sea_lantern", "beacon", "conduit"]
+
+[[options]]
+id = "shadows"
+name = "Shadows"
+description = "How dark the shadows of the sun and the moon are."
+type = "float"
+default = 0.65
+min = 0.0
+max = 1.0
+step = 0.05
+
+[[options]]
+id = "softness"
+name = "Soft edges"
+description = "How soft a shadow gets away from what casts it."
+type = "float"
+default = 0.5
+min = 0.0
+max = 1.0
+step = 0.1
+
+[[options]]
+id = "mirror"
+name = "Water reflections"
+type = "float"
+default = 0.8
+min = 0.0
+max = 1.0
+step = 0.05
+
+[[options]]
+id = "torches"
+name = "Torch light"
+description = "How strong the light of torches, lanterns and other blocks is. At 0 it costs nothing."
+type = "float"
+default = 0.7
+min = 0.0
+max = 1.5
+step = 0.1
+
+[budget]
+gpu_ms = 6.0

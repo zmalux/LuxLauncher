@@ -25,7 +25,7 @@ internal sealed class RustService(GameService game)
     internal const string Client = "horizon-client.exe", Newest = "26.4.1";
     private const string Preparer = "horizon-prepare.exe", Asset = "luxlauncher-rust-windows-x64.zip";
     /// <summary>The build this launcher opens, published by .github/workflows/rust-game.yml.</summary>
-    private const string Build = "1", Sha256 = "@SHA@";
+    internal const string Build = "1", Sha256 = "a50aedf8989183fc920af4c09e5f47937f88f76ad103a04cb7fad2941a499129";
     private const string Url = AppInfo.Repository + "/releases/download/rust-" + Build + "/" + Asset;
 
     /// <summary>Protocol number of each version's servers.</summary>

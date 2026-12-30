@@ -1,0 +1,197 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 07:49:26 +0000
+Subject: [PATCH 13/13] Rust Edition on the title screen, and Rust after the
+ version
+
+---
+ .../horizon-client-render/src/crash/tests.rs  |  5 +-
+ crates/horizon-client-render/src/hud.rs       |  8 +-
+ crates/horizon-client-render/src/lib.rs       |  2 +-
+ crates/horizon-client-render/src/lux.rs       | 87 ++++++++++++++++++-
+ crates/horizon-client/src/title/draw.rs       |  2 +-
+ 5 files changed, 98 insertions(+), 6 deletions(-)
+
+diff --git a/crates/horizon-client-render/src/crash/tests.rs b/crates/horizon-client-render/src/crash/tests.rs
+index fb5b3f7..d1a6197 100644
+--- a/crates/horizon-client-render/src/crash/tests.rs
++++ b/crates/horizon-client-render/src/crash/tests.rs
+@@ -480,7 +480,10 @@ fn a_disconnect_report_is_a_network_protocol_error_report() {
+     assert!(path.ends_with("debug/disconnect-2026-10-14_09.05.07-client.txt"));
+     let text = std::fs::read_to_string(&path).unwrap();
+     let lines: Vec<&str> = text.lines().collect();
+-    assert_eq!(lines[0], "---- LuxLauncher Network Protocol Error Report ----");
++    assert_eq!(
++        lines[0],
++        "---- LuxLauncher Network Protocol Error Report ----"
++    );
+     assert!(lines[1].starts_with("// "));
+     assert_eq!(
+         lines[2],
+diff --git a/crates/horizon-client-render/src/hud.rs b/crates/horizon-client-render/src/hud.rs
+index cf7e3cb..56a2825 100644
+--- a/crates/horizon-client-render/src/hud.rs
++++ b/crates/horizon-client-render/src/hud.rs
+@@ -1992,6 +1992,12 @@ impl HudAtlas {
+                 images.push(image);
+             }
+         }
++        if let Some(edition) = images
++            .iter_mut()
++            .find(|i| i.0 == crate::title_edition::SPRITE)
++        {
++            crate::lux::say_rust(root, edition.1, edition.2, &mut edition.3);
++        }
+         images.push(("horizon/white".into(), 4, 4, vec![255; 64]));
+         // The controller's art, unless a pack brought its own (walked above, as a mod's GUI
+         // textures are).
+@@ -2273,7 +2279,7 @@ impl HudAtlas {
+             font,
+             white,
+             dynamic_sprites: HashMap::new(),
+-            // The game's own name of its edition stays as it is.
++            // The edition's name stays still.
+             edition_palette: None,
+         })
+     }
+diff --git a/crates/horizon-client-render/src/lib.rs b/crates/horizon-client-render/src/lib.rs
+index 94cec9c..35528eb 100644
+--- a/crates/horizon-client-render/src/lib.rs
++++ b/crates/horizon-client-render/src/lib.rs
+@@ -188,12 +188,12 @@ pub use horizon_client_core::block_entity_types;
+ pub use horizon_client_core::bossbar;
+ pub use horizon_client_core::component;
+ pub use horizon_client_core::fastutil_order;
+-pub use horizon_client_core::{gamerules, old_rules};
+ pub use horizon_client_core::lang;
+ pub use horizon_client_core::nbt_path;
+ pub use horizon_client_core::scoreboard;
+ pub use horizon_client_core::snbt;
+ pub use horizon_client_core::text;
++pub use horizon_client_core::{gamerules, old_rules};
+ pub use horizon_client_input::clipboard;
+ pub use horizon_client_input::gamepad;
+ pub use horizon_client_input::input;
+diff --git a/crates/horizon-client-render/src/lux.rs b/crates/horizon-client-render/src/lux.rs
+index ab2ae6d..8142cb4 100644
+--- a/crates/horizon-client-render/src/lux.rs
++++ b/crates/horizon-client-render/src/lux.rs
+@@ -1,6 +1,6 @@
+ //! What of the title screen is LuxLauncher's, the night around the menu (`tools/lux/draw_title.py`
+-//! draws it; a resource pack that brings its own panorama keeps it), and the game's logo, which
+-//! older editions put together from two halves.
++//! draws it; a resource pack that brings its own panorama keeps it) and the word Rust in the
++//! edition's name, and the game's logo, which older editions put together from two halves.
+ use crate::hud::{HudAtlas, HudBatch};
+ use horizon_assets::resource_source::ResourceSource;
+ 
+@@ -54,6 +54,70 @@ pub fn draw_logo(batch: &mut HudBatch, atlas: &HudAtlas, w: f32, y: f32) {
+     batch.sprite_region(atlas, crate::title_edition::SPRITE, edition, 128.0, 16.0);
+ }
+ 
++/// The word Rust as large as the edition's name was before 1.20, eight lines of a face each.
++const RUST: [&str; 8] = [
++    "#######..##...##..#######.#######",
++    "########.##...##.########.#######",
++    "##....##.##...##.##.........##...",
++    "##....##.##...##.#######....##...",
++    "#######..##...##..#######...##...",
++    "##..###..##...##.......##...##...",
++    "##...###.#######.########...##...",
++    "##....##..#####..#######....##...",
++];
++
++/// Makes `gui/title/edition` say Rust instead of Java, in the colors it has: the player's own
++/// texture of `width` by `height` pixels, which a pack's stays.
++pub fn say_rust(root: &ResourceSource, width: u32, height: u32, pixels: &mut Vec<u8>) {
++    if from_pack(root, "assets/minecraft/textures/gui/title/edition.png") {
++        return;
++    }
++    if (width, height) != (128, 16) {
++        if let Some((rust, _)) =
++            crate::title_edition::rust_edition_with_palette(width, height, pixels)
++        {
++            *pixels = rust;
++        }
++        return;
++    }
++    if pixels.len() != 128 * 16 * 4 {
++        return;
++    }
++    const LEFT: usize = 3;
++    const TOP: usize = 2;
++    // The first word and its outline end before column 40, where the second one's begins.
++    const WORD: usize = 40;
++    let color = |x: usize, y: usize| {
++        let at = (y * 128 + x) * 4;
++        [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]]
++    };
++    let (face, side, outline) = (color(43, 3), color(43, 10), color(43, 1));
++    let is_face = |x: isize, y: isize| {
++        let row = usize::try_from(y - TOP as isize).ok();
++        let row = row.and_then(|y| RUST.get(y));
++        let at = usize::try_from(x - LEFT as isize).ok();
++        row.zip(at).and_then(|(row, x)| row.as_bytes().get(x)) == Some(&b'#')
++    };
++    // The letters stand two pixels deep.
++    let is_filled = |x: isize, y: isize| (0..3).any(|deep| is_face(x, y - deep));
++    for y in 0..16isize {
++        for x in 0..WORD as isize {
++            let near = || (-2..3).any(|dx| (-2..3).any(|dy| is_filled(x + dx, y + dy)));
++            let color = if is_face(x, y) {
++                face
++            } else if is_filled(x, y) {
++                side
++            } else if near() {
++                outline
++            } else {
++                [0; 4]
++            };
++            let at = (y as usize * 128 + x as usize) * 4;
++            pixels[at..at + 4].copy_from_slice(&color);
++        }
++    }
++}
++
+ /// Where the splash text turns around, from the middle of the screen and down it.
+ pub fn splash_at() -> [f32; 2] {
+     if horizon_core::lux::older_than([1, 20, 0]) {
+@@ -88,6 +152,25 @@ mod tests {
+             .collect()
+     }
+ 
++    #[test]
++    fn the_edition_says_rust_in_the_colors_it_has() {
++        let name = "assets/minecraft/textures/gui/title/edition.png";
++        let game = ResourceSource::indexed(files(&[(name, b"game")]));
++        let mut java = vec![9; 128 * 16 * 4];
++        for (y, color) in [(1, [1; 4]), (3, [3; 4]), (10, [2; 4])] {
++            java[(y * 128 + 43) * 4..][..4].copy_from_slice(&color);
++        }
++        let mut rust = java.clone();
++        say_rust(&game, 128, 16, &mut rust);
++        let at = |x: usize, y: usize| rust[(y * 128 + x) * 4];
++        assert_eq!([at(3, 2), at(3, 11), at(3, 12), at(0, 0)], [3, 2, 1, 0]);
++        assert_eq!(at(60, 5), 9);
++        let pack = ResourceSource::layered(files(&[(name, b"pack")]), game);
++        let mut kept = java.clone();
++        say_rust(&pack, 128, 16, &mut kept);
++        assert_eq!(kept, java);
++    }
++
+     #[test]
+     fn a_pack_keeps_its_own_panorama() {
+         let face = "assets/minecraft/textures/gui/title/background/panorama_3.png";
+diff --git a/crates/horizon-client/src/title/draw.rs b/crates/horizon-client/src/title/draw.rs
+index 7407a45..66b230f 100644
+--- a/crates/horizon-client/src/title/draw.rs
++++ b/crates/horizon-client/src/title/draw.rs
+@@ -447,7 +447,7 @@ impl Title {
+                         ];
+                     }
+                 }
+-                let version = horizon_core::lux::game_name();
++                let version = format!("{} Rust", horizon_core::lux::game_name());
+                 batch.text(atlas, &version, 2.0, h - 10.0, u32::MAX, true);
+                 // Whose work the game is, on the first screen; the credits say more.
+                 let credit = lang::get_or("lux.title.based_on", "Based on Horizon");

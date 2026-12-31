@@ -34,8 +34,8 @@ const PREPARER: &str = "horizon-prepare.exe";
 const OLDER_PREPARER: &str = "lux-prepare.exe";
 const ASSET: &str = "luxlauncher-rust-windows-x64.zip";
 /// The build this launcher opens, published by .github/workflows/rust-game.yml.
-const BUILD: &str = "9";
-const SHA256: &str = "a934e5f887f2c1775ff5e79302e313a12d968466088662af5df0f60d6f339142";
+const BUILD: &str = "10";
+const SHA256: &str = "ef30ac446fc2af150770f90affa905806bbb3ace1e32ee7f0b8ae107cc16251a";
 
 /// The versions that are ready in Rust, with the protocol number of their servers. `lux-prepare --list` has the older ones.
 const VERSIONS: &[(&str, u16)] = &[

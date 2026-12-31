@@ -8,6 +8,8 @@
 - **Animação ao abrir**, que dá para pular com um clique ou desligar em Ajustes.
 - **Minecraft em Rust da 1.16.5 até a 26.4.1, de verdade**: cada versão com os mundos, as estruturas, os blocos, os itens, as receitas e as texturas dela, feitos a partir do seu próprio Minecraft.
 - **Animação do LuxLauncher ao abrir o jogo em Rust.** O logo e o título voltaram a ser os do Minecraft, e a tela inicial mostra a versão certa. O jogo é feito a partir do [Horizon](https://github.com/horizon-rust/horizon), com o crédito na tela inicial e em Créditos.
+- **Ray tracing em todas as versões em Rust**, com um botão nas Configurações de vídeo: sombras, reflexos, água, nuvens, minérios e luz na mão, em 16x. Só em placas com ray tracing, como as RTX e as AMD compatíveis.
+- **Opção de mostrar o FPS** no canto da tela, sem abrir o F3.
 - Se você já jogava uma versão antiga em Rust, os mundos dela eram da 26.4.1. Eles continuam guardados na pasta da instalação, em `saves-26.4.1`.
 
 ## 2.2.0

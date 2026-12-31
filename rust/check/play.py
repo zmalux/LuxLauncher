@@ -30,6 +30,8 @@ PROTOCOLS = {
     "760", "1.19.1": "760", "1.19": "759", "1.18.2": "758", "1.18.1": "757", "1.18": "757", "1.17.1": "756", "1.17":
     "755", "1.16.5": "754", "1.16.4": "754", "1.16.3": "753",
     "1.16.2": "751", "1.16.1": "736", "1.16": "735",
+    "1.15.2": "578", "1.15.1": "575", "1.15": "573", "1.14.4": "498", "1.14.3": "490", "1.14.2": "485", "1.14.1": "480",
+    "1.14": "477",
 }
 
 
@@ -634,6 +636,10 @@ def main():
     game.command("gamemode spectator")
     where_command = "locate village" if old else "locate structure #minecraft:village"
     where = game.command(where_command)
+    if numbers < (1, 16) and "[" not in where:
+        # Its names had capitals.
+        where_command = "locate Village"
+        where = game.command(where_command)
     game.command(where_command)
     found = re.search(r"\[?(-?\d+), ~, (-?\d+)", where)
     if found:
@@ -671,6 +677,15 @@ def main():
     game("look 30 10")
     time.sleep(2)
     game.picture("nether")
+    if numbers < (1, 16):
+        for block in ["soul_sand", "gravel", "nether_quartz_ore", "basalt", "crimson_nylium", "nether_gold_ore", "ancient_debris"]:
+            game(f"find-block {block} 48")
+        game.command("locate Fortress")
+        game.command("locate Bastion_Remnant")
+        game("entities 96")
+        game.command("summon zombified_piglin ~ ~ ~3")
+        time.sleep(1)
+        game.picture("pigman")
     game("key escape tap")
     time.sleep(0.7)
     game.picture("pause")

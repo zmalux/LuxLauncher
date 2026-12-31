@@ -21,7 +21,7 @@ jobs:
       max-parallel: 12
       matrix:
         # One of each that changed something: the fixes after them play the same.
-        version: [1.16.1, 1.16.4]
+        version: [1.14.4, 1.15.2]
     name: play ${{ matrix.version }}
     steps:
       - uses: actions/checkout@v4

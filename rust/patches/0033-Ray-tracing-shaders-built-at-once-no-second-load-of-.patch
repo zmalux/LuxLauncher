@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:03:38 +0000
-Subject: [PATCH 33/48] Ray tracing: shaders built at once, no second load of
+Subject: [PATCH 33/49] Ray tracing: shaders built at once, no second load of
  every resource, only NVIDIA and AMD, and what the rays do in F3 and the log
 
 ---

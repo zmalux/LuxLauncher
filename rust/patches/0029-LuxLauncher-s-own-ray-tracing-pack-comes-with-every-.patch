@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 14:05:06 +0000
-Subject: [PATCH 29/48] LuxLauncher's own ray tracing pack comes with every
+Subject: [PATCH 29/49] LuxLauncher's own ray tracing pack comes with every
  version, and the old Video Settings lead to it
 
 ---

@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 04:05:32 +0000
+Subject: [PATCH 49/49] The game's executable says Minecraft Rust Edition to
+ the task bar
+
+---
+ packaging/windows/exe.rs | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/packaging/windows/exe.rs b/packaging/windows/exe.rs
+index 605189b..b547e12 100644
+--- a/packaging/windows/exe.rs
++++ b/packaging/windows/exe.rs
+@@ -55,6 +55,9 @@ pub fn resources(bin: &str) {
+         };
+         let mut resource = winresource::WindowsResource::new();
+         resource.set_icon(&resource_icon);
++        // LuxLauncher: the name the task bar and the task manager show, else the package's.
++        resource.set("FileDescription", "Minecraft Rust Edition");
++        resource.set("ProductName", "Minecraft Rust Edition (LuxLauncher)");
+         if std::env::var_os("CARGO_FEATURE_WINDOWS_SEGMENT_HEAP").is_some() {
+             let manifest = manifest_dir.join("../horizon-client/windows-segment-heap.manifest");
+             println!("cargo:rerun-if-changed={}", manifest.display());

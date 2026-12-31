@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:06:34 +0000
+Subject: [PATCH 39/47] Ray tracing: a smaller sun, whites that are not blown
+ out, and blue soul fire
+
+---
+ .../assets/lux/ray_tracing/horizon-shaders.toml               | 4 ++--
+ crates/horizon-client/assets/lux/ray_tracing/sky.wgsl         | 2 +-
+ crates/horizon-client/assets/lux/ray_tracing/tonemap.wgsl     | 2 +-
+ 3 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+index 1404b42..a7424bc 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
++++ b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+@@ -1,7 +1,7 @@
+ schema = 1
+ id = "luxlauncher_ray_tracing"
+ name = "LuxLauncher Ray Tracing"
+-version = "3.0.0"
++version = "3.0.1"
+ api = "0.2"
+ description = "Ray traced sun, moon and torches, light through coloured glass, mirrors, clear water and glowing blocks. For NVIDIA RTX and AMD with ray tracing."
+ authors = ["LuxLauncher"]
+@@ -183,7 +183,7 @@ color = [1.0, 0.76, 0.47]
+ blocks = ["torch", "wall_torch", "lantern", "campfire", "fire", "glowstone", "jack_o_lantern", "shroomlight", "lava_cauldron", "furnace", "blast_furnace", "smoker", "redstone_lamp"]
+ 
+ [[lights]]
+-color = [0.35, 0.75, 1.0]
++color = [0.2, 0.55, 1.0]
+ blocks = ["soul_torch", "soul_wall_torch", "soul_lantern", "soul_fire", "soul_campfire"]
+ 
+ [[lights]]
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/sky.wgsl b/crates/horizon-client/assets/lux/ray_tracing/sky.wgsl
+index 9763262..6e2834e 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/sky.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/sky.wgsl
+@@ -40,7 +40,7 @@ fn sky(input: SkyInput) -> vec4<f32> {
+             color += vec3<f32>(0.9, 0.97, 1.1) * marks * smoothstep(0.9983, 0.9984, moon) * (0.06 + 1.4 * part) * night * clear;
+         }
+     }
+-    let disc = smoothstep(0.99795, 0.9981, dot(direction, sun));
++    let disc = smoothstep(0.99875, 0.99888, dot(direction, sun));
+     color += body_light() * disc * 6.0 * clear * step(0.0, sun.y);
+     let veil = clouds(direction, 14);
+     color = mix(color, veil.rgb, veil.a);
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/tonemap.wgsl b/crates/horizon-client/assets/lux/ray_tracing/tonemap.wgsl
+index 632811b..963b11a 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/tonemap.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/tonemap.wgsl
+@@ -9,7 +9,7 @@ fn tonemap(input: TonemapInput) -> vec3<f32> {
+     // Eyes open up in the dark, and not all the way.
+     let outside = squared(frame.eye_light_smooth.y) * f32(frame.has_skylight);
+     let bright = outside * mix(0.12, 1.0, daylight()) * (1.0 - 0.45 * frame.rain);
+-    let eyes = mix(1.0, 0.46, bright);
++    let eyes = mix(1.0, 0.4, bright);
+     var color = input.color * eyes * exposure;
+     let gray = dot(color, frame.luminance);
+     color = max(mix(vec3<f32>(gray), color, 1.17), vec3<f32>(0.0));

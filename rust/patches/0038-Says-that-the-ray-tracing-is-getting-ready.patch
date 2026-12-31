@@ -1,0 +1,96 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:24:07 +0000
+Subject: [PATCH 38/47] Says that the ray tracing is getting ready
+
+---
+ crates/horizon-client-render/src/graphics.rs  |  6 +++++-
+ .../src/game/modding/native_shaders.rs        | 21 +++++++++++++++++++
+ tools/lux/name_strings.py                     |  4 ++++
+ 3 files changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/crates/horizon-client-render/src/graphics.rs b/crates/horizon-client-render/src/graphics.rs
+index d0becd6..17882e9 100644
+--- a/crates/horizon-client-render/src/graphics.rs
++++ b/crates/horizon-client-render/src/graphics.rs
+@@ -2151,7 +2151,11 @@ mod tests {
+             Graphics::parse(
+                 "workers:abc\nsky:maybe\ncullLeaves:true\nentityCulling:maybe\nleafCulling:maybe\n"
+             ),
+-            Graphics::default()
++            Graphics {
++                entity_culling: EntityCullingMode::Off,
++                leaf_culling: LeafCullingMode::Off,
++                ..Graphics::default()
++            }
+         );
+     }
+ 
+diff --git a/crates/horizon-client/src/game/modding/native_shaders.rs b/crates/horizon-client/src/game/modding/native_shaders.rs
+index a513662..3b41921 100644
+--- a/crates/horizon-client/src/game/modding/native_shaders.rs
++++ b/crates/horizon-client/src/game/modding/native_shaders.rs
+@@ -458,6 +458,7 @@ impl Game<'_> {
+         // Reconcile any due fingerprint scan BEFORE polling completions so applying a newer
+         // revision supersedes and discards a just-finished build of an older revision rather than
+         // installing it for one frame and resetting TAA history needlessly.
++        self.say_rays_are_coming();
+         if !scan_due {
+             return self.poll_native_shader_pack();
+         }
+@@ -671,6 +672,22 @@ impl Game<'_> {
+         false
+     }
+ 
++    /// Whether the ray tracing is on: this game's own pack.
++    fn picked_our_rays(&self) -> bool {
++        self.settings.horizon.shader_pack == horizon_client::graphics_ui::RAY_TRACING_PACK
++    }
++    /// The ray tracing takes seconds to get ready, while the world looks as it did: the line over
++    /// the hotbar says so meanwhile.
++    fn say_rays_are_coming(&mut self) {
++        let loading = |renderer: &horizon_client::gfx::Renderer| {
++            renderer.native_pack_loading() && renderer.shader_pack_kind().is_none()
++        };
++        if self.picked_our_rays() && self.renderer.as_ref().is_some_and(loading) {
++            let wait = Text::translate("lux.rays.preparing", &[]);
++            self.titles.set_overlay(wait, false);
++        }
++    }
++
+     fn apply_native_pack_outcome(
+         &mut self,
+         outcome: horizon_client::gfx::NativePackOutcome<NativePackJobContext, NativePackBuiltMeta>,
+@@ -703,6 +720,10 @@ impl Game<'_> {
+                     labels.join(", "),
+                     context.started.elapsed().as_millis()
+                 );
++                if self.picked_our_rays() && !context.reload {
++                    let ready = Text::translate("lux.rays.ready", &[]);
++                    self.titles.set_overlay(ready, false);
++                }
+                 if context.reload {
+                     self.system_message(Text::literal(format!(
+                         "Shader pack {} reloaded",
+diff --git a/tools/lux/name_strings.py b/tools/lux/name_strings.py
+index 9728dfc..59f34f5 100644
+--- a/tools/lux/name_strings.py
++++ b/tools/lux/name_strings.py
+@@ -38,6 +38,8 @@ CREDIT = {
+     "lux.extras.mount_hud.tooltip": "Shows your food and experience while you ride.",
+     "lux.extras.chat_history": "Longer chat history",
+     "lux.extras.chat_history.tooltip": "The chat keeps 16,384 lines to scroll back to, not 100. From the next start.",
++    "lux.rays.preparing": "Getting the ray tracing ready...",
++    "lux.rays.ready": "Ray tracing on",
+ }
+ CREDIT_PT = {
+     "horizon.get_the_game.title": "Abra o jogo pelo LuxLauncher",
+@@ -67,6 +69,8 @@ CREDIT_PT = {
+     "lux.extras.mount_hud.tooltip": "Mostra sua fome e sua experiência enquanto você cavalga.",
+     "lux.extras.chat_history": "Histórico do chat maior",
+     "lux.extras.chat_history.tooltip": "O chat guarda 16.384 linhas para rolar de volta, em vez de 100. A partir da próxima vez que abrir.",
++    "lux.rays.preparing": "Preparando o ray tracing...",
++    "lux.rays.ready": "Ray tracing ligado",
+ }
+ # "The Horizon launcher" in Portuguese, whose word order the plain replacement would garble.
+ PT = {

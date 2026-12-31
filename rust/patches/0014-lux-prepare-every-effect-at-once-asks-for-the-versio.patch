@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 07:57:11 +0000
+Subject: [PATCH 14/47] lux-prepare: every effect at once asks for the
+ version's own effects
+
+---
+ crates/lux-versions/src/content.rs | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/crates/lux-versions/src/content.rs b/crates/lux-versions/src/content.rs
+index d8b7ed8..a655bc8 100644
+--- a/crates/lux-versions/src/content.rs
++++ b/crates/lux-versions/src/content.rs
+@@ -346,6 +346,13 @@ fn advancement(theirs: &Value, mut ours: Value) -> Value {
+     } else {
+         ours["requirements"] = json!(groups);
+     }
++    // Every effect at once: the version's own list, or nobody could have them all.
++    for (name, value) in &mut criteria {
++        let effects = &theirs["criteria"][name]["conditions"]["effects"];
++        if effects.is_object() && value["conditions"]["effects"].is_object() {
++            value["conditions"]["effects"] = effects.clone();
++        }
++    }
+     ours["criteria"] = criteria.into();
+     ours
+ }

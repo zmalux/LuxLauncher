@@ -1,4 +1,0 @@
-<Solution>
-  <Project Path="LuxLauncher/LuxLauncher.csproj" />
-  <Project Path="tests/LuxLauncher.Tests/LuxLauncher.Tests.csproj" />
-</Solution>

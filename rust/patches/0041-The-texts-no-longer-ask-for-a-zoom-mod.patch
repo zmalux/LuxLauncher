@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:28:10 +0000
+Subject: [PATCH 41/47] The texts no longer ask for a zoom mod
+
+---
+ tools/lux/name_strings.py | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/tools/lux/name_strings.py b/tools/lux/name_strings.py
+index 59f34f5..d98f3d9 100644
+--- a/tools/lux/name_strings.py
++++ b/tools/lux/name_strings.py
+@@ -98,6 +98,8 @@ def main():
+         for key, text in texts.items():
+             if isinstance(text, str) and key != "horizon.plain.official" and not key.startswith("lux."):
+                 texts[key] = rename(text)
++        # The zoom is the game's own, without a mod to install.
++        texts.pop("horizon.extras.zoom_mod_install", None)
+         if path.stem in ("en_us", "pt_br", "pt_pt"):
+             texts.update(CREDIT if path.stem == "en_us" else CREDIT_PT)
+         else:

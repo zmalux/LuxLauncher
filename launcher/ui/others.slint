@@ -1,0 +1,180 @@
+import { Colors, Words, Icon, PixelBox, Corners, Picture, Section, Label, Muted, Title, Press, Button, Bare, Choice, Switch, Combo, Scroll, ListView, Field, Slider, Card, Space } from "parts.slint";
+import { Shell, Explore, FoundRow, Skin, Settings } from "data.slint";
+
+component Found inherits Rectangle {
+    in property <FoundRow> entry;
+    height: 100px;
+    PixelBox { height: 92px; y: 0; fill: Colors.card; }
+    Picture { x: 14px; y: 14px; width: 56px; height: 56px; step: 3px; source: root.entry.icon; ready: root.entry.has-icon; }
+    Text { x: 86px; y: 11px; width: min(self.preferred-width, root.width - 340px); text: root.entry.name; font-size: 16px; font-weight: 700; overflow: elide; color: link.has-hover ? Colors.pink : Colors.text; link := TouchArea { mouse-cursor: pointer; clicked => { Explore.open(root.entry.id); } } }
+    Text { x: 86px + min(name.preferred-width, root.width - 340px) + 10px; y: 13px; width: max(0px, root.width - 150px - self.x); text: root.entry.author; font-size: 14px; color: Colors.soft; overflow: elide; }
+    name := Words { visible: false; text: root.entry.name; font-size: 16px; font-weight: 700; }
+    Text { x: 86px; y: 34px; width: root.width - 226px; height: 36px; text: root.entry.summary; font-size: 13.5px; color: Colors.soft; wrap: word-wrap; overflow: elide; max-lines: 2; }
+    Text { x: 86px; y: 70px; text: root.entry.downloads; font-size: 12.5px; color: Colors.pink; }
+    Button { width: self.preferred-width; height: self.preferred-height; x: root.width - self.width - 16px; y: (92px - self.height) / 2; text: root.entry.installed ? "Instalado" : "Instalar"; label: "Instalar " + root.entry.name; enabled: !root.entry.installed && !Shell.busy; clicked => { Explore.install(root.entry.id); } }
+}
+
+export component ExplorePage inherits Rectangle {
+    property <[string]> kinds: ["Mods", "Modpacks", "Texturas", "Shaders", "Mundos"];
+    VerticalLayout {
+        padding-left: 36px;
+        padding-top: 28px;
+        padding-right: 16px;
+        spacing: 14px;
+        HorizontalLayout {
+            padding-right: 20px;
+            Title { horizontal-stretch: 1; text: "Explorar"; }
+            if Explore.sources.length > 1: Combo { width: 150px; label: "Catálogo"; model: Explore.sources; index: Explore.source; chosen(at) => { Explore.source = at; Explore.source-changed(); } }
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            for name[at] in root.kinds: Rectangle {
+                visible: at != 4 || Explore.has-worlds;
+                Choice { text: name; checked: Explore.kind == at; enabled: at != 4 || Explore.has-worlds; clicked => { Explore.kind = at; Explore.kind-changed(); } }
+            }
+        }
+        HorizontalLayout {
+            padding-right: 20px;
+            spacing: 10px;
+            Field { hint: "Buscar pelo nome"; text <=> Explore.query; accepted => { Explore.search(); } }
+            Button { icon: "search"; icon-size: 15px; side: 14px; label: "Buscar"; clicked => { Explore.search(); } }
+            Combo { width: 160px; label: "Ordem"; model: ["Mais relevantes", "Mais baixados", "Atualizados", "Mais novos"]; index: Explore.sort; chosen(at) => { Explore.sort = at; Explore.search(); } }
+            if Explore.kind != 1 && Explore.targets.length > 0: Muted { text: "Instalar em"; wrap: no-wrap; vertical-alignment: center; }
+            if Explore.kind != 1 && Explore.targets.length > 0: Combo { width: 200px; label: "Instalar em"; model: Explore.targets; index: Explore.target; chosen(at) => { Explore.target = at; Explore.target-changed(); } }
+        }
+        Muted { text: Explore.status; }
+        list := ListView {
+            content-y <=> Explore.scroll;
+            // The next page comes when the end of the list gets near.
+            property <bool> near: self.content-height > 0 && -self.content-y + self.visible-height > self.content-height - 600px;
+            changed near => { if self.near { Explore.near-end(); } }
+            changed content-height => { if self.near { Explore.near-end(); } }
+            for row in Explore.results: Rectangle { height: 100px; Found { x: 0; width: parent.width - 20px; entry: row; } }
+        }
+    }
+}
+
+export component SkinPage inherits Rectangle {
+    Scroll {
+        VerticalLayout {
+            padding: 36px;
+            padding-top: 28px;
+            spacing: 20px;
+            alignment: start;
+            Title { text: "Skin"; }
+            HorizontalLayout {
+                spacing: 34px;
+                Rectangle {
+                    width: 300px;
+                    height: 430px;
+                    horizontal-stretch: 0;
+                    background: @linear-gradient(180deg, #2C1659 0%, #63308F 80%, #8C43A3 100%);
+                    Rectangle { y: parent.height - 60px; height: 60px; background: #22113F; }
+                    Rectangle { y: parent.height - 60px; height: 6px; background: #7C4BC4; }
+                    if Skin.has-preview: Image { x: 62px; y: 34px; width: 176px; height: 352px; source: Skin.preview; image-rendering: pixelated; }
+                    if !Skin.has-preview: VerticalLayout {
+                        alignment: center;
+                        padding: 30px;
+                        spacing: 16px;
+                        HorizontalLayout { alignment: center; Icon { name: "shirt"; size: 60px; tone: Colors.pink; } }
+                        Words { text: "Escolha uma skin para ver como ela fica."; horizontal-alignment: center; wrap: word-wrap; font-size: 14px; }
+                    }
+                    Corners { }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    horizontal-stretch: 1;
+                    spacing: 10px;
+                    Section { text: "Arquivo da skin"; }
+                    Muted { text: Skin.file; }
+                    HorizontalLayout { alignment: start; Button { text: "Escolher arquivo"; clicked => { Skin.choose(); } } }
+                    Space { size: 14px; }
+                    Section { text: "Braços"; }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Choice { text: "Clássicos"; checked: !Skin.slim; clicked => { Skin.arms(false); } }
+                        Choice { text: "Finos"; checked: Skin.slim; enabled: Skin.can-slim; clicked => { Skin.arms(true); } }
+                    }
+                    Space { size: 14px; }
+                    Section { text: Skin.title; }
+                    Muted { text: Skin.text; }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 10px;
+                        if Skin.asks-target: Combo { width: 230px; label: "Instalação que recebe a skin"; model: Skin.targets; index: Skin.target; chosen(at) => { Skin.target = at; } }
+                        Button { primary: true; text: "Usar esta skin"; enabled: Skin.ready && !Shell.busy; clicked => { Skin.apply(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    Scroll {
+        HorizontalLayout {
+            alignment: start;
+            VerticalLayout {
+                width: min(820px, root.width - 10px);
+                padding: 36px;
+                padding-top: 28px;
+                spacing: 12px;
+                alignment: start;
+                Title { text: "Ajustes"; }
+                Space { size: 2px; }
+                Card {
+                    spacing: 8px;
+                    Section { text: "Jogo"; }
+                    Space { size: 2px; }
+                    HorizontalLayout {
+                        Words { horizontal-stretch: 1; text: "Memória para o jogo"; font-size: 14px; }
+                        Text { text: Settings.memory-text; font-size: 14px; font-weight: 700; color: Colors.pink; }
+                    }
+                    Slider { label: "Memória para o jogo"; minimum: 1024; maximum: Settings.most-memory; step: 512; value <=> Settings.memory; changed => { Settings.save(); } }
+                    Muted { text: Settings.memory-hint; font-size: 12.5px; }
+                    Space { size: 4px; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Words { horizontal-stretch: 1; text: "Tamanho da janela"; font-size: 14px; vertical-alignment: center; }
+                        Field { horizontal-stretch: 0; width: 100px; label: "Largura"; limit: 4; text <=> Settings.width; done => { Settings.save(); } }
+                        Words { text: "×"; font-size: 14px; vertical-alignment: center; }
+                        Field { horizontal-stretch: 0; width: 100px; label: "Altura"; limit: 4; text <=> Settings.height; done => { Settings.save(); } }
+                    }
+                    Space { size: 2px; }
+                    Switch { text: "Abrir em tela cheia"; checked: Settings.full-screen; clicked => { Settings.full-screen = !Settings.full-screen; Settings.save(); } }
+                    Space { size: 2px; }
+                    HorizontalLayout {
+                        Words { horizontal-stretch: 1; text: "Enquanto eu jogo, o launcher deve"; font-size: 14px; vertical-alignment: center; }
+                        Combo { width: 220px; label: "Launcher durante o jogo"; model: ["Minimizar", "Continuar aberto", "Sumir até o jogo fechar"]; index: Settings.while-playing; chosen(at) => { Settings.while-playing = at; Settings.save(); } }
+                    }
+                    Space { size: 2px; }
+                    Words { text: "Argumentos do Java"; font-size: 14px; }
+                    Field { label: "Argumentos do Java"; hint: "Deixe vazio se não souber o que colocar"; text <=> Settings.java; done => { Settings.save(); } }
+                }
+                Card {
+                    spacing: 10px;
+                    Section { text: "Discord"; }
+                    Switch { text: "Mostrar no meu perfil o que estou jogando"; checked: Settings.discord; clicked => { Settings.discord = !Settings.discord; Settings.save(); } }
+                    Muted { text: Settings.discord-status; font-size: 12.5px; }
+                }
+                Card {
+                    spacing: 14px;
+                    Section { text: "Launcher"; }
+                    Switch { text: "Animar o cenário da página Jogar"; checked: Settings.animate; clicked => { Settings.animate = !Settings.animate; Settings.save(); } }
+                    Switch { text: "Mostrar a animação ao abrir"; checked: Settings.opening; clicked => { Settings.opening = !Settings.opening; Settings.save(); } }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 10px;
+                        Button { text: "Abrir pasta de dados"; clicked => { Settings.open-data(); } }
+                        if Settings.has-legacy: Button { text: "Trazer dados do KoshLauncher"; enabled: !Shell.busy; clicked => { Settings.import(); } }
+                        Button { text: "Ver no GitHub"; clicked => { Settings.open-site(); } }
+                    }
+                    Muted { text: Settings.about; font-size: 12.5px; }
+                    HorizontalLayout { alignment: start; about := Press { width: 200px; height: 18px; label: "Feito com Slint"; clicked => { Shell.open-link("https://slint.dev"); } Text { x: 0; text: "Telas feitas com Slint (slint.dev)"; font-size: 12.5px; color: about.hover ? Colors.pink : Colors.soft; } } }
+                }
+            }
+        }
+    }
+}

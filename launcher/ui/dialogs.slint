@@ -1,0 +1,185 @@
+import { Colors, Words, Icon, PixelBox, Section, Label, Muted, Title, Press, Button, Bare, Choice, Switch, Combo, Scroll, ListView, Field, Space } from "parts.slint";
+import { Shell, Dialog, Accounts, AccountRow, New, VersionRow, Export, Confirm, Import } from "data.slint";
+
+component AccountLine inherits HorizontalLayout {
+    in property <AccountRow> entry;
+    spacing: 6px;
+    one := Press {
+        horizontal-stretch: 1;
+        height: 46px;
+        label: root.entry.name;
+        clicked => { Accounts.select(root.entry.id); }
+        PixelBox { fill: one.hover ? Colors.quiet-hover : Colors.quiet; edge: #180C30; depth: 4px; }
+        Icon { x: 15px; y: 12px; size: 18px; name: "user"; }
+        Words { x: 46px; y: 0; height: 42px; width: parent.width - 90px; text: root.entry.name; font-size: 14px; font-weight: 700; vertical-alignment: center; overflow: elide; }
+        if root.entry.current: Icon { x: parent.width - 32px; y: 13px; size: 16px; name: "check"; tone: Colors.pink; }
+    }
+    VerticalLayout { alignment: center; Bare { text: "Sair"; label: "Sair da conta " + root.entry.name; clicked => { Accounts.sign-out(root.entry.id); } } }
+}
+
+export component AccountsDialog inherits VerticalLayout {
+    width: 480px;
+    spacing: 10px;
+    alignment: start;
+    HorizontalLayout {
+        Title { horizontal-stretch: 1; text: "Quem vai jogar?"; font-size: 22px; vertical-alignment: center; }
+        Bare { icon: "close"; icon-size: 11px; label: "Fechar"; clicked => { Shell.close-dialog(); } }
+    }
+    for row in Accounts.rows: AccountLine { entry: row; }
+    Button { primary: true; above: 12px; text: Accounts.rows.length == 0 ? "Entrar com a Microsoft" : "Adicionar outra conta"; enabled: !Accounts.signing-in; clicked => { Accounts.sign-in(); } }
+    Muted { text: Accounts.status; }
+    Space { size: 4px; }
+    Rectangle { height: 2px; background: Colors.line; }
+    Space { size: 2px; }
+    Section { text: "Jogar offline"; }
+    Muted { text: "Para mundos neste PC. Servidores oficiais e Realms pedem a conta Microsoft."; }
+    HorizontalLayout {
+        spacing: 10px;
+        Field { hint: "Seu nick"; label: "Nick offline"; limit: 16; text <=> Accounts.nickname; accepted => { Accounts.play-offline(); } }
+        Button { text: "Usar este nick"; clicked => { Accounts.play-offline(); } }
+    }
+}
+
+component VersionLine inherits Press {
+    in property <VersionRow> entry;
+    in property <bool> current;
+    height: 36px;
+    label: root.entry.id;
+    PixelBox { fill: root.current ? Colors.lilac : root.hover ? Colors.quiet : transparent; step: 2px; }
+    Text { x: 12px; width: parent.width - 110px; height: 100%; text: root.entry.id; font-size: 14px; font-weight: 600; color: root.current ? Colors.ink : Colors.text; vertical-alignment: center; overflow: elide; }
+    Text { x: parent.width - self.width - 12px; height: 100%; text: root.entry.date; font-size: 12.5px; color: root.current ? Colors.ink : Colors.soft; vertical-alignment: center; }
+}
+
+export component NewDialog inherits VerticalLayout {
+    width: 640px;
+    spacing: 18px;
+    alignment: start;
+    Title { text: New.heading; font-size: 22px; }
+    HorizontalLayout {
+        spacing: 22px;
+        VerticalLayout {
+            width: 300px;
+            spacing: 8px;
+            Label { text: "Versão do Minecraft"; }
+            Field { hint: "Buscar versão"; text <=> New.filter; edited => { New.filtered(); } }
+            ListView {
+                height: 330px;
+                content-y <=> New.scroll;
+                for row[at] in New.versions: Rectangle { height: 36px; VersionLine { x: 0; width: parent.width - 14px; entry: row; current: at == New.version; clicked => { New.choose-version(at); } } }
+            }
+        }
+        VerticalLayout {
+            width: 318px;
+            alignment: start;
+            spacing: 8px;
+            Label { text: "Mostrar"; }
+            Combo { label: "Tipo de versão"; model: ["Versões estáveis", "Snapshots", "Betas antigas", "Alphas antigas"]; index: New.channel; chosen(at) => { New.channel = at; New.filtered(); } }
+            Space { size: 4px; }
+            Label { text: "Mods"; }
+            FlexboxLayout {
+                spacing: 8px;
+                for row[at] in New.loaders: Choice { text: row.text; checked: at == New.loader; enabled: row.available; clicked => { New.choose-loader(at); } }
+            }
+            if New.status != "": Muted { text: New.status; font-size: 12.5px; }
+            if New.hint != "": Muted { text: New.hint; font-size: 12.5px; }
+            if New.is-optifine: Combo { label: "Edição do OptiFine"; model: New.optifine; index: New.optifine-index; chosen(at) => { New.optifine-index = at; } }
+            if New.is-optifine: HorizontalLayout { alignment: start; Bare { pad: 5px; text: "Já tenho o .jar do OptiFine"; clicked => { New.local-optifine(); } } }
+            if New.asks-name: Space { size: 4px; }
+            if New.asks-name: Label { text: "Nome"; }
+            if New.asks-name: Field { label: "Nome da instalação"; limit: 40; text <=> New.name; edited => { New.name-edited(); } }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 10px;
+        Button { text: "Voltar"; clicked => { Shell.close-dialog(); } }
+        Button { primary: true; text: New.action; enabled: New.ready; clicked => { New.accept(); } }
+    }
+}
+
+export component ExportDialog inherits VerticalLayout {
+    width: 560px;
+    spacing: 8px;
+    alignment: start;
+    Title { text: "Exportar modpack"; font-size: 22px; }
+    Muted { text: "Gera um arquivo .mrpack, que abre no LuxLauncher, no app do Modrinth e em outros launchers."; }
+    Space { size: 4px; }
+    HorizontalLayout {
+        spacing: 14px;
+        VerticalLayout { horizontal-stretch: 1; spacing: 7px; Label { text: "Nome do modpack"; } Field { label: "Nome do modpack"; limit: 64; text <=> Export.name; } }
+        VerticalLayout { width: 130px; spacing: 7px; Label { text: "Versão"; } Field { label: "Versão do modpack"; limit: 32; text <=> Export.version; } }
+    }
+    Space { size: 2px; }
+    Label { text: "Descrição"; }
+    Field { hint: "Opcional"; label: "Descrição"; limit: 256; text <=> Export.summary; }
+    Space { size: 2px; }
+    Label { text: "O que vai no modpack"; }
+    if Export.parts.length > 0: ListView {
+        height: min(210px, Export.parts.length * 36px);
+        for part[at] in Export.parts: Rectangle { height: 36px; Switch { x: 6px; width: parent.width - 24px; y: 6px; text: part.text; checked: part.chosen; clicked => { Export.toggle(at); } } }
+    }
+    if Export.parts.length == 0: Muted { text: "Esta instalação ainda está vazia. Adicione mods antes de exportar."; }
+    Space { size: 6px; }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 10px;
+        Button { text: "Voltar"; clicked => { Shell.close-dialog(); } }
+        Button { primary: true; text: "Exportar"; enabled: Export.parts.length > 0; clicked => { Export.accept(); } }
+    }
+}
+
+export component AskDialog inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    in property <string> no: "Voltar";
+    in property <string> yes;
+    callback accept();
+    callback refuse();
+    width: 460px;
+    spacing: 12px;
+    alignment: start;
+    Title { text: root.title; font-size: 22px; wrap: word-wrap; }
+    Muted { text: root.text; }
+    Space { size: 4px; }
+    HorizontalLayout {
+        alignment: end;
+        spacing: 10px;
+        Button { text: root.no; clicked => { root.refuse(); } }
+        Button { primary: true; text: root.yes; clicked => { root.accept(); } }
+    }
+}
+
+export component Dialogs inherits Rectangle {
+    TouchArea { }
+    // Takes the keyboard, so Esc closes the dialog before anything in it is touched.
+    keys := FocusScope { focus-on-click: false; focus-on-tab-navigation: false; init => { self.focus(); } }
+    Rectangle { background: #0E071CCC; }
+    box := PixelBox {
+        x: (parent.width - self.width) / 2;
+        y: max(4px, (parent.height - self.height) / 2);
+        width: inside.preferred-width;
+        height: inside.preferred-height;
+        fill: Colors.card;
+        stroke: Colors.line-strong;
+        thickness: 2px;
+        step: 4px;
+        inside := HorizontalLayout {
+            padding-left: 28px;
+            padding-right: 28px;
+            padding-top: 24px;
+            padding-bottom: 24px;
+            if Shell.dialog == Dialog.accounts: AccountsDialog { }
+            if Shell.dialog == Dialog.new: NewDialog { }
+            if Shell.dialog == Dialog.export: ExportDialog { }
+            if Shell.dialog == Dialog.confirm: AskDialog { title: Confirm.title; text: Confirm.text; yes: Confirm.action; accept => { Confirm.accept(); } refuse => { Shell.close-dialog(); } }
+            if Shell.dialog == Dialog.import: AskDialog {
+                title: "Trazer tudo do KoshLauncher?";
+                text: "Encontrei seus mundos, mods e contas do KoshLauncher neste PC. Posso copiar para o LuxLauncher. A pasta antiga continua como está, então você precisa de espaço para as duas.";
+                no: "Agora não";
+                yes: "Copiar";
+                accept => { Import.accept(); }
+                refuse => { Import.later(); }
+            }
+        }
+    }
+}

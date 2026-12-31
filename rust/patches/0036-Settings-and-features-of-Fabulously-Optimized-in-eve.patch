@@ -1,0 +1,1147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 18:20:51 +0000
+Subject: [PATCH 36/47] Settings and features of Fabulously Optimized in every
+ version, and less of the processor
+
+---
+ crates/horizon-client-render/src/extras.rs    | 170 ++++++++++++++++--
+ crates/horizon-client-render/src/extras_ui.rs |  10 +-
+ crates/horizon-client-render/src/graphics.rs  |  59 ++++--
+ .../horizon-client-render/src/graphics_ui.rs  |  43 +++--
+ .../horizon-client-render/src/options_ui.rs   |  10 +-
+ .../src/options_ui/layout.rs                  |   2 +
+ crates/horizon-client-render/src/settings.rs  |  11 +-
+ .../src/settings/tests.rs                     |   2 +-
+ crates/horizon-client/src/game.rs             |   3 +
+ .../horizon-client/src/game/interface/chat.rs |  10 +-
+ .../src/game/interface/dynamic_lights.rs      |   2 -
+ .../src/game/interface/extras.rs              |  44 ++++-
+ .../horizon-client/src/game/interface/fov.rs  |   5 +-
+ .../horizon-client/src/game/interface/hud.rs  |  13 ++
+ .../src/game/interface/options.rs             |  10 ++
+ .../src/game/interface/player_hooks.rs        |   4 +-
+ .../src/game/interface/pointer_capture.rs     |  12 +-
+ .../src/game/interface/shader_pack_toggle.rs  |   5 -
+ .../src/game/world/packs/mod.rs               |   6 +-
+ crates/horizon-threads/src/lib.rs             |  12 +-
+ crates/horizon-threads/src/tests.rs           |  12 +-
+ 21 files changed, 355 insertions(+), 90 deletions(-)
+
+diff --git a/crates/horizon-client-render/src/extras.rs b/crates/horizon-client-render/src/extras.rs
+index a7098ee..5961c50 100644
+--- a/crates/horizon-client-render/src/extras.rs
++++ b/crates/horizon-client-render/src/extras.rs
+@@ -9,6 +9,12 @@ use std::{collections::VecDeque, fs, path::Path};
+ pub const FILE: &str = "horizon-extras.txt";
+ /// The name the options screen uses while the shader pack toggle key waits for a key.
+ pub const SHADER_PACK_KEY: &str = "horizon.shader_pack";
++/// The zoom's key, as the options screen names it.
++pub const ZOOM_KEY: &str = "lux.zoom";
++/// What this game turns on by itself, by number: a file without this line was written before, with
++/// everything off as it came.
++const DEFAULTS_LINE: &str = "luxDefaults";
++const DEFAULTS: u32 = 1;
+ /// The 3D skin layers line, here and in the `options.txt` that held it first.
+ const SKIN_LAYERS_KEY: &str = "threeDSkinLayers";
+ /// The emote wheel's key, here and in the `key_key.emote` line #10092 wrote to `options.txt`.
+@@ -246,6 +252,12 @@ pub struct Extras {
+     /// runs backwards (`macos_shift_hotbar_scroll::adjusted_wheel`). Off by default, the scroll is
+     /// vanilla's.
+     pub macos_shift_hotbar_scroll_fix: bool,
++    /// Few frames while another window is in front.
++    pub dynamic_fps: bool,
++    /// Food and experience stay in view on a mount.
++    pub better_mount_hud: bool,
++    /// The chat keeps far more lines than the hundred it had.
++    pub more_chat_history: bool,
+     /// The PvP & HUD page's options (`pvp`).
+     pub pvp: crate::pvp::Pvp,
+ }
+@@ -253,11 +265,11 @@ impl Default for Extras {
+     fn default() -> Self {
+         Self {
+             pack_browser: false,
+-            better_grass: BetterGrassMode::Auto,
++            better_grass: BetterGrassMode::Fancy,
+             fullbright: false,
+-            dynamic_lights: false,
+-            zoom: false,
+-            zoom_key: "key.keyboard.z".into(),
++            dynamic_lights: true,
++            zoom: true,
++            zoom_key: "key.keyboard.c".into(),
+             zoom_level: 4,
+             zoom_smooth: true,
+             zoom_sensitivity: true,
+@@ -300,6 +312,9 @@ impl Default for Extras {
+             music_page: false,
+             three_d_skin_layers: false,
+             macos_shift_hotbar_scroll_fix: false,
++            dynamic_fps: true,
++            better_mount_hud: true,
++            more_chat_history: true,
+             pvp: Default::default(),
+         }
+     }
+@@ -494,6 +509,9 @@ impl Extras {
+                 "macosShiftHotbarScrollFix" => {
+                     e.macos_shift_hotbar_scroll_fix = flag(e.macos_shift_hotbar_scroll_fix)
+                 }
++                "dynamicFps" => e.dynamic_fps = flag(e.dynamic_fps),
++                "betterMountHud" => e.better_mount_hud = flag(e.better_mount_hud),
++                "moreChatHistory" => e.more_chat_history = flag(e.more_chat_history),
+                 key => {
+                     e.pvp.parse_line(key, value);
+                 }
+@@ -568,6 +586,16 @@ impl Extras {
+         text.push_str(&format!("{FULLBRIGHT_KEY}:{}\n", self.fullbright_key));
+         text.push_str(&format!("shaderPackKey:{}\n", self.shader_pack_key));
+         text.push_str(&format!("lastShaderPack:{}\n", self.last_shader_pack));
++        text.push_str(&format!("dynamicFps:{}\n", bool_text(self.dynamic_fps)));
++        text.push_str(&format!(
++            "betterMountHud:{}\n",
++            bool_text(self.better_mount_hud)
++        ));
++        text.push_str(&format!(
++            "moreChatHistory:{}\n",
++            bool_text(self.more_chat_history)
++        ));
++        text.push_str(&format!("{DEFAULTS_LINE}:{DEFAULTS}\n"));
+         self.pvp.serialize(&mut text);
+         text
+     }
+@@ -620,11 +648,29 @@ impl Extras {
+         let mut lines = options_txt.lines().filter_map(|l| l.split_once(':'));
+         lines.any(|(key, _)| OLD.contains(&key.trim()))
+     }
++    /// Whether the file `own` was written before this game had anything on by itself.
++    pub fn from_before(own: &str) -> bool {
++        !own.is_empty() && !own.lines().any(|line| line.starts_with(DEFAULTS_LINE))
++    }
++    /// Turns on what this game has on by itself where `own`, the file as it was, is from before.
++    pub fn turn_on_defaults(&mut self, own: &str) {
++        if !Self::from_before(own) {
++            return;
++        }
++        let new = Self::default();
++        self.dynamic_lights = true;
++        self.zoom = true;
++        self.zoom_key = new.zoom_key;
++        if self.better_grass == BetterGrassMode::Auto {
++            self.better_grass = new.better_grass;
++        }
++    }
+     /// Binds an extra key `name` (`SHADER_PACK_KEY`, `HUD_EDITOR_KEY`); false for
+     /// another name (a vanilla mapping).
+     pub fn set_key(&mut self, name: &str, value: String) -> bool {
+         match name {
+             SHADER_PACK_KEY => self.shader_pack_key = value,
++            ZOOM_KEY => self.zoom_key = value,
+             crate::pvp::HUD_EDITOR_KEY => self.pvp.editor_key = value,
+             _ => return false,
+         }
+@@ -758,6 +804,15 @@ pub enum Item {
+     SpyglassPolarLook,
+     /// Plans finer far-terrain (LOD) tiles inside an active zoom cone.
+     LodZoomDetail,
++    /// The view comes closer while its key is held.
++    Zoom,
++    ZoomKey,
++    ZoomLevel,
++    ZoomSmooth,
++    ZoomSensitivity,
++    DynamicFps,
++    BetterMountHud,
++    MoreChatHistory,
+     Fullbright,
+     DynamicLights,
+     HideBlockParticles,
+@@ -800,13 +855,21 @@ pub fn rows() -> Vec<Result<Item, &'static str>> {
+ pub(crate) fn rows_for(pack_browser_available: bool) -> Vec<Result<Item, &'static str>> {
+     use Item::*;
+     let mut out = vec![
++        Err("horizon.extras.zoom"),
++        Ok(Zoom),
++        Ok(ZoomKey),
++        Ok(ZoomLevel),
++        Ok(ZoomSmooth),
++        Ok(ZoomSensitivity),
+         Err("horizon.extras.header.look"),
++        Ok(BetterMountHud),
+         Ok(SpyglassPolarLook),
+         // The own name tag's row (horizon-name-tag, a section: `horizon_hooks::pages`).
+         Err("horizon.extras.header.third_person"),
+         Err("horizon.pages.shader_packs"),
+         Ok(ShaderPackKey),
+         Err("horizon.extras.header.chat"),
++        Ok(MoreChatHistory),
+         Ok(ChatAnimation),
+         Ok(ChatIndicator),
+         // Chunk pregeneration's row (horizon-pregen, a section).
+@@ -831,6 +894,14 @@ impl Item {
+         match self {
+             Item::SpyglassPolarLook => "horizon.extras.spyglass_polar_look",
+             Item::LodZoomDetail => "horizon.extras.lod_zoom_detail",
++            Item::Zoom => "horizon.extras.zoom",
++            Item::ZoomKey => "lux.extras.zoom_key",
++            Item::ZoomLevel => "lux.extras.zoom_level",
++            Item::ZoomSmooth => "lux.extras.zoom_smooth",
++            Item::ZoomSensitivity => "lux.extras.zoom_sensitivity",
++            Item::DynamicFps => "lux.extras.dynamic_fps",
++            Item::BetterMountHud => "lux.extras.mount_hud",
++            Item::MoreChatHistory => "lux.extras.chat_history",
+             Item::Fullbright => "horizon.extras.fullbright",
+             Item::DynamicLights => "horizon.extras.dynamic_lights",
+             Item::HideBlockParticles => "horizon.extras.hide_block_particles",
+@@ -856,6 +927,14 @@ impl Item {
+         match self {
+             Item::SpyglassPolarLook => "horizon.extras.spyglass_polar_look.tooltip",
+             Item::LodZoomDetail => "horizon.extras.lod_zoom_detail.tooltip",
++            Item::Zoom => "lux.extras.zoom.tooltip",
++            Item::ZoomKey => "lux.extras.zoom_key.tooltip",
++            Item::ZoomLevel => "lux.extras.zoom_level.tooltip",
++            Item::ZoomSmooth => "lux.extras.zoom_smooth.tooltip",
++            Item::ZoomSensitivity => "lux.extras.zoom_sensitivity.tooltip",
++            Item::DynamicFps => "lux.extras.dynamic_fps.tooltip",
++            Item::BetterMountHud => "lux.extras.mount_hud.tooltip",
++            Item::MoreChatHistory => "lux.extras.chat_history.tooltip",
+             Item::Fullbright => "horizon.extras.fullbright.tooltip",
+             Item::DynamicLights => "horizon.extras.dynamic_lights.tooltip",
+             Item::HideBlockParticles => "horizon.extras.hide_block_particles.tooltip",
+@@ -890,6 +969,14 @@ impl Item {
+         match self {
+             Item::SpyglassPolarLook => "Spyglass look at the poles",
+             Item::LodZoomDetail => "LOD zoom detail",
++            Item::Zoom => "Zoom",
++            Item::ZoomKey => "Zoom key",
++            Item::ZoomLevel => "Zoom strength",
++            Item::ZoomSmooth => "Smooth zoom",
++            Item::ZoomSensitivity => "Slower mouse while zoomed",
++            Item::DynamicFps => "Dynamic FPS",
++            Item::BetterMountHud => "Better mount HUD",
++            Item::MoreChatHistory => "Longer chat history",
+             Item::Fullbright => "Fullbright",
+             Item::DynamicLights => "Dynamic lights",
+             Item::HideBlockParticles => "Hide block-break particles",
+@@ -916,7 +1003,9 @@ impl Item {
+         Some(match self {
+             UiSoundReserve => return None,
+             ChatIndicator => ChatAnimation,
++            ZoomKey | ZoomLevel | ZoomSmooth | ZoomSensitivity => Zoom,
+             Pvp(o) => return o.parent().map(Pvp),
++            Zoom | DynamicFps | BetterMountHud | MoreChatHistory => return None,
+             Fullbright | DynamicLights | HideBlockParticles | ShaderPackKey | AutoReconnect
+             | NoAi | AgentControl | ReproKeys | Splitscreen | ChatAnimation
+             | WheelCyclesSettings | MusicPage | PackBrowser | TitleBannerMode | ReloadAnimation
+@@ -934,6 +1023,18 @@ impl Item {
+             Item::LodZoomDetail => {
+                 "Refines distant terrain tiles inside a spyglass or zoom view while zoomed. Uses extra far-terrain tiles while zooming and releases them afterward."
+             }
++            Item::Zoom => {
++                "Hold the key to see far away closer. The mouse wheel makes it stronger or weaker."
++            }
++            Item::ZoomKey => "The key to hold. Click, then press a key; Escape unbinds it.",
++            Item::ZoomLevel => "How many times closer the zoom starts.",
++            Item::ZoomSmooth => "The view glides in and out instead of jumping.",
++            Item::ZoomSensitivity => "The mouse turns the view slower while zoomed, to aim well.",
++            Item::DynamicFps => {
++                "Few frames while another window is in front, so the game leaves the computer to it."
++            }
++            Item::BetterMountHud => "Shows your food and experience while you ride.",
++            Item::MoreChatHistory => "The chat keeps 16,384 lines to scroll back to, not 100.",
+             Item::Fullbright => "Show blocks and entities at full light, even in dark areas.",
+             Item::DynamicLights => {
+                 "Torches and other light sources held, dropped or on fire light the blocks around them."
+@@ -994,7 +1095,8 @@ impl Item {
+             Item::DynamicLights => Some(Cost::Low),
+             Item::LodZoomDetail => Some(Cost::Low),
+             Item::ChatAnimation => Some(Cost::None),
+-            Item::HideBlockParticles
++            Item::DynamicFps
++            | Item::HideBlockParticles
+             | Item::AutoReconnect
+             | Item::Splitscreen
+             | Item::WheelCyclesSettings
+@@ -1010,6 +1112,12 @@ impl Item {
+         Some(match self {
+             Item::SpyglassPolarLook => e.spyglass_polar_look,
+             Item::LodZoomDetail => e.lod_zoom_detail,
++            Item::Zoom => e.zoom,
++            Item::ZoomSmooth => e.zoom_smooth,
++            Item::ZoomSensitivity => e.zoom_sensitivity,
++            Item::DynamicFps => e.dynamic_fps,
++            Item::BetterMountHud => e.better_mount_hud,
++            Item::MoreChatHistory => e.more_chat_history,
+             Item::Fullbright => e.fullbright,
+             Item::DynamicLights => e.dynamic_lights,
+             Item::HideBlockParticles => e.hide_block_particles,
+@@ -1026,13 +1134,17 @@ impl Item {
+             Item::PackBrowser => e.pack_browser,
+             Item::ReloadAnimation => e.reload_animation,
+             Item::Pvp(o) => return o.switch(&e.pvp),
+-            Item::ShaderPackKey | Item::TitleBannerMode => return None,
++            Item::ShaderPackKey | Item::TitleBannerMode | Item::ZoomKey | Item::ZoomLevel => {
++                return None;
++            }
+         })
+     }
+     /// The value of the other items, as their button shows it.
+     pub fn value(self, e: &Extras) -> String {
+         match self {
+             Item::ShaderPackKey => crate::keybinds::display_name(&e.shader_pack_key).plain(),
++            Item::ZoomKey => crate::keybinds::display_name(&e.zoom_key).plain(),
++            Item::ZoomLevel => format!("{}×", e.zoom_level),
+             Item::TitleBannerMode => e.title_banner_mode.label(),
+             Item::Pvp(o) if o.switch(&e.pvp).is_none() => o.value(&e.pvp).unwrap_or_default(),
+             other => match other.switch(e) {
+@@ -1047,6 +1159,20 @@ impl Item {
+         match self {
+             Item::SpyglassPolarLook => e.spyglass_polar_look = !e.spyglass_polar_look,
+             Item::LodZoomDetail => e.lod_zoom_detail = !e.lod_zoom_detail,
++            Item::Zoom => e.zoom = !e.zoom,
++            Item::ZoomLevel => {
++                e.zoom_level = match (e.zoom_level, back) {
++                    (..=2, true) => 10,
++                    (10.., false) => 2,
++                    (level, true) => level - 1,
++                    (level, false) => level + 1,
++                }
++            }
++            Item::ZoomSmooth => e.zoom_smooth = !e.zoom_smooth,
++            Item::ZoomSensitivity => e.zoom_sensitivity = !e.zoom_sensitivity,
++            Item::DynamicFps => e.dynamic_fps = !e.dynamic_fps,
++            Item::BetterMountHud => e.better_mount_hud = !e.better_mount_hud,
++            Item::MoreChatHistory => e.more_chat_history = !e.more_chat_history,
+             Item::Fullbright => e.fullbright = !e.fullbright,
+             Item::DynamicLights => e.dynamic_lights = !e.dynamic_lights,
+             Item::HideBlockParticles => e.hide_block_particles = !e.hide_block_particles,
+@@ -1064,13 +1190,14 @@ impl Item {
+             Item::TitleBannerMode => e.title_banner_mode = e.title_banner_mode.step(back),
+             Item::ReloadAnimation => e.reload_animation = !e.reload_animation,
+             Item::Pvp(o) => o.cycle(&mut e.pvp, back),
+-            Item::ShaderPackKey => {}
++            Item::ShaderPackKey | Item::ZoomKey => {}
+         }
+     }
+     /// The key name the options screen waits on for a key item.
+     pub fn key_name(self) -> Option<&'static str> {
+         match self {
+             Item::ShaderPackKey => Some(SHADER_PACK_KEY),
++            Item::ZoomKey => Some(ZOOM_KEY),
+             Item::Pvp(crate::pvp::Opt::HudEditorKey) => Some(crate::pvp::HUD_EDITOR_KEY),
+             _ => None,
+         }
+@@ -1159,10 +1286,27 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn everything_is_off_by_default_and_round_trips() {
++    fn a_file_from_before_gets_what_is_on_by_itself_once() {
++        let old = "betterGrass:auto\ndynamicLights:false\nzoom:false\nzoomKey:key.keyboard.z\n";
++        let mut e = Extras::parse(old);
++        assert!(!e.zoom);
++        e.turn_on_defaults(old);
++        assert!(e.zoom && e.dynamic_lights && e.dynamic_fps);
++        assert_eq!(e.better_grass, BetterGrassMode::Fancy);
++        assert_eq!(e.zoom_key, "key.keyboard.c");
++        // Turned off after that, it stays off.
++        e.zoom = false;
++        let now = e.serialize();
++        let mut again = Extras::parse(&now);
++        again.turn_on_defaults(&now);
++        assert_eq!(again, e);
++    }
++
++    #[test]
++    fn the_useful_is_on_by_default_and_everything_round_trips() {
+         let d = Extras::default();
+-        assert!(!d.fullbright && !d.dynamic_lights);
+-        assert!(!d.zoom && !d.fps && !d.keystrokes && !d.minimap && !d.auto_reconnect);
++        assert!(!d.fullbright && d.dynamic_lights);
++        assert!(d.zoom && !d.fps && !d.keystrokes && !d.minimap && !d.auto_reconnect);
+         assert!(!d.ui_sound_reserve);
+         assert!(!d.hide_block_particles);
+         assert!(!d.music_page && d.music_off.is_empty());
+@@ -1175,7 +1319,7 @@ mod tests {
+         Item::Fullbright.cycle(&mut e, false);
+         assert_eq!(Item::Fullbright.switch(&e), Some(true));
+         Item::DynamicLights.cycle(&mut e, false);
+-        assert_eq!(Item::DynamicLights.switch(&e), Some(true));
++        assert_eq!(Item::DynamicLights.switch(&e), Some(false));
+         assert_eq!(Extras::parse(&e.serialize()), e);
+         e.zoom = true;
+         e.zoom_key = "key.keyboard.c".into();
+@@ -1251,10 +1395,10 @@ mod tests {
+         let e = Extras::parse(
+             "zoom:maybe\nzoomLevel:99\nfpsCorner:middle\nzoomKey:z\nshaderPackKey:k\nnoise",
+         );
+-        assert!(!e.zoom);
++        assert!(e.zoom);
+         assert_eq!(e.zoom_level, 10);
+         assert_eq!(e.fps_corner, Corner::TopLeft);
+-        assert_eq!(e.zoom_key, "key.keyboard.z");
++        assert_eq!(e.zoom_key, "key.keyboard.c");
+         assert_eq!(e.shader_pack_key, "key.keyboard.k");
+     }
+ 
+diff --git a/crates/horizon-client-render/src/extras_ui.rs b/crates/horizon-client-render/src/extras_ui.rs
+index 9e5794c..cea37ef 100644
+--- a/crates/horizon-client-render/src/extras_ui.rs
++++ b/crates/horizon-client-render/src/extras_ui.rs
+@@ -18,7 +18,6 @@ const ABOUT: &str = "horizon.pages.extras.tooltip";
+ /// The group of the mod that replaced an extra.
+ const MODS: &str = "horizon.pages.mods";
+ const ZOOM: &str = "horizon.extras.zoom";
+-const ZOOM_INSTALL: &str = "horizon.extras.zoom_mod_install";
+ const MOD_SETTINGS: &str = "horizon.mods.settings";
+ /// Its descriptions run long, as tooltips they were: most need more than two lines.
+ const NOTE_LINES: usize = 5;
+@@ -33,9 +32,6 @@ pub(crate) enum ExtraRow {
+     Zoom(usize),
+     /// Its own settings page.
+     ZoomSettings(usize),
+-    /// It isn't installed: where to get it. A note, not a button: Options > Mods already has the
+-    /// one way into the Mods page (`every_setting_and_page_is_reached_from_one_place`).
+-    ZoomInstall,
+     /// Row `.1` of the section registered page `.0` adds (`Place::Extras`).
+     Added(usize, usize),
+ }
+@@ -224,8 +220,7 @@ fn zoom_rows(s: &Settings) -> Vec<Row<ExtraRow>> {
+         .iter()
+         .position(|m| m.id == ZOOM_ID && m.native.is_some());
+     let Some(i) = found else {
+-        let note = Row::new(ExtraRow::ZoomInstall, lang::get(ZOOM_INSTALL), Value::Note);
+-        return vec![note.live(false)];
++        return Vec::new();
+     };
+     let about = installed[i].problem.as_ref();
+     let about = about.unwrap_or(&installed[i].description).clone();
+@@ -302,7 +297,6 @@ impl Screen for ExtrasScreen {
+                 Output::Push(Page::NativeMod(i)),
+                 Output::Event(Event::NativeSettings(i)),
+             ],
+-            ExtraRow::ZoomInstall => Vec::new(),
+             ExtraRow::Added(page, r) => {
+                 act(page, r, if back { Act::PressBack } else { Act::Press })
+             }
+@@ -583,7 +577,7 @@ mod tests {
+         let size = (batch.width, batch.height);
+         let cols = Columns::of(size.0, size.1).with_note_lines(NOTE_LINES);
+         // The first item can take the focus.
+-        let first = ExtraRow::Item(Item::SpyglassPolarLook);
++        let first = ExtraRow::Item(Item::Zoom);
+         let at = shell.point_at(&s, size, first);
+         let [x, y, w, h] = crate::widgets::linked_step(cols.search(), true).unwrap();
+         assert!(ui::hovered(at, x, y, w, h));
+diff --git a/crates/horizon-client-render/src/graphics.rs b/crates/horizon-client-render/src/graphics.rs
+index 9ce5e2b..d0becd6 100644
+--- a/crates/horizon-client-render/src/graphics.rs
++++ b/crates/horizon-client-render/src/graphics.rs
+@@ -1077,7 +1077,7 @@ pub struct Graphics {
+     pub simple_distant_mobs: u32,
+     pub present_mode: PresentMode,
+     pub pacing: Pacing,
+-    /// Chunk worker threads; 0 uses every core but one. Applies at the next start.
++    /// Chunk worker threads; 0 uses `horizon_threads::default_workers`. Applies at the next start.
+     pub workers: u32,
+     /// Parallel Tick (Performance graphics, beside Worker Threads): applies from the next tick,
+     /// and no preset sets it.
+@@ -1171,6 +1171,8 @@ pub struct Graphics {
+     /// ignored.
+     pub shader_pack: String,
+ }
++/// A file without this line was written while [`Graphics::with_defaults`] had it all off.
++const DEFAULTS_LINE: &str = "luxDefaults";
+ impl Default for Graphics {
+     fn default() -> Self {
+         Self {
+@@ -1179,11 +1181,11 @@ impl Default for Graphics {
+             far_detail: FarDetail::Full,
+             lod_disk_cache_mib: LOD_DISK_CACHE_DEFAULT_MIB,
+             cave_culling: true,
+-            gpu_culling: GpuCullingMode::Off,
+-            entity_culling: EntityCullingMode::Off,
++            gpu_culling: GpuCullingMode::Auto,
++            entity_culling: EntityCullingMode::Asynchronous,
+             entity_culling_precheck: 64,
+-            particle_culling: ParticleCullingMode::Off,
+-            leaf_culling: LeafCullingMode::Off,
++            particle_culling: ParticleCullingMode::Asynchronous,
++            leaf_culling: LeafCullingMode::Hidden,
+             opaque_ice: false,
+             greedy_meshing: false,
+             // The caches leave the picture as it is, so they are on unless the player turns one off.
+@@ -1249,7 +1251,7 @@ fn bool_text(v: bool) -> &'static str {
+ impl Graphics {
+     pub fn load(dir: &Path) -> Self {
+         let mut g: Self = fs::read_to_string(dir.join(FILE))
+-            .map(|t| Self::parse(&t))
++            .map(|t| Self::parse(&t).with_defaults(&t))
+             .unwrap_or_default();
+         let marker = dir.join(HDR_MARKER);
+         if let Ok(text) = fs::read_to_string(&marker)
+@@ -1265,6 +1267,27 @@ impl Graphics {
+         crate::lod::bake::set_client_limit(lod_disk_cache_limit_bytes(g.lod_disk_cache_mib));
+         g
+     }
++    /// Skips what nobody sees where `own`, the file as it was, is from before this game did that by
++    /// itself.
++    fn with_defaults(mut self, own: &str) -> Self {
++        if own.is_empty() || own.lines().any(|line| line.starts_with(DEFAULTS_LINE)) {
++            return self;
++        }
++        let new = Self::default();
++        if self.gpu_culling == GpuCullingMode::Off {
++            self.gpu_culling = new.gpu_culling;
++        }
++        if self.entity_culling == EntityCullingMode::Off {
++            self.entity_culling = new.entity_culling;
++        }
++        if self.particle_culling == ParticleCullingMode::Off {
++            self.particle_culling = new.particle_culling;
++        }
++        if self.leaf_culling == LeafCullingMode::Off {
++            self.leaf_culling = new.leaf_culling;
++        }
++        self
++    }
+     /// Whether HDR output is held back on a window whose graphics driver is `driver`
+     /// (`gfx::output::window_driver`): the last start on it ended before HDR output
+     /// showed a frame ([`Graphics::hdr_failed_start`]), or lost the graphics device
+@@ -1562,6 +1585,7 @@ impl Graphics {
+         }
+         text += &format!("msaa4x:{}\n", bool_text(self.msaa4x));
+         text += &format!("terrainPipeline:{}\n", self.terrain_pipeline.name());
++        text += &format!("{DEFAULTS_LINE}:1\n");
+         text
+     }
+     pub fn save(&self, dir: &Path) {
+@@ -2041,8 +2065,7 @@ mod tests {
+                 .contains("hdrSmoothGradients")
+         );
+         assert!(Graphics::parse("translucentBatching:false\n").translucent_batching);
+-        // GPU Culling is opt-in: only the file or its switch turns it on.
+-        assert_eq!(Graphics::default().gpu_culling, GpuCullingMode::Off);
++        assert_eq!(Graphics::default().gpu_culling, GpuCullingMode::Auto);
+         assert_eq!(
+             Graphics::parse("gpuCulling:true\n").gpu_culling,
+             GpuCullingMode::On
+@@ -2059,7 +2082,7 @@ mod tests {
+         );
+         assert_eq!(
+             Graphics::parse("gpuCulling:maybe\n").gpu_culling,
+-            GpuCullingMode::Off
++            GpuCullingMode::Auto
+         );
+         for mode in GpuCullingMode::ALL {
+             let g = Graphics {
+@@ -2162,9 +2185,25 @@ mod tests {
+         assert_eq!(peak_step_of(20_000.0), PEAK_STEPS as f32);
+     }
+ 
++    #[test]
++    fn a_file_from_before_skips_what_nobody_sees_once() {
++        let old = "entityCulling:off\nparticleCulling:off\nleafCulling:solid\ngpuCulling:false\n";
++        let g = Graphics::parse(old).with_defaults(old);
++        assert_eq!(g.entity_culling, EntityCullingMode::Asynchronous);
++        assert_eq!(g.particle_culling, ParticleCullingMode::Asynchronous);
++        assert_eq!(g.leaf_culling, LeafCullingMode::Solid);
++        assert_eq!(g.gpu_culling, GpuCullingMode::Auto);
++        let off = Graphics {
++            entity_culling: EntityCullingMode::Off,
++            ..g
++        };
++        let now = off.serialize();
++        assert_eq!(Graphics::parse(&now).with_defaults(&now), off);
++    }
++
+     #[test]
+     fn leaf_culling_round_trips_its_stable_names() {
+-        assert_eq!(Graphics::default().leaf_culling, LeafCullingMode::Off);
++        assert_eq!(Graphics::default().leaf_culling, LeafCullingMode::Hidden);
+         for mode in LeafCullingMode::ALL {
+             let g = Graphics {
+                 leaf_culling: mode,
+diff --git a/crates/horizon-client-render/src/graphics_ui.rs b/crates/horizon-client-render/src/graphics_ui.rs
+index e4a06c0..1ae86f7 100644
+--- a/crates/horizon-client-render/src/graphics_ui.rs
++++ b/crates/horizon-client-render/src/graphics_ui.rs
+@@ -350,6 +350,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
+                             None,
+                             "Efficient sleeps until the next frame; Precise spins, like vanilla.",
+                         ),
++                        e(crate::extras::Item::DynamicFps, None),
+                         v(
+                             Opt::InactivityFps,
+                             None,
+@@ -815,7 +816,7 @@ pub fn rows() -> Vec<(Page, Vec<(&'static str, Vec<Setting>)>)> {
+     pages
+ }
+ 
+-/// Leaves the video settings the version being played had, and this game's ray tracing and shaders.
++/// Leaves the video settings the version being played had, beside this game's own.
+ fn of_the_version(pages: &mut Vec<(Page, Vec<(&'static str, Vec<Setting>)>)>) {
+     use Cost::*;
+     use classic::{also_in_video, graphics, known};
+@@ -824,7 +825,7 @@ fn of_the_version(pages: &mut Vec<(Page, Vec<(&'static str, Vec<Setting>)>)>) {
+             match (*page, *name) {
+                 (Page::General, "Preset") => {
+                     *name = "Graphics";
+-                    *rows = vec![v(Opt::Preset, High, "lux.graphics.mode")];
++                    rows.insert(0, v(Opt::Preset, High, "lux.graphics.mode"));
+                 }
+                 (Page::Display, "Interface") if graphics() => {
+                     rows.insert(0, v(Opt::ViewBobbing, None, "lux.graphics.bobbing"));
+@@ -836,9 +837,19 @@ fn of_the_version(pages: &mut Vec<(Page, Vec<(&'static str, Vec<Setting>)>)>) {
+                 _ => {}
+             }
+             rows.retain(|row| match row.item {
++                // These came later, and are what makes it lighter or sharper.
++                Item::Vanilla(
++                    Opt::SimulationDistance
++                    | Opt::ChunkBuilder
++                    | Opt::InactivityFps
++                    | Opt::BetterGrass
++                    | Opt::CutoutLeaves
++                    | Opt::TextureFiltering
++                    | Opt::MaxAnisotropy,
++                ) => true,
+                 Item::Vanilla(opt) => known(opt),
+-                Item::Horizon(opt) => matches!(opt, H::RayTracing | H::ShaderPacks | H::Window),
+-                Item::Extra(_) | Item::Benchmark(_) => false,
++                Item::Horizon(_) | Item::Extra(_) => true,
++                Item::Benchmark(_) => false,
+             });
+         }
+         groups.retain(|(_, rows)| !rows.is_empty());
+@@ -2576,8 +2587,8 @@ mod tests {
+         // The graphics extras switch their own setting.
+         let lights = Item::Extra(crate::extras::Item::DynamicLights);
+         lights.cycle(&mut s, false, FB, &NONE);
+-        assert!(s.extras.dynamic_lights);
+-        assert_eq!(lights.switch(&s), Some(true));
++        assert!(!s.extras.dynamic_lights);
++        assert_eq!(lights.switch(&s), Some(false));
+     }
+ 
+     /// One row steps through vanilla's two fullscreen switches, and shows the exclusive mode only
+@@ -2803,6 +2814,7 @@ mod tests {
+             groups.flat_map(|group| group.rows).collect()
+         };
+         let find = |s: &Settings, item| rows_of(s).into_iter().find(|r| r.id == item).unwrap();
++        s.horizon.entity_culling = EntityCullingMode::Off;
+         let culling = find(&s, Item::Horizon(H::EntityCulling));
+         assert_eq!(
+             culling.chosen.as_deref(),
+@@ -3042,10 +3054,11 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn entity_culling_modes_are_opt_in_and_cycle_from_its_row() {
++    fn entity_culling_modes_cycle_from_its_row() {
+         let mut s = Settings::default();
+         let item = Item::Horizon(H::EntityCulling);
+-        assert_eq!(s.horizon.entity_culling, EntityCullingMode::Off);
++        assert_eq!(s.horizon.entity_culling, EntityCullingMode::Asynchronous);
++        s.horizon.entity_culling = EntityCullingMode::Off;
+         assert_eq!(item.label(&s, &NONE).plain(), "Entity Culling: Off");
+         let mut ui = ui();
+         let r = row(&mut ui, &s, item);
+@@ -3068,10 +3081,14 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn particle_culling_modes_are_opt_in_and_cycle_from_its_row() {
++    fn particle_culling_modes_cycle_from_its_row() {
+         let mut s = Settings::default();
+         let item = Item::Horizon(H::ParticleCulling);
+-        assert_eq!(s.horizon.particle_culling, ParticleCullingMode::Off);
++        assert_eq!(
++            s.horizon.particle_culling,
++            ParticleCullingMode::Asynchronous
++        );
++        s.horizon.particle_culling = ParticleCullingMode::Off;
+         assert_eq!(item.label(&s, &NONE).plain(), "Particle Culling: Off");
+         for mode in ParticleCullingMode::ALL {
+             s.horizon.particle_culling = mode;
+@@ -3105,6 +3122,7 @@ mod tests {
+     #[test]
+     fn graphics_cycle_button_cycles_forward_and_shift_click_cycles_backward_with_wrapping() {
+         let mut s = Settings::default();
++        s.horizon.entity_culling = EntityCullingMode::Off;
+         let item = Item::Horizon(H::EntityCulling);
+         let mut ui = ui();
+         let r = row(&mut ui, &s, item);
+@@ -3137,6 +3155,7 @@ mod tests {
+     #[test]
+     fn left_and_right_step_a_focused_choice_back_and_on() {
+         let mut s = Settings::default();
++        s.horizon.entity_culling = EntityCullingMode::Off;
+         let mut ui = ui();
+         row(&mut ui, &s, Item::Horizon(H::EntityCulling));
+         focus_on(&mut ui, Item::Horizon(H::EntityCulling));
+@@ -3266,7 +3285,8 @@ mod tests {
+         assert_eq!(at(Item::Horizon(H::CaveCulling)), Some(i - 1));
+         let mut s = Settings::default();
+         assert_eq!(item.switch(&s), None);
+-        assert_eq!(s.horizon.gpu_culling, GpuCullingMode::Off);
++        assert_eq!(s.horizon.gpu_culling, GpuCullingMode::Auto);
++        s.horizon.gpu_culling = GpuCullingMode::Off;
+         s.horizon.preset = Preset::Balanced;
+         s.horizon.gpu_culling = GpuCullingMode::On;
+         // Where it isn't offered, the saved On reads Off, and neither a click nor Enter after
+@@ -3342,6 +3362,7 @@ mod tests {
+         let mut s = Settings::default();
+         let item = Item::Horizon(H::LeafCulling);
+         assert_eq!(item.switch(&s), None);
++        s.horizon.leaf_culling = LeafCullingMode::Off;
+         assert_eq!(item.label(&s, &NONE).plain(), "Leaf Culling: Off");
+         for label in ["Hidden Faces", "Solid", "Solid Aggressive", "Hollow", "Off"] {
+             item.cycle(&mut s, false, FB, &NONE);
+diff --git a/crates/horizon-client-render/src/options_ui.rs b/crates/horizon-client-render/src/options_ui.rs
+index b93348f..2bcf19d 100644
+--- a/crates/horizon-client-render/src/options_ui.rs
++++ b/crates/horizon-client-render/src/options_ui.rs
+@@ -7544,13 +7544,6 @@ mod tests {
+         let mut ui = OptionsUi::default();
+         ui.show(Page::Extras);
+         let english = || lang::Language::load(&[], "en_us");
+-        // Without the mod, Extras says where it is installed (a note, not a second way into
+-        // Options > Mods).
+-        let labels = lang::scoped(english(), || ui.extras.row_labels(&s)).0;
+-        assert!(
+-            labels.iter().any(|l| l == "Zoom: install from Mods"),
+-            "Extras has no hint for the Zoom mod: {labels:?}"
+-        );
+         // Built in, Zoom's settings live on its page: Extras opens that page.
+         s.mods.installed.push(crate::mod_list::Installed {
+             id: "zoom".into(),
+@@ -8024,8 +8017,7 @@ mod tests {
+         }
+         assert_eq!(
+             ui.extras.row_labels(&s).len(),
+-            // And the note about the Zoom mod over them.
+-            1 + crate::extras::rows().iter().filter(|r| r.is_ok()).count()
++            crate::extras::rows().iter().filter(|r| r.is_ok()).count()
+         );
+         let press = |ui: &mut OptionsUi, s: &mut Settings, item: crate::extras::Item| {
+             let at = ui.extras.point_at(s, size, ExtraRow::Item(item));
+diff --git a/crates/horizon-client-render/src/options_ui/layout.rs b/crates/horizon-client-render/src/options_ui/layout.rs
+index ab1cb45..406a8fd 100644
+--- a/crates/horizon-client-render/src/options_ui/layout.rs
++++ b/crates/horizon-client-render/src/options_ui/layout.rs
+@@ -167,6 +167,8 @@ impl OptionsUi {
+                         &[
+                             ("options.telemetry", None),
+                             ("options.credits_and_attribution", Some(Page::Credits)),
++                            ("lux.pages.extras", Some(Page::Extras)),
++                            ("horizon.pages.open.pvp", Some(Page::Pvp)),
+                         ],
+                     ]
+                     .concat();
+diff --git a/crates/horizon-client-render/src/settings.rs b/crates/horizon-client-render/src/settings.rs
+index 7496aff..9c03e15 100644
+--- a/crates/horizon-client-render/src/settings.rs
++++ b/crates/horizon-client-render/src/settings.rs
+@@ -300,7 +300,7 @@ impl Default for Settings {
+             particles: 0,
+             entity_distance: 1.0,
+             entity_shadows: true,
+-            better_grass: BetterGrassMode::Auto,
++            better_grass: BetterGrassMode::Fancy,
+             biome_blend: 2,
+             graphics_preset: "fancy".into(),
+             mipmap_levels: 4,
+@@ -481,6 +481,8 @@ impl Settings {
+             .and_then(|dir| fs::read_to_string(dir.join(crate::extras::FILE)).ok())
+             .unwrap_or_default();
+         let mut extras = crate::extras::Extras::parse(&extras_text);
++        let from_before = crate::extras::Extras::from_before(&extras_text);
++        extras.turn_on_defaults(&extras_text);
+         // The settings stores of the crates above the engine: their lines of this file, or of
+         // their own (docs/layers.md, "Platform registries").
+         horizon_hooks::settings::engine::load(&mut |file| match path.parent() {
+@@ -499,7 +501,12 @@ impl Settings {
+             Ok(bytes) => {
+                 let text = String::from_utf8_lossy(&bytes);
+                 extras.read_old_options(&extras_text, &text);
+-                let parsed = Self::parse(&text);
++                let mut parsed = Self::parse(&text);
++                // Without a limit the processor draws all the frames it can, far past what a
++                // screen shows. Whoever wants them takes the limit off again.
++                if from_before && parsed.max_fps >= 260 {
++                    parsed.max_fps = 240;
++                }
+                 if horizon.api == crate::graphics::GraphicsApi::Auto {
+                     horizon.api = parsed.horizon.api;
+                 }
+diff --git a/crates/horizon-client-render/src/settings/tests.rs b/crates/horizon-client-render/src/settings/tests.rs
+index f00a8bf..a24d131 100644
+--- a/crates/horizon-client-render/src/settings/tests.rs
++++ b/crates/horizon-client-render/src/settings/tests.rs
+@@ -3,7 +3,7 @@ use super::*;
+ #[test]
+ fn better_grass_keeps_explicit_off_distinct_from_pack_default() {
+     let mut s = Settings::default();
+-    assert_eq!(s.better_grass_mode(), BetterGrassMode::Auto);
++    assert_eq!(s.better_grass_mode(), BetterGrassMode::Fancy);
+     for mode in [
+         BetterGrassMode::Off,
+         BetterGrassMode::Fast,
+diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
+index a883b2d..fa831a3 100644
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -11104,6 +11104,9 @@ impl Game<'_> {
+                     // MouseHandler.onScroll: the hotbar (or the spectator
+                     // menu) takes the wheel only when no screen is open; a
+                     // book, lectern, sign or prompt drawn over gameplay is one.
++                    if self.hotbar_takes_wheel() && d != 0.0 && self.zoom_wheel(f64::from(d)) {
++                        return Ok(());
++                    }
+                     if self.hotbar_takes_wheel() {
+                         let scroll =
+                             self.mouse
+diff --git a/crates/horizon-client/src/game/interface/chat.rs b/crates/horizon-client/src/game/interface/chat.rs
+index 8fa888a..4d8b540 100644
+--- a/crates/horizon-client/src/game/interface/chat.rs
++++ b/crates/horizon-client/src/game/interface/chat.rs
+@@ -163,7 +163,10 @@ fn with_studio_commands(base: &Dispatcher) -> Dispatcher {
+ impl Game<'_> {
+     /// Resolve the mod policy once for the local chat, not on receipt, layout or submit.
+     pub(super) fn configure_chat_history(&mut self) {
+-        let mut capacity = None;
++        let mut capacity = match self.settings.extras.more_chat_history {
++            true => Some(u32::MAX),
++            false => None,
++        };
+         self.native_chat_history_capacity(
+             horizon_client::chat::DEFAULT_HISTORY_CAPACITY,
+             &mut capacity,
+@@ -963,7 +966,10 @@ impl Game<'_> {
+             && let Some(features) = self.res.behaviours().live_features()
+         {
+             let registries = &mut self.ui.registries.by_registry;
+-            for registry in ["minecraft:worldgen/feature", "minecraft:worldgen/placed_feature"] {
++            for registry in [
++                "minecraft:worldgen/feature",
++                "minecraft:worldgen/placed_feature",
++            ] {
+                 if let Some(ids) = features.registry_ids(registry) {
+                     registries.entry(registry.to_owned()).or_default().ids =
+                         ids.iter().cloned().collect();
+diff --git a/crates/horizon-client/src/game/interface/dynamic_lights.rs b/crates/horizon-client/src/game/interface/dynamic_lights.rs
+index dd8ad50..f37b000 100644
+--- a/crates/horizon-client/src/game/interface/dynamic_lights.rs
++++ b/crates/horizon-client/src/game/interface/dynamic_lights.rs
+@@ -103,7 +103,6 @@ impl Game<'_> {
+                 ))
+             });
+             let sources = player.into_iter().chain(mobs).chain(dropped);
+-            #[cfg(feature = "horizon-extras")]
+             let sources = sources.chain(
+                 self.creatures
+                     .projectiles
+@@ -131,7 +130,6 @@ impl Game<'_> {
+ }
+ 
+ // ArrowState carries both local fire ticks and the server's synchronized fire flag.
+-#[cfg(feature = "horizon-extras")]
+ fn burning_arrow(p: &horizon_client::projectiles::Projectile, alpha: f64) -> Option<Source> {
+     if !p.is_arrow() || !p.arrow.as_ref()?.on_fire() {
+         return None;
+diff --git a/crates/horizon-client/src/game/interface/extras.rs b/crates/horizon-client/src/game/interface/extras.rs
+index 15d93ce..7c811dc 100644
+--- a/crates/horizon-client/src/game/interface/extras.rs
++++ b/crates/horizon-client/src/game/interface/extras.rs
+@@ -24,6 +24,8 @@ pub(super) struct ExtrasState {
+     minimap: Minimap,
+     /// The dimension the minimap's tiles belong to.
+     minimap_dim: Option<Dim>,
++    /// How far the wheel moved the zoom while its key is held, in steps.
++    zoom_steps: f32,
+     /// Captured before pre listeners; shared by the draw and post listeners.
+     pub(super) frame_partial_ticks: Option<(f32, f32)>,
+ }
+@@ -78,6 +80,9 @@ impl Game<'_> {
+             self.extras.mouse = [false; 2];
+         }
+         self.sync_reconnect_setting();
++        if !self.zoom_held() {
++            self.extras.zoom_steps = 0.0;
++        }
+         self.update_minimap();
+         // For mods (`render.frame-stats`, `native_frame_rate`).
+         let now = self.extras_now();
+@@ -183,9 +188,42 @@ impl Game<'_> {
+     /// A mod's zoom in effect (`native_zoom`): (factor, smooth, turning
+     /// scale); none is 1.
+     fn zoom_now(&self) -> (f32, bool, f64) {
+-        self.native_zoom_now().map_or((1.0, true, 1.0), |z| {
+-            (z.factor, z.smooth, f64::from(z.turn))
+-        })
++        if let Some(z) = self.native_zoom_now() {
++            return (z.factor, z.smooth, f64::from(z.turn));
++        }
++        let extras = &self.settings.extras;
++        if !self.zoom_held() {
++            return (1.0, extras.zoom_smooth, 1.0);
++        }
++        // Each step of the wheel is a quarter more or less.
++        let factor = f32::from(extras.zoom_level) * 1.25f32.powf(self.extras.zoom_steps);
++        let factor = factor.clamp(1.25, 40.0);
++        let turn = match extras.zoom_sensitivity {
++            true => 1.0 / f64::from(factor),
++            false => 1.0,
++        };
++        (factor, extras.zoom_smooth, turn)
++    }
++    /// Whether the zoom's key is down in play, but in a spyglass, which is a zoom already.
++    fn zoom_held(&self) -> bool {
++        use horizon_client::keybinds::{key_code, mouse_button};
++        let extras = &self.settings.extras;
++        if !extras.zoom || self.screen != Screen::Playing || self.title.is_some() || self.scoping()
++        {
++            return false;
++        }
++        let key = extras.zoom_key.as_str();
++        key_code(key).is_some_and(|key| self.physical_keys.contains(&key))
++            || mouse_button(key).is_some_and(|button| self.physical_buttons.contains(&button))
++    }
++    /// The wheel makes the zoom stronger or weaker while its key is held. Whether it took it.
++    pub(super) fn zoom_wheel(&mut self, turned: f64) -> bool {
++        if !self.zoom_held() {
++            return false;
++        }
++        self.extras.zoom_steps =
++            (self.extras.zoom_steps + turned.signum() as f32).clamp(-6.0, 10.0);
++        true
+     }
+     /// The field-of-view modifier target, divided by a smooth zoom.
+     pub(super) fn zoomed_fov_target(&self, vanilla: f32) -> f32 {
+diff --git a/crates/horizon-client/src/game/interface/fov.rs b/crates/horizon-client/src/game/interface/fov.rs
+index f07c6c3..814c5eb 100644
+--- a/crates/horizon-client/src/game/interface/fov.rs
++++ b/crates/horizon-client/src/game/interface/fov.rs
+@@ -163,10 +163,9 @@ impl Game<'_> {
+             valid_fov_modifier(modifier, base)
+         });
+         let target = self.zoomed_fov_target(target);
+-        let snap_eye_height =
+-            cfg!(feature = "horizon-extras") && self.settings.extras.pvp.tweaks.sneak_snap;
++        let snap_eye_height = self.settings.extras.pvp.tweaks.sneak_snap;
+         horizon_client::mobs::anim::set_legacy_crouch_pose(
+-            cfg!(feature = "horizon-extras") && self.settings.extras.pvp.tweaks.legacy_crouch_pose,
++            self.settings.extras.pvp.tweaks.legacy_crouch_pose,
+         );
+         // A server's spectator camera on another entity: its eye height,
+         // and its own field-of-view modifier when it is a player (vanilla's
+diff --git a/crates/horizon-client/src/game/interface/hud.rs b/crates/horizon-client/src/game/interface/hud.rs
+index aee5bc9..0b31157 100644
+--- a/crates/horizon-client/src/game/interface/hud.rs
++++ b/crates/horizon-client/src/game/interface/hud.rs
+@@ -459,6 +459,19 @@ impl Game<'_> {
+                 vanilla_contextual_bar,
+             );
+             let mut status_layout = hud_layout::HudStatusLayout::vanilla(&facts);
++            if self.settings.extras.better_mount_hud && facts.vehicle_health_hearts > 0 {
++                // The mount's hearts go up a row, over the rider's food.
++                status_layout.show_food_while_riding = true;
++                status_layout.vehicle_health_offset = -10;
++                status_layout.air_vehicle_health_hearts = facts.vehicle_health_hearts + 10;
++            }
++            if self.settings.extras.better_mount_hud
++                && jumpable_vehicle
++                && has_experience
++                && !self.mount_jumping()
++            {
++                status_layout.contextual_bar = hud_layout::ContextualBar::Experience;
++            }
+             self.native_hud_status_layout(mod_api::__private::HudStatusLayoutCall {
+                 facts: &facts,
+                 layout: &mut status_layout,
+diff --git a/crates/horizon-client/src/game/interface/options.rs b/crates/horizon-client/src/game/interface/options.rs
+index 6d4114c..38ef9e0 100644
+--- a/crates/horizon-client/src/game/interface/options.rs
++++ b/crates/horizon-client/src/game/interface/options.rs
+@@ -86,6 +86,9 @@ mod frame_cap {
+     }
+ }
+ 
++/// Frames a second while another window is in front of the game.
++const BEHIND_FPS: i32 = 30;
++
+ /// Apply battery mode, title-screen graphics tuning and the native hook in order.
+ fn resolve_framerate_limit(
+     vanilla: i32,
+@@ -1008,6 +1011,13 @@ impl Game<'_> {
+         resolve_framerate_limit(
+             framerate_limit(self.settings.max_fps as i32, context),
+             |limit| {
++                // Another window is in front: few frames, so the processor is that one's. Not
++                // where the game is played without its window (tests, an agent).
++                let behind = self.settings.extras.dynamic_fps
++                    && !self.focused
++                    && self.control.is_none()
++                    && context.has_level;
++                let limit = if behind { limit.min(BEHIND_FPS) } else { limit };
+                 self.settings
+                     .horizon
+                     .battery_limit(limit, context.has_level, self.focused)
+diff --git a/crates/horizon-client/src/game/interface/player_hooks.rs b/crates/horizon-client/src/game/interface/player_hooks.rs
+index bc43282..cb855bf 100644
+--- a/crates/horizon-client/src/game/interface/player_hooks.rs
++++ b/crates/horizon-client/src/game/interface/player_hooks.rs
+@@ -31,9 +31,7 @@ pub(crate) fn register() {
+     if let Err(e) = horizon_hooks::actions::register(FULLBRIGHT) {
+         log::error!("Fullbright key: its mapping came too late: {e}");
+     }
+-    if cfg!(feature = "horizon-extras")
+-        && let Err(e) = horizon_hooks::register(&horizon_client::reconnect::HOOKS)
+-    {
++    if let Err(e) = horizon_hooks::register(&horizon_client::reconnect::HOOKS) {
+         log::error!("Auto-reconnect: its hooks came too late: {e}");
+     }
+ }
+diff --git a/crates/horizon-client/src/game/interface/pointer_capture.rs b/crates/horizon-client/src/game/interface/pointer_capture.rs
+index d750d2a..a09a0d5 100644
+--- a/crates/horizon-client/src/game/interface/pointer_capture.rs
++++ b/crates/horizon-client/src/game/interface/pointer_capture.rs
+@@ -19,7 +19,7 @@ impl Game<'_> {
+             // gate for Horizon code (`docs/forking.md`), read beside the option it wraps.
+             yaw_scale: crate::spyglass_polar_look::yaw_scale(
+                 self.pitch,
+-                cfg!(feature = "horizon-extras") && self.settings.extras.spyglass_polar_look,
++                self.settings.extras.spyglass_polar_look,
+             ),
+         }
+     }
+@@ -640,7 +640,10 @@ impl Game<'_> {
+             return;
+         }
+         self.cursor_icon = effective;
+-        if !self.internal_grab() && !self.captured && let Some(window) = self.window.clone() {
++        if !self.internal_grab()
++            && !self.captured
++            && let Some(window) = self.window.clone()
++        {
+             self.apply_native_cursor(&window);
+         }
+     }
+@@ -888,7 +891,10 @@ mod tests {
+     fn a_captured_pointer_uses_the_transparent_cursor_and_release_uses_the_screen_cursor() {
+         use horizon_client::widgets::Cursor;
+ 
+-        assert_eq!(native_cursor(true, Cursor::PointingHand), NativeCursor::Hidden);
++        assert_eq!(
++            native_cursor(true, Cursor::PointingHand),
++            NativeCursor::Hidden
++        );
+         assert_eq!(
+             native_cursor(false, Cursor::PointingHand),
+             NativeCursor::Screen(Cursor::PointingHand)
+diff --git a/crates/horizon-client/src/game/interface/shader_pack_toggle.rs b/crates/horizon-client/src/game/interface/shader_pack_toggle.rs
+index d1c7add..d43ea22 100644
+--- a/crates/horizon-client/src/game/interface/shader_pack_toggle.rs
++++ b/crates/horizon-client/src/game/interface/shader_pack_toggle.rs
+@@ -129,11 +129,6 @@ impl Game<'_> {
+     /// The Extras shader pack toggle key (`shaderPackKey`), from play: turns the picked pack off
+     /// or restores the remembered one (`lastShaderPack`).
+     pub(super) fn shader_pack_key_press(&mut self, name: &str) -> bool {
+-        // Without `horizon-extras` there is no Extras page to rebind the key on, so
+-        // the key does nothing at all (`docs/forking.md`).
+-        if !cfg!(feature = "horizon-extras") {
+-            return false;
+-        }
+         if self.screen != super::Screen::Playing
+             || self.settings.extras.shader_pack_key != name
+             || name == "key.keyboard.unknown"
+diff --git a/crates/horizon-client/src/game/world/packs/mod.rs b/crates/horizon-client/src/game/world/packs/mod.rs
+index a6746e9..52dd7f3 100644
+--- a/crates/horizon-client/src/game/world/packs/mod.rs
++++ b/crates/horizon-client/src/game/world/packs/mod.rs
+@@ -456,15 +456,11 @@ impl Game<'_> {
+     pub(in crate::game) fn reload_overlay_shown(&self) -> bool {
+         self.pack_reload.is_some() && !self.reload_overlay_hidden
+     }
+-    /// The active [`TransitionSpec`] configured by the player (always static vanilla
+-    /// when `horizon-extras` is disabled).
++    /// The active [`TransitionSpec`] configured by the player .
+     pub(in crate::game) fn reload_transition_spec(
+         &self,
+     ) -> horizon_client::level_loading::TransitionSpec {
+-        #[cfg(feature = "horizon-extras")]
+         let animated = self.settings.extras.reload_animation;
+-        #[cfg(not(feature = "horizon-extras"))]
+-        let animated = false;
+         if animated {
+             horizon_client::level_loading::TransitionSpec::default_animated()
+         } else {
+diff --git a/crates/horizon-threads/src/lib.rs b/crates/horizon-threads/src/lib.rs
+index 42cee71..26409fb 100644
+--- a/crates/horizon-threads/src/lib.rs
++++ b/crates/horizon-threads/src/lib.rs
+@@ -112,7 +112,7 @@ pub fn serial_tick_all() -> bool {
+ }
+ 
+ /// The chunk worker pool's automatic size (`jobs::default_threads`, Graphics > Worker
+-/// threads on Auto): every core but one, as vanilla's `Util.maxAllowedExecutorThreads`,
++/// threads on Auto): two of three cores, or every core but one where there are few,
+ /// counting on Apple silicon only its performance cores. Its efficiency cores are slower,
+ /// and workers there kept the render and server threads waiting for a performance core: on
+ /// a base M4 (4 performance and 6 efficiency cores) a fast flight's p99 frame went from
+@@ -139,9 +139,13 @@ fn usable_cores_for(cores: usize, performance: impl FnOnce() -> Option<usize>) -
+ /// sysctl) are performance cores where the machine tells them apart (`None` elsewhere):
+ /// one less than the smaller count, at least 1.
+ fn workers_for(cores: usize, performance: impl FnOnce() -> Option<usize>) -> usize {
+-    usable_cores_for(cores, performance)
+-        .saturating_sub(1)
+-        .max(1)
++    let cores = usable_cores_for(cores, performance);
++    // Of many cores a third stays with whatever else the computer is doing: the world still comes
++    // in faster than anyone walks, and the processor isn't all taken while it does.
++    match cores {
++        8.. => cores * 2 / 3,
++        _ => cores.saturating_sub(1).max(1),
++    }
+ }
+ 
+ /// The machine's performance cores:
+diff --git a/crates/horizon-threads/src/tests.rs b/crates/horizon-threads/src/tests.rs
+index f3417b5..c31d412 100644
+--- a/crates/horizon-threads/src/tests.rs
++++ b/crates/horizon-threads/src/tests.rs
+@@ -111,18 +111,18 @@ fn default_workers_count_performance_cores() {
+     // Apple silicon: base M4 (4 + 6), M1 (4 + 4), M4 Pro (10 + 4).
+     assert_eq!(workers_for(10, || Some(4)), 3);
+     assert_eq!(workers_for(8, || Some(4)), 3);
+-    assert_eq!(workers_for(14, || Some(10)), 9);
++    assert_eq!(workers_for(14, || Some(10)), 6);
+     // HORIZON_WORKER_THREADS below the performance cores still caps the pool.
+     assert_eq!(workers_for(4, || Some(10)), 3);
+-    // Everywhere else (and a sysctl that answers nothing): every core but one, as before.
+-    assert_eq!(workers_for(12, || None), 11);
+-    assert_eq!(workers_for(14, || Some(0)), 13);
++    // Everywhere else (and a sysctl that answers nothing): two of three cores, or every core but one of a few.
++    assert_eq!(workers_for(12, || None), 8);
++    assert_eq!(workers_for(14, || Some(0)), 9);
+     // Never fewer than one worker.
+     assert_eq!(workers_for(1, || None), 1);
+     assert_eq!(workers_for(2, || Some(1)), 1);
+ }
+ 
+-/// Platforms without asymmetric core detection are unchanged: the count is the one the pool always had.
++/// Platforms without asymmetric core detection are unchanged: the count follows from the cores alone.
+ /// Windows has detection too (hybrid CPUs report `Some`), so it goes with Apple/Linux above.
+ #[test]
+ fn default_workers_are_unchanged_on_uniform_systems() {
+@@ -131,7 +131,7 @@ fn default_workers_are_unchanged_on_uniform_systems() {
+         assert!((1..=before).contains(&super::default_workers()));
+     } else {
+         assert_eq!(super::performance_cores(), None);
+-        assert_eq!(super::default_workers(), before);
++        assert!((1..=before).contains(&super::default_workers()));
+     }
+ }
+ 

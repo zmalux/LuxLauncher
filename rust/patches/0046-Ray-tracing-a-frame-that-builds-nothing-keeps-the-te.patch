@@ -1,0 +1,247 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:03:30 +0000
+Subject: [PATCH 46/47] Ray tracing: a frame that builds nothing keeps the
+ terrain where it is; the log says where the frames' time goes
+
+---
+ .../horizon-client-render/src/gfx/rt/scene.rs | 28 ++++--
+ crates/horizon-client/src/game.rs             | 31 ++++++-
+ .../src/game/runtime/lux_frames.rs            | 91 +++++++++++++++++++
+ 3 files changed, 141 insertions(+), 9 deletions(-)
+ create mode 100644 crates/horizon-client/src/game/runtime/lux_frames.rs
+
+diff --git a/crates/horizon-client-render/src/gfx/rt/scene.rs b/crates/horizon-client-render/src/gfx/rt/scene.rs
+index 9bed48e..1be0984 100644
+--- a/crates/horizon-client-render/src/gfx/rt/scene.rs
++++ b/crates/horizon-client-render/src/gfx/rt/scene.rs
+@@ -551,6 +551,8 @@ pub struct RayScene {
+     removals: u64,
+     /// The TLAS's instances of both terrain layers: the entity layer's instance comes after.
+     translucent_instances: u32,
++    /// The TLAS holds the terrain's instances as `translucent_instances` counts them.
++    settled: bool,
+     /// The entity layer, while the native pack's rays read it.
+     entities: Option<Entities>,
+     /// Where the entity layer's instances of retained block entities start, after the stream's.
+@@ -629,6 +631,7 @@ impl RayScene {
+             generation: 0,
+             removals: 0,
+             translucent_instances: 0,
++            settled: false,
+             entities: None,
+             retained_instances: 0,
+             nether: false,
+@@ -837,9 +840,15 @@ impl RayScene {
+             .is_some_and(|e| e.ranges.iter().any(|r| r.1 > 0));
+         let retained_wanted = (self.entities.as_ref())
+             .map_or(0, |e| e.retained.instances(column, self.reach).count());
+-        let wanted = instances_wanted(&self.blas, &self.dirty, near)
+-            + usize::from(entity_layer)
+-            + retained_wanted;
++        // LuxLauncher: a frame that builds nothing keeps the terrain's instances where they are in
++        // the TLAS, thousands of them, and only places the entities' again.
++        let still =
++            self.settled && !changed && self.dirty.is_empty() && self.anchor == Some(column);
++        let terrain = match still {
++            true => self.translucent_instances as usize,
++            false => instances_wanted(&self.blas, &self.dirty, near),
++        };
++        let wanted = terrain + usize::from(entity_layer) + retained_wanted;
+         let len = self.tlas.get().len();
+         let retry = self.refused != Some((wanted, column));
+         match tlas_room(&mut self.tlas, len, wanted, |capacity| {
+@@ -993,17 +1002,23 @@ impl RayScene {
+                 + retained_count
+                 <= self.tlas.get().len()
+         );
++        // Whatever changed since `still` was asked: a store that grew, a TLAS made anew.
++        let still = still && !changed && builds.is_empty();
++        let placed = match still {
++            true => self.translucent_instances as usize,
++            false => 0,
++        };
+         // Frames that only traced the last TLAS may still run, and wgpu keeps its BLAS for none of
+         // them once it is built again: freed under their rays, they lose the device.
+-        let last = 0..self.tlas.get().len();
++        let last = placed..self.tlas.get().len();
+         let traced: Vec<_> = (self.tlas.get_mut_slice(last).into_iter().flatten())
+             .map_while(Option::take)
+             .collect();
+         encoder.on_submitted_work_done(move || drop(traced));
+         let min_y = sections.min_y();
+-        let mut n = 0;
++        let mut n = placed;
+         // The solid layer's instances first: a hit tells its layer by its instance's index.
+-        for layer in Layer::BOTH {
++        for layer in Layer::BOTH.into_iter().filter(|_| !still) {
+             let parts = self.blas.iter();
+             for (part, blas) in parts.filter(|(part, _)| part.1 == layer && near(part)) {
+                 let o = instance_origin(part.0, min_y, column);
+@@ -1064,6 +1079,7 @@ impl RayScene {
+         entries.extend(retained.into_iter().flat_map(|r| r.builds(indices)));
+         encoder.build_acceleration_structures(entries.iter(), std::iter::once(&self.tlas));
+         self.anchor = Some(column);
++        self.settled = true;
+     }
+ 
+     fn upload_looks(
+diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
+index fa831a3..7bccd1c 100644
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -2174,6 +2174,8 @@ struct Game<'a> {
+     /// When an agent's last command came.
+     agent_last: Option<Instant>,
+     frame_stats: horizon_client::control::FrameStats,
++    /// LuxLauncher: where the frames' time went, for the log.
++    lux_frames: lux_frames::LuxFrames,
+     /// This thread's and all threads' allocation counts at the last rendered frame.
+     alloc_mark: Option<(
+         horizon_threads::alloc_count::Counts,
+@@ -11980,15 +11982,37 @@ impl Game<'_> {
+                             // The frame's CPU, phase and block-entity series align with its
+                             // frame time below, so they are recorded with it — all skipped
+                             // together for the first frame after a Suspended/Occluded gap.
+-                            if presented_elapsed.is_some() {
++                            if let Some(presented) = presented_elapsed {
+                                 self.frame_stats.record_cpu(ms(cpu));
+                                 let render = r.last_encode;
+-                                self.frame_stats.record_phases([
++                                let phases = [
+                                     ms(updated - now),
+                                     ms(ticked - updated),
+                                     ms(ticked.elapsed().saturating_sub(r.last_wait + render)),
+                                     ms(render),
+-                                ]);
++                                ];
++                                self.frame_stats.record_phases(phases);
++                                if !playing || exporting || framerate_limit.value < 260 {
++                                    self.lux_frames.stop();
++                                } else if let Some(line) = self.lux_frames.add(
++                                    now,
++                                    ms(presented),
++                                    phases,
++                                    ms(r.last_wait),
++                                    &r.gpu_times,
++                                ) {
++                                    let rays = r.rays_now().filter(|(on, _)| *on);
++                                    log::info!(
++                                        "LuxLauncher: {line}; {}x{}, {} chunks, rays {}{}",
++                                        r.config.width,
++                                        r.config.height,
++                                        self.settings.render_distance,
++                                        rays.map_or("off".into(), |(_, parts)| format!(
++                                            "in {parts} parts"
++                                        )),
++                                        if self.debug { ", F3 open" } else { "" },
++                                    );
++                                }
+                                 self.frame_stats
+                                     .record_block_entities(r.static_block_entity_frame_stats());
+                             }
+@@ -12809,6 +12833,7 @@ impl<'a> Game<'a> {
+             agent_control_on: false,
+             agent_last: None,
+             frame_stats: Default::default(),
++            lux_frames: Default::default(),
+             alloc_mark: None,
+             perf: Default::default(),
+             pending_screenshot: None,
+diff --git a/crates/horizon-client/src/game/runtime/lux_frames.rs b/crates/horizon-client/src/game/runtime/lux_frames.rs
+new file mode 100644
+index 0000000..d3e0ebf
+--- /dev/null
++++ b/crates/horizon-client/src/game/runtime/lux_frames.rs
+@@ -0,0 +1,91 @@
++//! LuxLauncher: twice a minute of play the log says where a frame's time went, so that a slow game on someone's computer
++//! can be told from its log alone.
++
++use std::time::{Duration, Instant};
++
++const EVERY: Duration = Duration::from_secs(30);
++
++/// The frames since the log last told of them.
++#[derive(Default)]
++pub(in crate::game) struct LuxFrames {
++    since: Option<Instant>,
++    frames: u32,
++    /// Milliseconds: the world, ticks, geometry, drawing, and waits.
++    spent: [f64; 5],
++    gpu: (f64, u32),
++    slowest: f32,
++}
++
++impl LuxFrames {
++    /// Adds a frame that took `whole` ms: the parts of its work, what it waited for the graphics card and the screen,
++    /// and the graphics card's times that came back. The line for the log, when it is time for one.
++    pub(in crate::game) fn add(
++        &mut self,
++        now: Instant,
++        whole: f32,
++        phases: [f32; 4],
++        waited: f32,
++        gpu: &[f32],
++    ) -> Option<String> {
++        let since = *self.since.get_or_insert(now);
++        self.frames += 1;
++        self.slowest = self.slowest.max(whole);
++        for (sum, ms) in self
++            .spent
++            .iter_mut()
++            .zip(phases.into_iter().chain([waited]))
++        {
++            *sum += f64::from(ms);
++        }
++        self.gpu.0 += gpu.iter().copied().map(f64::from).sum::<f64>();
++        self.gpu.1 += gpu.len() as u32;
++        let took = now.duration_since(since);
++        if took < EVERY {
++            return None;
++        }
++        let n = f64::from(self.frames);
++        let [world, ticks, geometry, drawing, waits] = self.spent.map(|ms| ms / n);
++        let line = format!(
++            "{:.0} frames a second, {:.2} ms each (slowest {:.0}): world {world:.2}, ticks {ticks:.2}, geometry \
++             {geometry:.2}, drawing {drawing:.2}, waiting {waits:.2}; the graphics card {:.2}",
++            n / took.as_secs_f64(),
++            took.as_secs_f64() * 1000.0 / n,
++            self.slowest,
++            self.gpu.0 / f64::from(self.gpu.1.max(1)),
++        );
++        *self = Self::default();
++        Some(line)
++    }
++
++    /// The world is left or paused: what was counted is no longer of one kind.
++    pub(in crate::game) fn stop(&mut self) {
++        *self = Self::default();
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_line_comes_after_half_a_minute() {
++        let (mut frames, start) = (LuxFrames::default(), Instant::now());
++        let mut add = |ms: u64| {
++            frames.add(
++                start + Duration::from_millis(ms),
++                10.0,
++                [1.0, 2.0, 3.0, 4.0],
++                0.5,
++                &[2.0],
++            )
++        };
++        assert!((0..3000).all(|k| add(k * 10).is_none()));
++        let line = add(30_000).unwrap();
++        assert!(
++            line.contains("100 frames a second")
++                && line.contains("drawing 4.00, waiting 0.50; the graphics card 2.00"),
++            "{line}"
++        );
++        assert!(add(30_010).is_none());
++    }
++}

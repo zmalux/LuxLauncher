@@ -1,0 +1,141 @@
+name: Rust game
+# LuxLauncher's Minecraft in Rust: Horizon's source with the patches in rust/ (rust/README.md). A new number in
+# rust/build.txt becomes the pre-release rust-<number>, with its source and licences, which launcher/src/core/rust_game.rs names.
+# With -test after the number it is only built.
+on:
+  workflow_dispatch:
+  push:
+    paths: [rust/**, '!rust/check/**', .github/workflows/rust-game.yml]
+concurrency:
+  group: rust-game-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # Horizon's own package of the same commit. Its preparer, exporters and DirectX compiler go in ours unchanged.
+  PACKAGE: https://github.com/zmalux/LuxLauncher/releases/download/horizon-26.4.1/horizon-windows-x64.zip
+  PACKAGE_SHA256: 37978981c1e18eda36fec1d8e9ea755264ee81e1ffbdb19956c82b904e66ae85
+defaults:
+  run:
+    shell: bash
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rust/source.sh "$RUNNER_TEMP/luxlauncher-rust"
+      - run: tar -czf "luxlauncher-rust-source.tar.gz" -C "$RUNNER_TEMP" luxlauncher-rust
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: luxlauncher-rust-source.tar.gz
+      - name: Old servers' packets, and the older versions' resources
+        working-directory: ${{ runner.temp }}/luxlauncher-rust
+        run: |
+          rustup toolchain install "$(cat tools/ci/rust-version)" --profile minimal
+          cargo "+$(cat tools/ci/rust-version)" test --locked -p horizon-protocol --lib adapter
+          cargo "+$(cat tools/ci/rust-version)" test --locked -p lux-versions -p horizon-core --lib
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - id: source
+        run: |
+          rust/source.sh /d/lux
+          {
+            echo "HORIZON_VERSION=lux-$(tr -d '\r\n' < rust/build.txt)"
+            # Which build this is. Horizon's scripts ask git, and this source has no repository of its own.
+            echo "HORIZON_GAME_BUILD_ID=$GITHUB_SHA"
+            echo "HORIZON_COMMIT=$GITHUB_SHA"
+          } >> "$GITHUB_ENV"
+          echo "rust=$(tr -d '\r\n' < /d/lux/tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
+      - run: |
+          rustup toolchain install "${{ steps.source.outputs.rust }}" --profile minimal
+          rustup default "${{ steps.source.outputs.rust }}"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: D:/lux
+          cache-on-failure: true
+      - working-directory: D:/lux
+        run: cargo build --release --locked -p horizon-game --no-default-features --features audio,controllers --bin horizon-client
+      - working-directory: D:/lux
+        run: cargo build --release --locked -p lux-versions
+      - name: Package
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 -o package.zip "$PACKAGE"
+          echo "$PACKAGE_SHA256  package.zip" | sha256sum -c -
+          7z x package.zip -oout > /dev/null
+          mv out/horizon-windows-x64 out/luxlauncher-rust
+          cd out/luxlauncher-rust
+          # The game is ours. The server and the control program need Horizon's own.
+          rm horizon-client.exe horizon-ctl.exe horizon-server.exe PLAY.txt
+          cp /d/lux/target/release/horizon-client.exe /d/lux/target/release/lux-prepare.exe .
+          cp /d/lux/LUXLAUNCHER.md /d/lux/THIRD_PARTY_NOTICES.md .
+      - name: The game starts and needs only Windows
+        run: |
+          set -euo pipefail
+          cd out/luxlauncher-rust
+          python /d/lux/tools/check_imports.py horizon-client.exe
+          python /d/lux/tools/check_imports.py lux-prepare.exe
+          ./lux-prepare.exe --list
+          ./horizon-client.exe --launch-api | tee client.json
+          ./horizon-prepare.exe --launch-api | tee prepare.json
+          grep -q -- '--session-stdin' client.json
+          grep -q '"26.4.1"' prepare.json
+          rm client.json prepare.json
+      - run: cd out && 7z a -tzip ../luxlauncher-rust-windows-x64.zip luxlauncher-rust > /dev/null && sha256sum ../luxlauncher-rust-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game
+          path: luxlauncher-rust-windows-x64.zip
+
+  plays:
+    needs: windows
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/rust-play.yml
+
+  rays:
+    needs: windows
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/rust-rays.yml
+
+  release:
+    needs: [source, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: |
+          set -euo pipefail
+          tag="rust-$(cat rust/build.txt)"
+          if [[ "$tag" == *-test ]]; then echo "$tag is only built, not published"; exit 0; fi
+          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is already published"; exit 0; fi
+          tar -xzf luxlauncher-rust-source.tar.gz --strip-components=1 luxlauncher-rust/LICENSE luxlauncher-rust/LICENSES luxlauncher-rust/THIRD_PARTY_NOTICES.md
+          cp LICENSE LICENSE-LGPL-3.0.txt; cp LICENSES/GPL-3.0.txt LICENSE-GPL-3.0.txt; cp LICENSES/MIT.txt LICENSE-MIT.txt
+          cat > notes.md <<EOF
+          O jogo que o [LuxLauncher](https://github.com/$GH_REPO/releases/latest) instala sozinho em "Em Rust". Não precisa baixar nada daqui.
+
+          É uma versão **modificada** do [Horizon](https://github.com/horizon-rust/horizon), o Minecraft 26.4.1 em Rust feito pela equipe do Horizon e seus colaboradores. Esta joga cada versão da 1.16.5 até a 26.4.1, com o mundo, os itens e as regras de cada uma, entra nos servidores dessas versões e tem a entrada do LuxLauncher. Não é o Horizon oficial, e o projeto Horizon não dá suporte a ela.
+
+          - SHA-256 de \`luxlauncher-rust-windows-x64.zip\`: \`$(sha256sum luxlauncher-rust-windows-x64.zip | cut -d' ' -f1)\`
+          - Licença: GNU LGPL 3.0 ou posterior, com partes em MIT. Os textos, os avisos de terceiros e o código-fonte completo desta versão estão abaixo.
+
+          Não é um produto oficial do Minecraft e não é aprovado nem associado à Mojang ou à Microsoft. O pacote não contém arquivos do Minecraft.
+          EOF
+          gh release create "$tag" --prerelease --latest=false --target "$GITHUB_SHA" --title "Minecraft em Rust do LuxLauncher, versão $(cat rust/build.txt)" --notes-file notes.md \
+            luxlauncher-rust-windows-x64.zip luxlauncher-rust-source.tar.gz LICENSE-LGPL-3.0.txt LICENSE-GPL-3.0.txt LICENSE-MIT.txt THIRD_PARTY_NOTICES.md

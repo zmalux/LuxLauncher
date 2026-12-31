@@ -1,0 +1,104 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 19:37:11 +0000
+Subject: [PATCH 42/47] Ray tracing: concrete glows less, and the relief a
+ little deeper
+
+---
+ crates/horizon-client/assets/lux/ray_tracing/entity.wgsl | 2 +-
+ .../horizon-client/assets/lux/ray_tracing/material.wgsl  | 2 +-
+ .../assets/lux/ray_tracing/post/compose.wgsl             | 7 ++++---
+ crates/horizon-client/assets/lux/ray_tracing/rays.wgsl   | 2 +-
+ crates/horizon-client/assets/lux/ray_tracing/solid.wgsl  | 9 +++++++--
+ 5 files changed, 14 insertions(+), 8 deletions(-)
+
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/entity.wgsl b/crates/horizon-client/assets/lux/ray_tracing/entity.wgsl
+index 1bfd518..bd81520 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/entity.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/entity.wgsl
+@@ -5,7 +5,7 @@ fn entity(input: EntityInput) -> Surface {
+     if input.full_light && input.light.y > 0.99 && frame.eye_light_smooth.y < 0.95 {
+         return Surface(vec4<f32>(through_air(base * GLOW * 0.7, input.position), input.albedo.a * input.tint.a));
+     }
+-    var light = deep_light() + block_level(input.light.x) + open_sky(input.normal) * squared(input.light.y) * 0.85;
++    var light = deep_light() + block_level(input.light.x) * 0.7 + open_sky(input.normal) * squared(input.light.y) * 0.85;
+     let facing = dot(input.normal, frame.light_direction);
+     if facing > 0.0 && input.light.y > 0.2 {
+         var sun = smoothstep(0.86, 0.97, input.light.y);
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/material.wgsl b/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+index 091bf3a..4fdd343 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+@@ -127,7 +127,7 @@ fn relief(input: MaterialInput) -> Relief {
+     let toward = select(vec2<f32>(-1.0), vec2<f32>(1.0), inside > vec2<f32>(0.0));
+     let beside = select(vec2<f32>(left, above), vec2<f32>(right, below), inside > vec2<f32>(0.0));
+     let edge = smoothstep(vec2<f32>(0.22), vec2<f32>(0.42), abs(inside)) * (1.0 - smoothstep(0.0, 0.8, lod));
+-    let slope = vec2<f32>(right - left, below - above) * 0.9 + (beside - here) * toward * edge * 2.6;
++    let slope = vec2<f32>(right - left, below - above) * 1.05 + (beside - here) * toward * edge * 3.0;
+     var lean = -slope * near;
+     let open = 1.0 - clamp((level - here) * 2.2, 0.0, 0.45) * near;
+     let long = length(lean);
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl b/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl
+index 3bfb1f7..554dc49 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl
+@@ -29,13 +29,14 @@ fn bounced(uv: vec2<f32>, normal: vec3<f32>, distance: f32) -> vec3<f32> {
+ // Direct light without the grain that is left, over points on the same face.
+ fn direct(texel: vec2<i32>, solid: Solid) -> vec4<f32> {
+     let size = vec2<i32>(textureDimensions(direct_light));
++    let here = textureLoad(scene_surface, texel, 0);
+     var sum = vec4<f32>(0.0);
+     var weights = 0.0;
+     for (var y = -1; y <= 1; y++) {
+         for (var x = -1; x <= 1; x++) {
+             let at = clamp(texel + vec2<i32>(x, y), vec2<i32>(0), size - 1);
+             let apart = abs(solid_depth(at) / solid.depth - 1.0);
+-            let same = f32(dot(solid_detail(at), solid.detail) > 0.975);
++            let same = f32(alike(textureLoad(scene_surface, at, 0), here));
+             let weight = exp(-f32(x * x + y * y) * 0.6) * max(1.0 - apart * 30.0, 0.0) * same + 0.00001;
+             sum += textureLoad(direct_light, at, 0) * weight;
+             weights += weight;
+@@ -60,10 +61,10 @@ fn post(input: PostInput) -> vec4<f32> {
+         let plain = plain_light(normal, solid.light);
+         let straight = direct(texel, solid);
+         // What leans up sees more of the sky, and what lies deep less of everything.
+-        let around = solid.open * (1.0 + 0.6 * (solid.detail.y - normal.y));
++        let around = solid.open * (1.0 + 0.85 * (solid.detail.y - normal.y));
+         var light = (bounced(input.uv, normal, distance) * 0.9 + deep_light() * 0.5) * around + straight.rgb;
+         // What gives light without being a block of its own, like lava, still counts a little.
+-        light += block_level(solid.light.x) * 0.22;
++        light += block_level(solid.light.x) * 0.14;
+         var lit = solid.albedo * (mix(plain, light, near) + solid.glow);
+         // The spot of the sun or a torch on it, in the colour of its light, and of the metal it is on.
+         let hue = straight.rgb / max(dot(straight.rgb, frame.luminance), 0.001);
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl b/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl
+index 691a715..9632270 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/rays.wgsl
+@@ -30,7 +30,7 @@ fn own_glow(albedo: vec3<f32>, emission: f32, tags: u32) -> f32 {
+         if (tags & ORE) != 0u {
+             glow = max(glow, smoothstep(0.35, 0.7, (most - least) / max(most, 0.02)) * smoothstep(0.02, 0.2, most) * 1.3);
+         } else {
+-            glow = max(glow, 0.12 + 0.55 * most);
++            glow = max(glow, 0.06 + 0.32 * most);
+         }
+     }
+     return glow * glowing;
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl b/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
+index f20fac8..54819fb 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
+@@ -51,6 +51,11 @@ fn leaning(normal: vec3<f32>, kept: f32) -> vec3<f32> {
+     return normalize(sides[0] * lean.x + sides[1] * lean.y + normal * sqrt(max(1.0 - dot(lean, lean), 0.01)));
+ }
+ 
+-fn solid_detail(texel: vec2<i32>) -> vec3<f32> {
+-    return leaning(solid_normal(texel).xyz, bitcast<vec4<f32>>(textureLoad(scene_surface, texel, 0)).z);
++// Whether two points lie on the same side of their blocks and lean the same way, from what is kept of them alone.
++fn alike(a: vec4<u32>, b: vec4<u32>) -> bool {
++    let one = u32(max(bitcast<f32>(a.z), 0.0));
++    let other = u32(max(bitcast<f32>(b.z), 0.0));
++    let across_it = abs(i32((one >> 8u) & 255u) - i32((other >> 8u) & 255u));
++    let along_it = abs(i32(one & 255u) - i32(other & 255u));
++    return a.x == b.x && max(across_it, along_it) < 24;
+ }

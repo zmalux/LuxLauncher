@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:53:26 +0000
+Subject: [PATCH 22/47] The title says Rust from 1.20 to 1.21.5 too, and tags
+ name only what the version has
+
+---
+ .../horizon-client-render/src/title_edition.rs   |  9 ++++++---
+ crates/lux-versions/src/content.rs               |  2 +-
+ crates/lux-versions/src/world.rs                 | 16 ++++++++++++++++
+ 3 files changed, 23 insertions(+), 4 deletions(-)
+
+diff --git a/crates/horizon-client-render/src/title_edition.rs b/crates/horizon-client-render/src/title_edition.rs
+index 91c78a1..3c2d4cd 100644
+--- a/crates/horizon-client-render/src/title_edition.rs
++++ b/crates/horizon-client-render/src/title_edition.rs
+@@ -32,8 +32,9 @@ pub const IDLE_RAMP_SECS: f32 = 180.0;
+ pub const MAX_YAW_DEG: f32 = 3.2;
+ pub const MAX_PITCH_DEG: f32 = 2.5;
+ 
+-/// FNV-1a over the size and RGBA pixels of 26.3's edition.png.
+-const VANILLA: u64 = 0x4249_0538_6dfb_181f;
++/// FNV-1a over the size and RGBA pixels of edition.png, the same from 1.20 to 26.4: what changes
++/// among them is the color of pixels nobody sees, which counts as black.
++const VANILLA: u64 = 0x16cb_7113_72dc_3c90;
+ 
+ const SS: usize = 4;
+ const OUTLINE_RADIUS_SUB: usize = 4 * SS;
+@@ -1254,7 +1255,9 @@ fn edge_fn(ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64) -> f64 {
+ fn fingerprint(width: u32, height: u32, pixels: &[u8]) -> u64 {
+     let mut hash = 0xcbf2_9ce4_8422_2325u64;
+     let bytes = width.to_le_bytes().into_iter().chain(height.to_le_bytes());
+-    for b in bytes.chain(pixels.iter().copied()) {
++    let seen = |p: &Rgba| if p[3] == 0 { [0; 4] } else { *p };
++    let pixels = pixels.as_chunks::<4>().0.iter().flat_map(seen);
++    for b in bytes.chain(pixels) {
+         hash = (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+     }
+     hash
+diff --git a/crates/lux-versions/src/content.rs b/crates/lux-versions/src/content.rs
+index 5b1b8f7..e7ab559 100644
+--- a/crates/lux-versions/src/content.rs
++++ b/crates/lux-versions/src/content.rs
+@@ -39,7 +39,7 @@ pub fn without(old: &Old, output: &Output) -> Result<Value, String> {
+ }
+ 
+ /// Goes over a tag's values: `None` when nothing in it changes.
+-fn only(tag: &Value, known: impl Fn(&str) -> bool) -> Option<Value> {
++pub fn only(tag: &Value, known: impl Fn(&str) -> bool) -> Option<Value> {
+     let values = tag["values"].as_array()?;
+     let has = |value: &&Value| {
+         let id = value.as_str().or(value["id"].as_str()).unwrap_or_default();
+diff --git a/crates/lux-versions/src/world.rs b/crates/lux-versions/src/world.rs
+index bfeafd1..6b3f802 100644
+--- a/crates/lux-versions/src/world.rs
++++ b/crates/lux-versions/src/world.rs
+@@ -26,6 +26,22 @@ pub fn write(edition: &Edition, output: &Output) -> Result<(), String> {
+         })?;
+         output.write_json(&name, &Value::Object(entries.clone()))?;
+     }
++    tags(output)
++}
++
++/// Takes the structures and biomes the version does not have out of the tags the commands read.
++fn tags(output: &Output) -> Result<(), String> {
++    for (kind, bundle) in [("structure", "structures"), ("biome", "biomes")] {
++        let known = output.read_json(&format!("worldgen/{bundle}.json"))?;
++        let folder = format!("data/minecraft/tags/worldgen/{kind}");
++        for name in output.list(&folder, ".json")? {
++            let file = format!("{folder}/{name}.json");
++            let is_known = |id: &str| known.get(id).is_some();
++            if let Some(tag) = crate::content::only(&output.read_json(&file)?, is_known) {
++                output.write_json(&file, &tag)?;
++            }
++        }
++    }
+     Ok(())
+ }
+ 

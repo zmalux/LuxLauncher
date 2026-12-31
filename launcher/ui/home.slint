@@ -1,0 +1,223 @@
+import { Colors, Words, Icon, PixelBox, Corners, Picture, Section, Muted, Title, Press, Button, Bare, Combo, Scroll, ListView, Field, Switch, Space } from "parts.slint";
+import { Shell, Page, Installs, Item, Scene, Accounts, Notes, NoteCard, NoteBlock, BlockKind } from "data.slint";
+
+/// A card of the grid of four, whatever the width of the page is.
+component Grid4 inherits Rectangle {
+    in property <int> index;
+    in property <length> room;
+    x: root.index * (root.room + 12px) / 4;
+    width: (root.room - 36px) / 4;
+    @children
+}
+
+component ItemCard inherits Press {
+    in property <Item> item;
+    height: 66px;
+    label: root.item.name;
+    PixelBox { fill: root.hover ? Colors.card-hover : Colors.card; }
+    if root.item.has-picture: Image { x: 14px; y: 18px; width: 30px; height: 30px; source: root.item.picture; }
+    if !root.item.has-picture: Icon { x: 14px; y: 18px; size: 30px; name: root.item.icon; tone: root.item.tint; }
+    Words { x: 57px; y: 14px; width: root.width - 71px; text: root.item.name; font-size: 15px; font-weight: 700; overflow: elide; }
+    Text { x: 57px; y: 35px; width: root.width - 71px; text: root.item.subtitle; font-size: 12.5px; color: Colors.soft; overflow: elide; }
+}
+
+component News inherits Press {
+    in property <NoteCard> card;
+    height: 190px;
+    label: root.card.title;
+    PixelBox { fill: root.hover ? Colors.card-hover : Colors.card; }
+    Rectangle {
+        y: 0;
+        height: 128px;
+        clip: true;
+        background: Colors.card-hover;
+        if root.card.has-picture: Image { width: 100%; height: 100%; source: root.card.picture; image-fit: cover; }
+    }
+    Corners { bottom: false; }
+    Words { x: 14px; y: 138px; width: root.width - 28px; text: root.card.version; font-size: 15px; font-weight: 700; overflow: elide; }
+    Text { x: 14px; y: 160px; text: root.card.date; font-size: 12.5px; color: Colors.soft; }
+}
+
+export component HomePage inherits Rectangle {
+    Scroll {
+        VerticalLayout {
+            alignment: start;
+            hero := Rectangle {
+                // A tall window shows more of the garden; a short one still reaches the installations.
+                height: max(350px, min(620px, root.height * 0.56));
+                clip: true;
+                scene := Image {
+                    width: 100%;
+                    height: 100%;
+                    source: Scene.frame;
+                    image-fit: fill;
+                    image-rendering: pixelated;
+                    init => { Scene.resized(self.width, self.height); }
+                    changed width => { Scene.resized(self.width, self.height); }
+                    changed height => { Scene.resized(self.width, self.height); }
+                }
+                account := Press {
+                    x: parent.width - self.width - 24px;
+                    y: 20px;
+                    width: 32px + 11px + max(name.preferred-width, kind.preferred-width) + 14px + 10px + 22px;
+                    height: 50px;
+                    label: "Conta: " + Accounts.name;
+                    clicked => { Accounts.open(); }
+                    PixelBox { fill: account.hover ? Colors.quiet-hover : Colors.quiet; edge: #180C30; depth: 4px; }
+                    Rectangle {
+                        x: 9px; y: 7px; width: 32px; height: 32px;
+                        PixelBox { fill: Colors.lilac; step: 2px; }
+                        if !Accounts.has-face: Icon { x: 7px; y: 7px; size: 18px; name: "user"; tone: Colors.ink; }
+                        if Accounts.has-face: Image { width: 32px; height: 32px; source: Accounts.face; image-rendering: pixelated; }
+                        if Accounts.has-face: Corners { step: 2px; behind: account.hover ? Colors.quiet-hover : Colors.quiet; }
+                    }
+                    name := Words { x: 52px; y: 6px; text: Accounts.name; font-size: 14px; font-weight: 700; }
+                    kind := Text { x: 52px; y: 24px; text: Accounts.kind; font-size: 12px; color: Colors.soft; }
+                    Icon { x: parent.width - 23px; y: 18px; size: 10px; name: "down"; }
+                }
+                VerticalLayout {
+                    x: 36px;
+                    width: min(560px, parent.width - 72px);
+                    alignment: end;
+                    padding-bottom: 42px;
+                    Words { text: Installs.selected-index >= 0 ? Installs.selected.name : "LuxLauncher"; font-size: 46px; font-weight: 900; overflow: elide; }
+                    Text { text: Installs.selected-index >= 0 ? Installs.selected.info : "Carregando as versões do Minecraft..."; font-size: 16px; color: #DCCDF5; wrap: word-wrap; }
+                    Space { size: 22px; }
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 14px;
+                        Button {
+                            min-width: 210px;
+                            primary: true;
+                            icon: "play";
+                            icon-size: 18px;
+                            size: 22px;
+                            weight: 900;
+                            above: 14px;
+                            text: Shell.playing ? "Jogando" : Shell.busy ? "Preparando" : "Jogar";
+                            enabled: Installs.selected-index >= 0 && !Shell.taken;
+                            clicked => { Installs.play(Installs.selected.id); }
+                        }
+                        VerticalLayout {
+                            padding-bottom: 5px;
+                            Combo { width: 250px; label: "Instalação"; model: Installs.names; index: Installs.selected-index; enabled: !Shell.taken; chosen(at) => { Installs.select-at(at); } }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 56px;
+                Section { x: 36px; y: 18px; text: "Jogar de novo"; }
+                Bare { x: parent.width - self.width - 36px; y: 10px; width: self.preferred-width; height: self.preferred-height; text: "Ver instalações"; clicked => { Shell.go(Page.installations); } }
+            }
+            cards := Rectangle {
+                height: 66px;
+                for item[at] in Installs.recent: Grid4 {
+                    index: at;
+                    room: cards.width - 72px;
+                    height: 66px;
+                    ItemCard { x: 36px; width: parent.width; item: item; clicked => { Installs.select(item.id); } }
+                }
+            }
+            if Notes.cards.length > 0: Rectangle {
+                height: 66px;
+                Section { x: 36px; y: 28px; text: "O que mudou no Minecraft"; }
+                Bare { x: parent.width - self.width - 36px; y: 20px; width: self.preferred-width; height: self.preferred-height; text: "Todas as versões"; clicked => { Notes.open(0); } }
+            }
+            if Notes.cards.length > 0: news := Rectangle {
+                height: 220px;
+                for card[at] in Notes.cards: Grid4 {
+                    index: at;
+                    room: news.width - 72px;
+                    height: 190px;
+                    y: 0;
+                    News { x: 36px; width: parent.width; card: card; clicked => { Notes.open(card.index); } }
+                }
+            }
+            if Notes.cards.length == 0: Space { size: 30px; }
+        }
+    }
+}
+
+component NoteLine inherits Press {
+    in property <NoteCard> note;
+    in property <bool> current;
+    height: 54px;
+    label: root.note.title;
+    PixelBox { y: 0; height: 50px; step: 2px; fill: root.current ? Colors.lilac : root.hover ? Colors.quiet : transparent; }
+    Text { x: 14px; y: 7px; width: root.width - 28px; text: root.note.version; font-size: 14px; font-weight: 700; color: root.current ? Colors.ink : Colors.text; overflow: elide; }
+    Text { x: 14px; y: 26px; text: root.note.date; font-size: 12px; color: root.current ? Colors.ink : Colors.soft; }
+}
+
+component Paragraph inherits Rectangle {
+    in property <NoteBlock> block;
+    property <bool> heading: root.block.kind == BlockKind.big-heading || root.block.kind == BlockKind.heading || root.block.kind == BlockKind.small-heading;
+    property <length> indent: root.block.kind == BlockKind.item ? (root.block.level - 1) * 22px + 20px : 0px;
+    property <length> above: root.block.kind == BlockKind.big-heading ? 26px : root.heading ? 20px : root.block.kind == BlockKind.item ? 3px : 8px;
+    height: root.block.kind == BlockKind.picture ? picture.height + 20px : words.preferred-height + root.above + 5px;
+    if root.block.kind == BlockKind.item: Rectangle { x: root.indent - 14px; y: root.above + 8px; width: 5px; height: 5px; background: root.block.level > 1 ? Colors.line-strong : Colors.pink; }
+    words := StyledText {
+        x: root.indent;
+        y: root.above;
+        width: root.width - root.indent;
+        visible: root.block.kind != BlockKind.picture;
+        text: root.block.text;
+        default-font-size: root.block.kind == BlockKind.big-heading ? 24px : root.block.kind == BlockKind.heading ? 19px : root.block.kind == BlockKind.small-heading ? 16px : 14.5px;
+        default-color: root.heading ? Colors.text : #DCCDF5;
+        link-color: Colors.pink;
+        link-clicked(address) => { Shell.open-link(address); }
+    }
+    picture := Rectangle {
+        y: 10px;
+        height: root.block.has-picture ? min(420px, root.width * root.block.picture.height / max(1, root.block.picture.width)) : 0px;
+        if root.block.has-picture: Image { x: 0; height: 100%; source: root.block.picture; image-fit: contain; horizontal-alignment: left; }
+    }
+}
+
+/// What changed in each version of the game.
+export component NotesPage inherits Rectangle {
+    HorizontalLayout {
+        padding-left: 36px;
+        padding-top: 24px;
+        padding-right: 16px;
+        spacing: 22px;
+        VerticalLayout {
+            width: 220px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Bare { icon: "back"; tip: "Voltar"; clicked => { Shell.go(Page.home); } }
+                Title { text: "Novidades"; font-size: 24px; vertical-alignment: center; }
+            }
+            Field { hint: "Buscar versão"; text <=> Notes.filter; edited => { Notes.filtered(); } }
+            Switch { text: "Mostrar snapshots"; checked: Notes.snapshots; clicked => { Notes.snapshots = !Notes.snapshots; Notes.filtered(); } }
+            ListView {
+                for note in Notes.list: Rectangle {
+                    height: 54px;
+                    NoteLine { width: parent.width - 14px; x: 0; note: note; current: note.index == Notes.current.index; clicked => { Notes.open(note.index); } }
+                }
+            }
+        }
+        Rectangle { width: 2px; background: Colors.line; }
+        VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Title { text: Notes.current.title; }
+                    Text { text: Notes.current.date; color: Colors.soft; font-size: 14px; }
+                }
+                VerticalLayout { alignment: center; Button { text: "Ver no site"; clicked => { Notes.open-page(); } } }
+                VerticalLayout { alignment: center; Button { primary: true; icon: "play"; text: "Criar instalação"; clicked => { Notes.play-version(); } } }
+            }
+            if Notes.status != "": Muted { text: Notes.status; }
+            ListView {
+                content-y <=> Notes.scroll;
+                for block in Notes.blocks: Paragraph { width: min(860px, parent.width - 24px); block: block; }
+            }
+        }
+    }
+}

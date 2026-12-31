@@ -1,0 +1,122 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 09:10:57 +0000
+Subject: [PATCH 20/47] The pause menu with words for the feedback, the bugs
+ and the LAN, as before 26.2
+
+---
+ .../src/game/interface/screens.rs             | 64 +++++++++++++++----
+ 1 file changed, 51 insertions(+), 13 deletions(-)
+
+diff --git a/crates/horizon-client/src/game/interface/screens.rs b/crates/horizon-client/src/game/interface/screens.rs
+index 8034ed8..c6df562 100644
+--- a/crates/horizon-client/src/game/interface/screens.rs
++++ b/crates/horizon-client/src/game/interface/screens.rs
+@@ -263,7 +263,9 @@ fn pause_icon_focus_ids(
+ ) -> impl Iterator<Item = u8> {
+     (0..ICON_IDS.len())
+         .filter(move |&i| {
+-            icon_active(i, friends, reporting) && !removed.contains(ICON_CHILD_IDS[i])
++            !feedback_has_words()
++                && icon_active(i, friends, reporting)
++                && !removed.contains(ICON_CHILD_IDS[i])
+         })
+         .map(|i| ICON_IDS[i])
+ }
+@@ -287,6 +289,25 @@ fn pause_icons(
+         (x0 + 72.0, y, "gui/sprites/pause_menu/feedback"),
+     ]
+ }
++/// Until 26.2 the pause menu had two buttons with words, and not the row of icons.
++fn feedback_has_words() -> bool {
++    horizon_core::lux::older_than([26, 2, 0])
++}
++/// The buttons as they were then: the feedback and the bugs under Statistics, and the world open to
++/// the LAN by a button of that name until 26.1, whose place its options took.
++fn pause_buttons_with_words(buttons: &mut Vec<(f32, f32, f32, &'static str, u8, bool)>) {
++    if horizon_core::lux::older_than([26, 1, 0])
++        && let Some(options) = buttons.iter_mut().find(|button| button.4 == 9)
++    {
++        options.3 = "menu.shareToLan";
++    }
++    let (x, y) = (buttons[1].0, buttons[1].1 + 24.0);
++    let words = [
++        (x, y, 98.0, "menu.sendFeedback", ICON_IDS[3], true),
++        (x + 106.0, y, 98.0, "menu.reportBugs", ICON_IDS[2], true),
++    ];
++    buttons.splice(3..3, words);
++}
+ /// DeathScreen.init: a hardcore player can only spectate.
+ /// `DeathScreen.TitleConfirmScreen`: its title and the yes and no labels.
+ fn death_confirm_texts() -> (Text, [Text; 2]) {
+@@ -409,16 +430,20 @@ impl Game<'_> {
+     }
+     /// `pause_layout` from inputs already read, as the build compares them.
+     pub(super) fn pause_layout_for(&self, inputs: &PauseInputs, w: f32, h: f32) -> PauseLayout {
++        let mut buttons = pause_buttons(
++            w,
++            h,
++            inputs.remote,
++            inputs.links,
++            inputs.additions,
++            &inputs.rows,
++        );
++        if feedback_has_words() {
++            pause_buttons_with_words(&mut buttons);
++        }
+         PauseLayout {
+             inputs: inputs.clone(),
+-            buttons: pause_buttons(
+-                w,
+-                h,
+-                inputs.remote,
+-                inputs.links,
+-                inputs.additions,
+-                &inputs.rows,
+-            ),
++            buttons,
+             icons: pause_icons(w, h, inputs.links, inputs.additions, &inputs.rows),
+         }
+     }
+@@ -452,7 +477,7 @@ impl Game<'_> {
+                 active,
+             ));
+             // PauseScreen.createPauseMenu registers the icon row immediately after Statistics.
+-            if id == 3 {
++            if id == 3 && !feedback_has_words() {
+                 for (i, &(x, y, _)) in layout.icons.iter().enumerate() {
+                     children.push(mod_api::ScreenChild::new(
+                         ICON_CHILD_IDS[i],
+@@ -473,9 +498,11 @@ impl Game<'_> {
+     }
+ 
+     fn pause_icon_removed(&self, i: usize) -> bool {
+-        self.screen_state
+-            .removed_children
+-            .contains(ICON_CHILD_IDS[i])
++        feedback_has_words()
++            || self
++                .screen_state
++                .removed_children
++                .contains(ICON_CHILD_IDS[i])
+     }
+ 
+     fn pause_button_key(&self, key: &'static str) -> &'static str {
+@@ -1256,6 +1283,17 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn older_pause_menus_have_words_for_the_feedback_and_the_bugs() {
++        let mut buttons = pause_buttons(427.0, 240.0, false, false, false, &[]);
++        let below = buttons[3].1;
++        pause_buttons_with_words(&mut buttons);
++        assert_eq!(buttons.len(), 8);
++        assert_eq!((buttons[3].3, buttons[3].4), ("menu.sendFeedback", 13));
++        assert_eq!((buttons[4].3, buttons[4].4), ("menu.reportBugs", 12));
++        assert_eq!((buttons[3].1, buttons[5].1), (below - 24.0, below));
++        assert_eq!((buttons[4].0, buttons[4].2), (buttons[2].0, buttons[2].2));
++    }
+     #[test]
+     fn pause_menu_uses_disconnect_for_servers_and_keeps_world_options() {
+         for (remote, label) in [(false, "menu.returnToMenu"), (true, "menu.disconnect")] {

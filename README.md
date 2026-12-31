@@ -19,8 +19,10 @@ O instalador não tem assinatura digital paga, então o Windows pode mostrar "O 
 - **Crie seus modpacks**: escolha a versão e o loader, adicione o conteúdo e exporte em `.mrpack`, o formato do Modrinth.
 - **Uma página para cada instalação**: ligue, desligue, atualize e remova mods, faça backup dos mundos, veja capturas e registros, e mude memória, imagem e versão.
 - **Discord**: seu perfil mostra Minecraft, a versão, o loader e há quanto tempo você está jogando, sem configurar nada.
+- **Novidades de cada versão do Minecraft**, para ler dentro do launcher.
 - **Skins** com prévia, na conta Microsoft ou só no seu PC.
-- **Minecraft 26.4.1 e 26.3 em Rust**, com o jogo do [Horizon](https://github.com/horizon-rust/horizon).
+- **Leve**: é escrito em Rust, abre rápido e usa pouca memória.
+- **Minecraft em Rust**, da 1.16.5 até a 26.4.1, cada versão com o mundo e os itens dela, feito a partir do [Horizon](https://github.com/horizon-rust/horizon).
 
 | Explorar | Nova instalação |
 | --- | --- |
@@ -28,13 +30,14 @@ O instalador não tem assinatura digital paga, então o Windows pode mostrar "O 
 
 ## Minecraft em Rust
 
-O [Horizon](https://github.com/horizon-rust/horizon) é um projeto independente que reescreveu o Minecraft em Rust. O LuxLauncher baixa o jogo do GitHub oficial deles, confere o arquivo, prepara tudo com o seu Minecraft e abre com a sua conta, sem precisar do launcher deles.
+O [Horizon](https://github.com/horizon-rust/horizon) é um projeto independente que reescreveu o Minecraft 26.4.1 em Rust, feito pela equipe do Horizon e seus colaboradores. O LuxLauncher parte dele para fazer as outras versões em Rust, cada uma com os mundos, os blocos, os itens e as regras dela. As mudanças, o crédito e a licença estão em [`rust/`](rust/README.md).
 
-- Existem a **26.4.1**, que acompanha as novidades do Horizon, e a **26.3**. As outras versões rodam em Java.
+- Tem todas as versões da **1.16.5** até a **26.4.1**. Escolha a sua em **Nova instalação** e marque "Em Rust".
+- As texturas, os sons e os textos de cada versão saem do seu próprio Minecraft daquela versão, que o launcher baixa da Mojang.
 - É preciso entrar com uma conta Microsoft que tenha o Minecraft: Java Edition. Essa é a regra do Horizon para todo launcher.
-- O jogo roda sem Java. O Java só é usado uma vez, para preparar os arquivos, e cada versão ocupa cerca de 1 GB.
-- Mods de Java não funcionam nele.
-- O Horizon apaga os pacotes antigos depois de uma semana. Por isso há [cópias sem alterações](https://github.com/zmalux/LuxLauncher/releases) dos dois pacotes testados, com a licença e o código-fonte deles, que o launcher só usa se o original sair do ar.
+- O jogo roda sem Java. O Java só é usado uma vez, para preparar os arquivos.
+- Mods de Java não funcionam nele. Servidores da 1.19 até a 1.19.2 que exigem chat assinado podem recusar as suas mensagens.
+- Não é o Horizon oficial. Problemas com ele devem vir [para cá](https://github.com/zmalux/LuxLauncher/issues), não para o projeto Horizon. O código-fonte completo de cada versão está nos [lançamentos](https://github.com/zmalux/LuxLauncher/releases) `rust-`.
 
 ## Criar um modpack
 
@@ -50,22 +53,21 @@ O LuxLauncher é a continuação do KoshLauncher. Na primeira vez que abrir, ele
 
 ## Compilar
 
-Precisa do Windows 10 ou 11 e do [SDK do .NET 10](https://dotnet.microsoft.com/download/dotnet/10.0).
+Precisa do Windows 10 ou 11, do [Rust](https://rustup.rs) e das ferramentas de C++ do Visual Studio.
 
 ```powershell
-dotnet run --project LuxLauncher
+cd launcher
+cargo run --release
 ```
 
-Para publicar uma versão, mude `<Version>` em [`LuxLauncher.csproj`](LuxLauncher/LuxLauncher.csproj) e conte as novidades no [`CHANGELOG.md`](CHANGELOG.md). Depois do push na `main`, o GitHub testa, monta o instalador com o [Velopack](https://velopack.io) e publica.
+Para publicar uma versão, mude `version` em [`launcher/Cargo.toml`](launcher/Cargo.toml) e conte as novidades no [`CHANGELOG.md`](CHANGELOG.md). Depois do push na `main`, o GitHub testa, monta o instalador com o [Velopack](https://velopack.io) e publica.
 
-Os testes rodam sem tocar nos seus dados e salvam uma imagem de cada página:
+Os testes rápidos rodam com `cargo test` e não tocam nos seus dados. Os que baixam o jogo e os loaders de verdade estão em [`src/live.rs`](launcher/src/live.rs).
 
-```powershell
-dotnet run --project tests/LuxLauncher.Tests
-```
-
-O código está dividido em `Core` (versões, contas, loaders, downloads), `Pages` (telas) e `UI` (pixel art). Para usar também o CurseForge, defina a variável de ambiente `CURSEFORGE_API_KEY` com a sua chave.
+O código está dividido em `src/core` (versões, contas, loaders, downloads), `src/art` (pixel art), `src/system` (Windows), `src/screens` e `ui` (telas, com o [Slint](https://slint.dev)). Para usar também o CurseForge, defina a variável de ambiente `CURSEFORGE_API_KEY` com a sua chave.
 
 ## Avisos
 
-O LuxLauncher não é um produto oficial do Minecraft e não é aprovado nem associado à Mojang ou à Microsoft. As licenças das bibliotecas usadas estão em [`THIRD-PARTY`](THIRD-PARTY).
+O LuxLauncher não é um produto oficial do Minecraft e não é aprovado nem associado à Mojang ou à Microsoft. As licenças das bibliotecas usadas estão em [`THIRD-PARTY.txt`](THIRD-PARTY.txt).
+
+[![Feito com Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg)](https://slint.dev)

@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:37:48 +0000
+Subject: [PATCH 09/47] Rename the texts in every language
+
+---
+ tools/lux/name_strings.py | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tools/lux/name_strings.py b/tools/lux/name_strings.py
+index a1a8083..380d064 100644
+--- a/tools/lux/name_strings.py
++++ b/tools/lux/name_strings.py
+@@ -48,7 +48,7 @@ def main():
+         source = path.read_text(encoding="utf-8")
+         texts = json.loads(source)
+         for key, text in texts.items():
+-            if key not in CREDIT and isinstance(text, str):
++            if isinstance(text, str) and key != "horizon.plain.official" and not key.startswith("lux."):
+                 texts[key] = rename(text)
+         if path.stem in ("en_us", "pt_br", "pt_pt"):
+             texts.update(CREDIT if path.stem == "en_us" else CREDIT_PT)

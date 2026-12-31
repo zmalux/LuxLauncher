@@ -1,7 +1,0 @@
-<UserControl x:Class="LuxLauncher.Pages.ImportDialog" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:ui="clr-namespace:LuxLauncher.UI" Width="460">
-    <StackPanel>
-        <TextBlock Style="{StaticResource Title}" FontSize="22">Trazer tudo do KoshLauncher?</TextBlock>
-        <TextBlock Style="{StaticResource Muted}" Margin="0,10,0,22">Encontrei seus mundos, mods e contas do KoshLauncher neste PC. Posso copiar para o LuxLauncher. A pasta antiga continua como está, então você precisa de espaço para as duas.</TextBlock>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Click="Later_Click" Margin="0,0,10,0">Agora não</Button><Button Style="{StaticResource Primary}" Click="Import_Click">Copiar</Button></StackPanel>
-    </StackPanel>
-</UserControl>

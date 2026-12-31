@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 05:49:03 +0000
+Subject: [PATCH 11/47] A new world of an older edition keeps that edition's
+ biomes; no accessibility screen before 1.19.4
+
+---
+ .../src/game/interface/startup_menu.rs        |  2 +-
+ .../src/game/runtime/loading_window.rs        |  2 +-
+ .../src/save/preset_generation.rs             | 47 +++++++++++++++++--
+ 3 files changed, 46 insertions(+), 5 deletions(-)
+
+diff --git a/crates/horizon-client/src/game/interface/startup_menu.rs b/crates/horizon-client/src/game/interface/startup_menu.rs
+index 4d2b8b1..c77a0e3 100644
+--- a/crates/horizon-client/src/game/interface/startup_menu.rs
++++ b/crates/horizon-client/src/game/interface/startup_menu.rs
+@@ -162,7 +162,7 @@ impl StartupMenu {
+             title.last_server = settings.file.string("lastServer");
+             title.skip_multiplayer_warning = settings.file.bool("skipMultiplayerWarning");
+             // Gui.addInitialScreens: the accessibility onboarding comes first.
+-            if settings.file.bool("onboardAccessibility") {
++            if settings.file.bool("onboardAccessibility") && !horizon_core::lux::older_than([1, 19, 4]) {
+                 title.start_onboarding();
+             }
+             self.title = Some(title);
+diff --git a/crates/horizon-client/src/game/runtime/loading_window.rs b/crates/horizon-client/src/game/runtime/loading_window.rs
+index 63fa1d0..ff46405 100644
+--- a/crates/horizon-client/src/game/runtime/loading_window.rs
++++ b/crates/horizon-client/src/game/runtime/loading_window.rs
+@@ -509,7 +509,7 @@ pub(super) fn start_game<'a>(
+             title.last_server = game.settings.file.string("lastServer");
+             title.skip_multiplayer_warning = game.settings.file.bool("skipMultiplayerWarning");
+             // Gui.addInitialScreens: the accessibility onboarding comes first.
+-            if game.settings.file.bool("onboardAccessibility") {
++            if game.settings.file.bool("onboardAccessibility") && !horizon_core::lux::older_than([1, 19, 4]) {
+                 title.start_onboarding();
+             }
+             game.show_title(title);
+diff --git a/crates/horizon-client/src/save/preset_generation.rs b/crates/horizon-client/src/save/preset_generation.rs
+index 61881aa..6a75863 100644
+--- a/crates/horizon-client/src/save/preset_generation.rs
++++ b/crates/horizon-client/src/save/preset_generation.rs
+@@ -142,6 +142,38 @@ pub fn fallback_world_gen_settings(
+     }
+     settings
+ }
++/// The overworld's biome source in an edition that doesn't choose biomes by climate.
++fn edition_overworld_source(large: bool) -> Option<Tag> {
++    let kind = if large { "lux:layered_large" } else { "lux:layered" };
++    horizon_core::lux::older_than([1, 18, 0]).then(|| Tag::compound([("type", string(kind))]))
++}
++
++/// The fixers bring an old world's layers to today's overworld preset. The edition that has the
++/// layers takes them back.
++fn with_edition_sources(mut settings: Tag) -> Tag {
++    let climate = |source: &Tag| {
++        text(source.get("type")).as_deref() == Some("minecraft:multi_noise")
++            && text(source.get("preset")).as_deref() == Some("minecraft:overworld")
++    };
++    let mut at = Some(&mut settings);
++    for key in ["dimensions", "minecraft:overworld", "generator"] {
++        at = match at {
++            Some(Tag::Compound(map)) => map.get_mut(&key.into()),
++            _ => None,
++        };
++    }
++    if let Some(Tag::Compound(generator)) = at {
++        let large = text(generator.get(&"settings".into())).as_deref()
++            == Some("minecraft:large_biomes");
++        if generator.get(&"biome_source".into()).is_some_and(climate)
++            && let Some(source) = edition_overworld_source(large)
++        {
++            generator.insert("biome_source".into(), source);
++        }
++    }
++    settings
++}
++
+ /// Build the vanilla preset's creation settings without touching disk.
+ pub(crate) fn new_world_gen_settings(
+     seed: i64,
+@@ -204,6 +236,11 @@ pub(crate) fn new_world_gen_settings(
+             ("preset", string(p)),
+         ])
+     };
++    // Before 1.18 the overworld's biomes lie in layers (`horizon_world::worldgen::lux`).
++    let land = |large: bool| match edition_overworld_source(large) {
++        Some(source) => source,
++        None => preset("minecraft:overworld"),
++    };
+     // The overworld generator of worldgen/world_preset/<preset>.json: the
+     // noise settings and the biome source each preset uses.
+     let overworld = match options.preset {
+@@ -211,12 +248,12 @@ pub(crate) fn new_world_gen_settings(
+         WorldPreset::LargeBiomes => dimension(
+             "minecraft:overworld",
+             "minecraft:large_biomes",
+-            preset("minecraft:overworld"),
++            land(true),
+         ),
+         WorldPreset::Amplified => dimension(
+             "minecraft:overworld",
+             "minecraft:amplified",
+-            preset("minecraft:overworld"),
++            land(false),
+         ),
+         WorldPreset::SingleBiomeSurface => dimension(
+             "minecraft:overworld",
+@@ -229,7 +266,7 @@ pub(crate) fn new_world_gen_settings(
+         WorldPreset::Normal => dimension(
+             "minecraft:overworld",
+             "minecraft:overworld",
+-            preset("minecraft:overworld"),
++            land(false),
+         ),
+         // worldgen/world_preset/debug_all_block_states.json's overworld.
+         WorldPreset::Debug => Tag::compound([
+@@ -406,6 +443,10 @@ pub fn world_gen_seed(settings: &Tag) -> Option<i64> {
+ /// `world_gen_settings.dat` (26.3), or `level.dat`'s `Data.WorldGenSettings`.
+ /// Each source must carry a seed and a usable dimension map, or the next source is tried.
+ pub fn world_gen_settings(world: &Path) -> Option<Tag> {
++    saved_world_gen_settings(world).map(with_edition_sources)
++}
++
++fn saved_world_gen_settings(world: &Path) -> Option<Tag> {
+     if let Ok(Some(settings)) = horizon_world::datafix::files::current_world_gen_settings(world)
+         && valid_world_gen_settings(&settings)
+     {

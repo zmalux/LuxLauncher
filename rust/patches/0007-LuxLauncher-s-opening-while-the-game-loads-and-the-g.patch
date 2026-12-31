@@ -1,0 +1,2112 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:29:36 +0000
+Subject: [PATCH 07/47] LuxLauncher's opening while the game loads, and the
+ game's own logo, title and version
+
+---
+ .../assets/lux/edition.png                    | Bin 1173 -> 0 bytes
+ .../assets/lux/title.png                      | Bin 3051 -> 0 bytes
+ crates/horizon-client-render/src/crash.rs     |   6 +-
+ .../horizon-client-render/src/crash/tests.rs  |   6 +-
+ crates/horizon-client-render/src/extras.rs    |   1 -
+ crates/horizon-client-render/src/hud.rs       |  40 +-
+ crates/horizon-client-render/src/lux.rs       |  95 +++--
+ .../horizon-client-render/src/mods_screen.rs  |   4 +-
+ .../src/settings_shell.rs                     |   2 +-
+ crates/horizon-client/src/client_lib.rs       |  23 +-
+ crates/horizon-client/src/creative.rs         |  66 ++--
+ crates/horizon-client/src/data_maps_net.rs    |   2 +-
+ crates/horizon-client/src/debug_overlay.rs    |   4 +-
+ .../src/game/interface/debug_lines.rs         |   6 +-
+ .../src/game/interface/loading_cat.rs         | 187 +---------
+ .../src/game/network/remote/menus.rs          |   2 +-
+ .../src/game/runtime/launch_options.rs        |   2 +-
+ .../src/game/runtime/loading_screen.rs        |   8 +-
+ .../src/game/runtime/native_window_icon.rs    |   4 +-
+ .../src/game/runtime/no_resources.rs          |   2 +-
+ .../src/game/runtime/split/windows.rs         |   6 +-
+ .../horizon-client/src/lan/config_payloads.rs |   4 +-
+ crates/horizon-client/src/lan/conn.rs         |   6 +-
+ crates/horizon-client/src/lux_opening.rs      | 352 ++++++++++++++++++
+ crates/horizon-client/src/mobs/tame.rs        |   6 +-
+ crates/horizon-client/src/net.rs              |  27 +-
+ crates/horizon-client/src/no_resources.rs     |   2 +-
+ crates/horizon-client/src/title.rs            |  10 +-
+ crates/horizon-client/src/title/draw.rs       |   7 +-
+ crates/horizon-client/src/ui_theme.rs         | 266 ++-----------
+ crates/horizon-client/src/win_screen.rs       |  22 +-
+ crates/horizon-core/src/lux.rs                |   5 +
+ crates/lux-versions/data/1.16/textures.json   |   2 +
+ crates/lux-versions/src/assets.rs             |   4 +-
+ tools/lux/draw_title.py                       | 109 +-----
+ tools/lux/name_strings.py                     |  31 +-
+ 36 files changed, 573 insertions(+), 746 deletions(-)
+ delete mode 100644 crates/horizon-client-render/assets/lux/edition.png
+ delete mode 100644 crates/horizon-client-render/assets/lux/title.png
+ create mode 100644 crates/horizon-client/src/lux_opening.rs
+
+diff --git a/crates/horizon-client-render/assets/lux/edition.png b/crates/horizon-client-render/assets/lux/edition.png
+deleted file mode 100644
+index aa9e6e4bccfb751ffe4c07394339bdaef45da415..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+literal 1173
+zcmZ{je^AnA9LFDXWos+1Oev?at=qVk>6I%Be<xdFJ6YK5M9DU<vLa0D8<GfatvpxY
+zrk-noUo5YJ5~LxLBIwrYyPScUk#-5w?-G-O!Pl8T80?Gvz31+E?zwwD&%K_{`~7~Z
+zKF{2-bV>LU0KigeI)x6v0(=Wn7B9kAR+p&@fH(4}l+@j&PhJiupNsrrCHR|3l^%*h
+zD^(dbl4|*0l#ot1$GW)q?8=)tsj3iq(652Zqv&siWpByNdGqiUA-nsl4Xum?j;GTO
+z@o}5?Cu>W@mV*vS*_hjMuYpS<;hgU2%pL9D$7`Kl_1Fx52Ag|WgSLx^q1QB>igHT<
+z_V83>TfHsYexG;8ERYu~HOgoqQO_Q5*PBv+DpC8Xu2CxRT`%--EZ)ZPQo5^Yw6$K_
+zZxi;=jzEJ9xJ(|0h35Kpq0JiQ*xeXCdmM+7!H{>B-Rr6|C>h)%M-2m)T&t>~f&qvc
+z1i-Bi79!M_VMifO;d)&|aekkVH^oSv$ik0KfU~;GH}>QR41&_6G9Jf!Y^rq1(bwyu
+zF!yAXym~>5QM+r4J`zh)?W$~er<E{QopkRzsZ=ZP`8V{6#zRrOqcJ}^Y;RizKx1H^
+z?l;n26e<6DX1I_Si3=ap7!quN4^%sip@`UhdypGlo=>?$)FhReXhrskY-vq@005B{
+z0eQ?d|CrdG@W($CU%va0A)%Y@jXC(%M1365hQ`F25;ij{n=AymJvUr%$ik4{&c<RV
+zIxg}$MzjPn02Mg?e8F1lB!p`bS>balJ%gTzS%IisSI40hjIuVEWNCdk$`h7SLKtr`
+z9SC+x6KIr++wX=z%yn{Rj}9S@JtMt0!+v?jnwRf<pZ^Gn8<mmsF5ph77#@pVWsaZ7
+zy&)BL-pI#w>kC-?<Mh>P&+oB~fdGsHR*qB0t96d^Bg)_b_DP*N;Kck(-W9Z{<0t<t
+z`gs?cv&!bPY=rq8Us@aw=F~`*Zb;2h?18Nsq}?|u?hW}2a%Yo$r;RO`Sy<cAMYms=
+z7Zn7}JU_k-C;Hu5wCPFos~4P0$@IX@Sa4KVSDQif+~0pUP)4i0Jl~KOlfG@Th!bJ`
+zABo2kc0Gn<sPzng=#FQKUWpiy3GVs^-!C=}W>ZAiX1&+vujBF2PrIrja0~s-oFKKw
+zPc}Pl(P^t&S5&vz5)a3u#z0$pvbHrnLpqw~YgV3wp6ad^IhF~z2O;;m({oPa8d~E1
+zV<j7{HG=|I+GuaqUQb>snsbDo+j3jRr6vnkd<^$PrNv>Jj4CTE+g+)6c1;6CMfvp2
+zq<IUwWzoi2k!cmyzcW(AFzIaw`8A70_XGB$+LL;g+IUkWC%(>>WRl%qCr_6QV4BCY
+z)qf!Zj2m1I$2mGTqE%w693!8<FR)_<bE#QsmDkR0V@c5Ff~*Hy{j}iMGbPRcS+6)H
+z2G@t(XNog~Y7Mp~9;RctbHh$W=Ul>d_|ZrQG`N$0iiwyRHh;eUXY5<+T{t<?^lhtR
+RVY9!4`bj25xqaU^{{e<vO1l66
+
+diff --git a/crates/horizon-client-render/assets/lux/title.png b/crates/horizon-client-render/assets/lux/title.png
+deleted file mode 100644
+index f5288b03a51ded00d90efb856a6db343af402889..0000000000000000000000000000000000000000
+GIT binary patch
+literal 0
+HcmV?d00001
+
+literal 3051
+zcmeHISyU5Q8ZMB<2t5Hs1?eHQyD|zrI1MPI0BtZf5*ly?iQ>W{+cZLikQ9iB*mDTB
+zI>;a-46>-B5g~|*M32p)2!#U}2tq`}uq6><2-&Kp68nKO@nO!HmwA}`aBrPk=l;w0
+zfB*OA1qJ$lwP?j6006!s?c5Oz04CU{5wOq<J2tH`Sq%Ud_eeW@LQf0CgFeyWt#-iM
+zJ^djxE8=yxnyx4R?2|k#T<OEEdbs6s!~WGim86)11><Gr=6UDNxMUTCws_1Hw5{BI
+z=^+<)<Bj{-%-ccH7Yo{&b1DO!g2w(H=KJm9(7HNq`o?kEIfdsC{gJDbE{uOQ6*~l?
+zjfWT~K5!3WVf;5M>HfFhut{rM*5Un>C^gls^;gl*NI9qqsZw4MWPF{f8BKmH;<MGP
+z^rq)g+KZrEiR|hSU3bTPuGjn3Ap>|X66}8T_E~P=GRct#De9Za)+=n#+e3a8ETK4H
+zjaNiXvp@8yDp2NBue1%*o7@+ThQRmxK9pzNp%TwCh4}CPp*Lr$H)o{VclwH9piSz*
+zYiJ1WW27>+b`KQ+@_bZC{LXKK&R}cCsmH1iW`-4+e+!(+eRbDZ_smAO0eU-*xcG0{
+zUPynWuJyj!<%MF`mbpuHf7!b2w**Mh8an`g9|@hKMj6{U4ag|VgxuHGwN}w*^QNCK
+z;46ws26snI*ivK`Ns#>?opdkRMtU#a`Z%kz>#c0srAHD~MSwYU=w-N6FcE&FG4ei-
+z>i^3+8-n%~Yis{Rya`vR+`iv)d1s?_5AvX}DJ%wkRI)*NEeHxG2>U)1N~svU9ZKXv
+zi9W<GK#we2=MLz}as`ZYN^xCvr-7tIU&YsxV9P#+u>`NZXP9#*u(0m+*5EmXP?LU~
+zjY<W<9FBtJJ~%$99W;lRy3MI*{rp?Zor?h=bKwDf3VK(WdQ$}^QNZQ(12VMPxq?ow
+zplPHJ-zFZXKr;!mDM&!3XOzhkda*6b)5`RTc2TDKxE|>FR9L(MGV|_tKpPnf4JB;i
+zcm(F!Zd}ePrZwILsU_A0LK%xGng|ab;qjt=j@&h!cN?^b8d?~Oj?|J(xk4RMXuA|$
+z(t|YD@?3ba*Wk&4_AG7Miwr(Xy;rW?C|8cE4?*wA$xXb-C`11OU#kz7n6(_W*AjLB
+zgUmoIv+m7m1%gh=ILyKo2uh)yq+Z&wn7@_`cGRGd*hAbv+2h9ZM&^(UR}AS<J!l8y
+z;!9pm;T~W_97o$(xFET@Dxc~nU`euj^C^tR6QU~Dk+jL#J+$jsu_W1sMxrgACS4H^
+zGarK|ZzY>qJNlFsTQ;CuT#4Hr6(4=~4Bh|5GPrA}0w_{S`tXHGW*;*2ds1moM&u-{
+zn*AwAy&OJAN0^-%>#DUmg^U9+Xa}e6U2X5c!dOT)2o*_HM;UocHTmo`u2&rJoMnVW
+z+_cwo_cLjO^t}3|0OP(cInU)Y@80dAunL7TWVouC*2g5eEcujHBh6!qRk9I}ZD5I=
+zH0(Ynzo^CXhq2^SA+&_}2^hE5sosm5sm8xsMJzX{#AiOS^^WEdWd8Mh-d#-{+#EgP
+z$N4A?Y2D_-qJGLMx)=f1_^WAX2USHw?{au?8nbvvk^jiscbY_RWFP}lQ!WMV1)a2-
+zgsA@0z3wcEwttj83(g@MWEex3YNjU7g~%ZM?lp#4xrk?27+rPCXqxtG?)6qZh|(T^
+zJR(<8CZ)nqzX)qMm#Il-dmdlt7DL)MR*Liy2>?4G6_d%ooqD`im)ZPmR+nuu$(COl
+zA((QVu?EU1g!ua)1bN0;itxHzjm+p;?7^25NEd{?TY3(}q8;OXloCqYi3()wO>z-`
+zUH&GUCRET7r><Cj=U7CcSP8dFhn=@AaTGQMG=V?dj)TbHwr;*$G}0ftlx3YHc?=g{
+z*>N&5W9EsRUKs;-m;xGvq*XA#ASyoMPT=a+p$#$Cv)5D_hgmKJhV~)FObSk=;V{y+
+z%2e4P$EF_qY1nsI2(I^7;P?q0g<aOmG&gc~wMyj*^I~T;&0J!PYhG86#L2%qBj7a6
+zFxj((!bQbUl|%83I&`q}vhqq0k(210I|>i|MR^CDY1R58J8W5%qvQ!5^jiaO`HbUd
+znxu3k2uwwakKh|*eYKW7s(33>j1_X>Nrg7$XXnrjr^r0Sb(d1KESIRTRjz^xz-M`Q
+z1{(TYPp8k!*6VZT>eZ0hliLIPTxlnCJxaT<dGj)98Z#cB&ZB+0H8euFDV*!<Brnf*
+z!z!a_F??T_bGRX)=@Okj^{PR&of}D$#K*xU^6<kio!{g2nY0mZ9yQdUSgM&f;xSz-
+z>n`&86YQxxSV>nnjjR$&@4_bM<6-nQf$GYEDd`WBJk8@FX&{%+A2`2pXs|OhNZp=z
+z2p5Zr6Fq;7$+)9E1y*YZ_`<k~Yak|rN2Z0el{Yh7d4Be+z80s;7{PCZAPwjkQxnrE
+zW%U`#`PtO&1qH%vhk+s>g-IREk=Vtrn8sa#HYawo!Zu^rwGrMkh2Ys5!$HCY7dWC{
+zD`kZTb7+30X)|0lOpq5Dl`nf(g=#9QvRf=L{y+V~)D>4AO6qrz-E%db@r5m`i|=`9
+z%cjk-vAN=lJ#(Op*0UY9j81Qil+DWB*3h%$;?cWq;p9d%PsGHs>$w3+z?rJ&$`Pa-
+z<Im|m&4!h7U%)1po+Ot{O(mF(%6^@D?^D9TC!v2vFM>cy<iA&Fe%t;h+Ej1Vbqs_5
+zjAJSHK?F9ZcRM&M2-rE}PqcM@VSu_$8UDZiM-fOOBNk`=5WF{n-A&SkNcui-#~t6p
+GXZ{82KU$6e
+
+diff --git a/crates/horizon-client-render/src/crash.rs b/crates/horizon-client-render/src/crash.rs
+index aa44e83..f10387a 100644
+--- a/crates/horizon-client-render/src/crash.rs
++++ b/crates/horizon-client-render/src/crash.rs
+@@ -127,12 +127,12 @@ struct ReportType {
+     comments: &'static [&'static str],
+ }
+ const CRASH: ReportType = ReportType {
+-    header: "Horizon Crash Report",
++    header: "LuxLauncher Crash Report",
+     comments: COMMENTS,
+ };
+ /// `ReportType.NETWORK_PROTOCOL_ERROR`, a disconnect's report.
+ const NETWORK_PROTOCOL_ERROR: ReportType = ReportType {
+-    header: "Horizon Network Protocol Error Report",
++    header: "LuxLauncher Network Protocol Error Report",
+     comments: NETWORK_COMMENTS,
+ };
+ 
+@@ -721,7 +721,7 @@ fn deliver(home: &Path, report: Report) -> Option<PathBuf> {
+     crate::logging::write_only(
+         log::Level::Error,
+         &format!(
+-            "Horizon crashed: {}\n{}",
++            "LuxLauncher crashed: {}\n{}",
+             report.error,
+             report
+                 .stack
+diff --git a/crates/horizon-client-render/src/crash/tests.rs b/crates/horizon-client-render/src/crash/tests.rs
+index 3f7ad7d..fb5b3f7 100644
+--- a/crates/horizon-client-render/src/crash/tests.rs
++++ b/crates/horizon-client-render/src/crash/tests.rs
+@@ -480,7 +480,7 @@ fn a_disconnect_report_is_a_network_protocol_error_report() {
+     assert!(path.ends_with("debug/disconnect-2026-10-14_09.05.07-client.txt"));
+     let text = std::fs::read_to_string(&path).unwrap();
+     let lines: Vec<&str> = text.lines().collect();
+-    assert_eq!(lines[0], "---- Horizon Network Protocol Error Report ----");
++    assert_eq!(lines[0], "---- LuxLauncher Network Protocol Error Report ----");
+     assert!(lines[1].starts_with("// "));
+     assert_eq!(
+         lines[2],
+@@ -504,7 +504,7 @@ fn file_names_are_vanillas() {
+ fn the_report_reads_like_vanillas() {
+     let text = report().text();
+     let lines: Vec<&str> = text.lines().collect();
+-    assert_eq!(lines[0], "---- Horizon Crash Report ----");
++    assert_eq!(lines[0], "---- LuxLauncher Crash Report ----");
+     assert!(lines[1].starts_with("// "));
+     assert_eq!(lines[3], "Time: 2026-10-14 09:05:07");
+     assert_eq!(lines[4], "Description: Unexpected error");
+@@ -720,7 +720,7 @@ fn mod_lines_are_asked_when_the_report_is_written() {
+         let lines: Vec<&str> = text.lines().collect();
+         assert_eq!(
+             lines[..2],
+-            ["---- Horizon Crash Report ----", "test: modded"]
++            ["---- LuxLauncher Crash Report ----", "test: modded"]
+         );
+         assert!(lines[2].starts_with("// "));
+     });
+diff --git a/crates/horizon-client-render/src/extras.rs b/crates/horizon-client-render/src/extras.rs
+index 4e29f8b..a7098ee 100644
+--- a/crates/horizon-client-render/src/extras.rs
++++ b/crates/horizon-client-render/src/extras.rs
+@@ -822,7 +822,6 @@ pub(crate) fn rows_for(pack_browser_available: bool) -> Vec<Result<Item, &'stati
+     if pack_browser_available {
+         out.push(Ok(PackBrowser));
+     }
+-    out.push(Ok(TitleBannerMode));
+     out.push(Ok(ReloadAnimation));
+     out
+ }
+diff --git a/crates/horizon-client-render/src/hud.rs b/crates/horizon-client-render/src/hud.rs
+index a10541b..cf7e3cb 100644
+--- a/crates/horizon-client-render/src/hud.rs
++++ b/crates/horizon-client-render/src/hud.rs
+@@ -1992,43 +1992,6 @@ impl HudAtlas {
+                 images.push(image);
+             }
+         }
+-        // LuxLauncher's name and banner on the title screen, unless a pack brought its own.
+-        for (name, w, h, rgba) in crate::lux::title_art(root) {
+-            if let Some(image) = images.iter_mut().find(|i| i.0 == name) {
+-                *image = (name.to_owned(), w, h, rgba);
+-            } else {
+-                images.push((name.to_owned(), w, h, rgba));
+-            }
+-        }
+-        // The title screen's "JAVA EDITION" banner reads "RUST EDITION".
+-        // Without horizon-extras the original static banner is retained; with it, the
+-        // live overlay is also disabled when a pack claims LIVE_SPRITE.
+-        let extras_enabled =
+-            crate::options_ui::HORIZON_EXTRAS.load(std::sync::atomic::Ordering::Relaxed);
+-        let live_edition = extras_enabled
+-            && !images
+-                .iter()
+-                .any(|i| i.0 == crate::title_edition::LIVE_SPRITE);
+-        let edition_palette = if extras_enabled
+-            && let Some(edition) = images
+-                .iter_mut()
+-                .find(|i| i.0 == crate::title_edition::SPRITE)
+-            && let Some((pixels, palette)) =
+-                crate::title_edition::rust_edition_with_palette(edition.1, edition.2, &edition.3)
+-        {
+-            edition.3 = pixels;
+-            live_edition.then_some(palette)
+-        } else {
+-            None
+-        };
+-        if edition_palette.is_some() {
+-            images.push((
+-                crate::title_edition::LIVE_SPRITE.into(),
+-                crate::title_edition::LIVE_WIDTH as u32,
+-                crate::title_edition::LIVE_HEIGHT as u32,
+-                Vec::new(),
+-            ));
+-        }
+         images.push(("horizon/white".into(), 4, 4, vec![255; 64]));
+         // The controller's art, unless a pack brought its own (walked above, as a mod's GUI
+         // textures are).
+@@ -2310,7 +2273,8 @@ impl HudAtlas {
+             font,
+             white,
+             dynamic_sprites: HashMap::new(),
+-            edition_palette,
++            // The game's own name of its edition stays as it is.
++            edition_palette: None,
+         })
+     }
+     /// `misc/<name>.png` on its own, or a transparent texel if the resource
+diff --git a/crates/horizon-client-render/src/lux.rs b/crates/horizon-client-render/src/lux.rs
+index 5b3a8f1..ab2ae6d 100644
+--- a/crates/horizon-client-render/src/lux.rs
++++ b/crates/horizon-client-render/src/lux.rs
+@@ -1,10 +1,9 @@
+-//! LuxLauncher's own title screen: its name in place of Minecraft's, the banner under it and the
+-//! night around the menu. `tools/lux/draw_title.py` draws all of it. A resource pack that brings
+-//! its own title art keeps it.
++//! What of the title screen is LuxLauncher's, the night around the menu (`tools/lux/draw_title.py`
++//! draws it; a resource pack that brings its own panorama keeps it), and the game's logo, which
++//! older editions put together from two halves.
++use crate::hud::{HudAtlas, HudBatch};
+ use horizon_assets::resource_source::ResourceSource;
+ 
+-const TITLE: &[u8] = include_bytes!("../assets/lux/title.png");
+-const EDITION: &[u8] = include_bytes!("../assets/lux/edition.png");
+ const PANORAMA: [&[u8]; 6] = [
+     include_bytes!("../assets/lux/panorama_0.png"),
+     include_bytes!("../assets/lux/panorama_1.png"),
+@@ -20,18 +19,48 @@ fn from_pack(root: &ResourceSource, file: &str) -> bool {
+         .is_some_and(|base| root.read(file).ok() != base.read(file).ok())
+ }
+ 
+-/// The atlas's title sprites, by name, that LuxLauncher draws itself.
+-pub fn title_art(root: &ResourceSource) -> impl Iterator<Item = (&'static str, u32, u32, Vec<u8>)> {
+-    [
+-        ("gui/title/minecraft", TITLE),
+-        (crate::title_edition::SPRITE, EDITION),
+-    ]
+-    .into_iter()
+-    .filter(|(name, _)| !from_pack(root, &format!("assets/minecraft/textures/{name}.png")))
+-    .map(|(name, png)| {
+-        let (w, h, rgba) = crate::hud::decode_bytes(png).expect("LuxLauncher's title art is PNG");
+-        (name, w, h, rgba)
+-    })
++/// The game's logo and the edition's name under it, `y` down a screen `w` wide (`LogoRenderer`).
++pub fn draw_logo(batch: &mut HudBatch, atlas: &HudAtlas, w: f32, y: f32) {
++    const LOGO: &str = "gui/title/minecraft";
++    let middle = (w / 2.0).floor();
++    if !horizon_core::lux::older_than([1, 20, 0]) {
++        let logo = [middle - 128.0, y, 256.0, 44.0];
++        batch.texture_blit(atlas, LOGO, logo, [0.0; 2], [256.0, 64.0]);
++        let edition = [middle - 64.0, y + 37.0, 128.0, 14.0];
++        batch.sprite_region(atlas, crate::title_edition::SPRITE, edition, 128.0, 16.0);
++        return;
++    }
++    // `TitleScreen` before 1.20: the halves are one above the other in the texture, and the logo
++    // has its own shape in black around it (`blitOutlineBlack`).
++    let x = middle - 137.0;
++    if let Some(sheet) = atlas.sprites.get(LOGO).copied() {
++        let (du, dv) = ((sheet.u1 - sheet.u0) / 256.0, (sheet.v1 - sheet.v0) / 256.0);
++        let around = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)];
++        for ((dx, dy), color) in around
++            .map(|at| (at, 0xFF00_0000))
++            .into_iter()
++            .chain([((0.0, 0.0), u32::MAX)])
++        {
++            for (left, v) in [(0.0, 0.0), (155.0, 45.0)] {
++                let mut half = sheet;
++                half.u1 = sheet.u0 + 155.0 * du;
++                half.v0 = sheet.v0 + v * dv;
++                half.v1 = half.v0 + 44.0 * dv;
++                batch.rect_uv(x + left + dx, y + dy, 155.0, 44.0, half, color);
++            }
++        }
++    }
++    let edition = [x + 88.0, y + 37.0, 98.0, 14.0];
++    batch.sprite_region(atlas, crate::title_edition::SPRITE, edition, 128.0, 16.0);
++}
++
++/// Where the splash text turns around, from the middle of the screen and down it.
++pub fn splash_at() -> [f32; 2] {
++    if horizon_core::lux::older_than([1, 20, 0]) {
++        [90.0, 70.0]
++    } else {
++        [123.0, 69.0]
++    }
+ }
+ 
+ /// The panorama's face `face` (`panorama_<face>.png`), unless a pack brings a panorama.
+@@ -60,31 +89,19 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn a_pack_keeps_its_own_title() {
+-        let logo = "assets/minecraft/textures/gui/title/minecraft.png";
++    fn a_pack_keeps_its_own_panorama() {
+         let face = "assets/minecraft/textures/gui/title/background/panorama_3.png";
+-        let game = ResourceSource::indexed(files(&[(logo, b"game"), (face, b"game")]));
+-        assert!(title_art(&game).any(|art| art.0 == "gui/title/minecraft"));
++        let game = ResourceSource::indexed(files(&[(face, b"game")]));
+         assert!(panorama(&game).is_some());
+-
+-        let same = ResourceSource::layered(files(&[(logo, b"game"), (face, b"game")]), game.clone());
+-        assert!(title_art(&same).any(|art| art.0 == "gui/title/minecraft"));
++        let same = ResourceSource::layered(files(&[(face, b"game")]), game.clone());
+         assert!(panorama(&same).is_some());
+-
+-        let pack = ResourceSource::layered(files(&[(logo, b"pack"), (face, b"pack")]), game);
+-        assert!(!title_art(&pack).any(|art| art.0 == "gui/title/minecraft"));
+-        assert!(title_art(&pack).any(|art| art.0 == crate::title_edition::SPRITE));
++        let pack = ResourceSource::layered(files(&[(face, b"pack")]), game);
+         assert!(panorama(&pack).is_none());
+-    }
+-
+-    #[test]
+-    fn the_art_has_the_sizes_the_menu_draws() {
+-        let game = ResourceSource::default();
+-        for (name, w, h, rgba) in title_art(&game) {
+-            let expected = if name == crate::title_edition::SPRITE { (512, 64) } else { (1024, 256) };
+-            assert_eq!((w, h), expected, "{name}");
+-            assert_eq!(rgba.len(), (w * h * 4) as usize);
+-        }
+-        assert!(crate::gfx::panorama::Faces::title(&game).texels().len() > 6 * 4);
++        assert!(
++            crate::gfx::panorama::Faces::title(&ResourceSource::default())
++                .texels()
++                .len()
++                > 6 * 4
++        );
+     }
+ }
+diff --git a/crates/horizon-client-render/src/mods_screen.rs b/crates/horizon-client-render/src/mods_screen.rs
+index 778a6f6..ff03f2e 100644
+--- a/crates/horizon-client-render/src/mods_screen.rs
++++ b/crates/horizon-client-render/src/mods_screen.rs
+@@ -102,9 +102,9 @@ impl Entry {
+     fn horizon() -> Self {
+         Self {
+             id: "horizon".into(),
+-            name: "Horizon".into(),
++            name: "LuxLauncher".into(),
+             version: horizon_core::release::VERSION.into(),
+-            authors: "Ludovic Marie and the Horizon contributors".into(),
++            authors: "Based on Horizon, by Ludovic Marie and the Horizon contributors".into(),
+             license: "MIT".into(),
+             description: crate::lang::get("horizon.mods.screen.horizon.description"),
+             ..Self::default()
+diff --git a/crates/horizon-client-render/src/settings_shell.rs b/crates/horizon-client-render/src/settings_shell.rs
+index 56c54de..6cad155 100644
+--- a/crates/horizon-client-render/src/settings_shell.rs
++++ b/crates/horizon-client-render/src/settings_shell.rs
+@@ -283,7 +283,7 @@ pub(crate) fn backdrop(batch: &mut HudBatch, atlas: &HudAtlas, in_world: bool) {
+ pub(crate) fn mark(batch: &mut HudBatch, atlas: &HudAtlas, cols: &Columns, title: &str) {
+     let (x, y) = (cols.side_x, cols.side_y);
+     style::fill(batch, atlas, [x, y + 2.0, 6.0, 6.0], style::accent());
+-    let horizon = Text::literal("Horizon");
++    let horizon = Text::literal("LuxLauncher");
+     batch.text_styled(atlas, &horizon, x + 10.0, y, style::WHITE, true);
+     let title = Text::literal(title);
+     batch.text_styled(atlas, &title, x, y + 10.0, style::muted(), true);
+diff --git a/crates/horizon-client/src/client_lib.rs b/crates/horizon-client/src/client_lib.rs
+index 07e4428..177f2c4 100644
+--- a/crates/horizon-client/src/client_lib.rs
++++ b/crates/horizon-client/src/client_lib.rs
+@@ -47,17 +47,17 @@ pub use horizon_client_render::{
+     environment, extras, fast_hash, fluid_models, fluid_render, fog, font, gfx, ghost_blocks,
+     graphics, graphics_style, graphics_ui, hdr_calibration, hud, hud_kit, hud_layout, hud_overlays,
+     inventory_effects, java_text, jigsaw_block, json_folder, level_loading, light, lod, logging,
+-    mark_sprite, menu_blur, menu_style, mesher, minimap, mipmap, mod_browser, mod_chunk_tickets,
+-    mod_list, mod_pipelines, model_library, models, mods_screen, monitor, multiline_edit,
+-    native_emissive, options_file, options_fixes, options_ui, overlay, pack_browser, pack_hooks,
+-    pack_palette, pack_screen, packs, pad_cursor, pad_glyph, par, particles, poi_sections,
+-    polytone_post, post_chain, potent_sulfur, preedit, providers, pvp, pvp_hud, random_source,
+-    report, resource_source, screen_draw, screen_effects, sculk, section_mask, server_terrain,
+-    settings, shader_options, shader_pack_list, signs, skins, social, sound_engine, sound_events,
+-    sound_preview, spans, split_layout, split_map, split_profiles, sprites, spyglass_polar_look,
+-    streaming, structure_block, tab_list, terrain_model, terrain_tiers, test_block,
+-    test_instance_block, testgen, title_edition, trims, ui, vault, weather, widgets, world,
+-    worldborder, zip,
++    lux, mark_sprite, menu_blur, menu_style, mesher, minimap, mipmap, mod_browser,
++    mod_chunk_tickets, mod_list, mod_pipelines, model_library, models, mods_screen, monitor,
++    multiline_edit, native_emissive, options_file, options_fixes, options_ui, overlay,
++    pack_browser, pack_hooks, pack_palette, pack_screen, packs, pad_cursor, pad_glyph, par,
++    particles, poi_sections, polytone_post, post_chain, potent_sulfur, preedit, providers, pvp,
++    pvp_hud, random_source, report, resource_source, screen_draw, screen_effects, sculk,
++    section_mask, server_terrain, settings, shader_options, shader_pack_list, signs, skins, social,
++    sound_engine, sound_events, sound_preview, spans, split_layout, split_map, split_profiles,
++    sprites, spyglass_polar_look, streaming, structure_block, tab_list, terrain_model,
++    terrain_tiers, test_block, test_instance_block, testgen, title_edition, trims, ui, vault,
++    weather, widgets, world, worldborder, zip,
+ };
+ pub mod attack_strength;
+ pub mod attribute_updates;
+@@ -191,6 +191,7 @@ pub mod social_screen;
+ pub mod world_geometry;
+ pub use horizon_server_files as server;
+ pub mod controller_notice;
++pub mod lux_opening;
+ pub mod server_packs;
+ pub mod shadows;
+ pub mod spawn_chunk_order;
+diff --git a/crates/horizon-client/src/creative.rs b/crates/horizon-client/src/creative.rs
+index 5e45077..b248aa6 100644
+--- a/crates/horizon-client/src/creative.rs
++++ b/crates/horizon-client/src/creative.rs
+@@ -1003,33 +1003,45 @@ impl Creative {
+             .as_ref()
+             .filter(|_| !fixed)
+             .map(|(holders, order)| holders.creative_stacks(order.iter().map(Arc::as_ref)));
+-        let regenerated_placeable_paintings = self.painting_holders.as_ref().filter(|_| !fixed).map(|holders| {
+-            let mut filtered: Vec<&PaintingHolder> =
+-                holders.iter().filter(|h| h.placeable).collect();
+-            filtered.sort_by_key(|h| (h.width * h.height, h.width));
+-            filtered
+-                .into_iter()
+-                .map(|h| preset_painting_stack(&h.id))
+-                .collect::<Vec<_>>()
+-        });
+-        let regenerated_op_paintings = self.painting_holders.as_ref().filter(|_| !fixed).map(|holders| {
+-            if !self.permissions {
+-                return Vec::new();
+-            }
+-            let mut filtered: Vec<&PaintingHolder> =
+-                holders.iter().filter(|h| !h.placeable).collect();
+-            filtered.sort_by_key(|h| (h.width * h.height, h.width));
+-            filtered
+-                .into_iter()
+-                .map(|h| preset_painting_stack(&h.id))
+-                .collect::<Vec<_>>()
+-        });
+-        let regenerated_horns = self.instrument_holders.as_ref().filter(|_| !fixed).map(|holders| {
+-            holders
+-                .iter()
+-                .map(|h| goat_horn_stack(&h.id))
+-                .collect::<Vec<_>>()
+-        });
++        let regenerated_placeable_paintings = self
++            .painting_holders
++            .as_ref()
++            .filter(|_| !fixed)
++            .map(|holders| {
++                let mut filtered: Vec<&PaintingHolder> =
++                    holders.iter().filter(|h| h.placeable).collect();
++                filtered.sort_by_key(|h| (h.width * h.height, h.width));
++                filtered
++                    .into_iter()
++                    .map(|h| preset_painting_stack(&h.id))
++                    .collect::<Vec<_>>()
++            });
++        let regenerated_op_paintings =
++            self.painting_holders
++                .as_ref()
++                .filter(|_| !fixed)
++                .map(|holders| {
++                    if !self.permissions {
++                        return Vec::new();
++                    }
++                    let mut filtered: Vec<&PaintingHolder> =
++                        holders.iter().filter(|h| !h.placeable).collect();
++                    filtered.sort_by_key(|h| (h.width * h.height, h.width));
++                    filtered
++                        .into_iter()
++                        .map(|h| preset_painting_stack(&h.id))
++                        .collect::<Vec<_>>()
++                });
++        let regenerated_horns =
++            self.instrument_holders
++                .as_ref()
++                .filter(|_| !fixed)
++                .map(|holders| {
++                    holders
++                        .iter()
++                        .map(|h| goat_horn_stack(&h.id))
++                        .collect::<Vec<_>>()
++                });
+         let regenerated_max_books = (self.live_enchantments && !fixed).then(|| {
+             self.enchantments
+                 .list
+diff --git a/crates/horizon-client/src/data_maps_net.rs b/crates/horizon-client/src/data_maps_net.rs
+index c9c35ca..c6ac640 100644
+--- a/crates/horizon-client/src/data_maps_net.rs
++++ b/crates/horizon-client/src/data_maps_net.rs
+@@ -261,7 +261,7 @@ fn step_for(snapshot: Option<Arc<Publication>>, horizon_client: bool, generation
+     };
+     if !horizon_client {
+         return if snapshot.has_required {
+-            Step::Refuse("This server requires Horizon to sync its mod data maps.".into())
++            Step::Refuse("This server requires LuxLauncher to sync its mod data maps.".into())
+         } else {
+             Step::Nothing
+         };
+diff --git a/crates/horizon-client/src/debug_overlay.rs b/crates/horizon-client/src/debug_overlay.rs
+index ee44444..fa22396 100644
+--- a/crates/horizon-client/src/debug_overlay.rs
++++ b/crates/horizon-client/src/debug_overlay.rs
+@@ -738,7 +738,7 @@ mod tests {
+         assert_eq!(
+             lines,
+             [
+-                "Horizon pass detail (timestamps inside passes)",
++                "LuxLauncher pass detail (timestamps inside passes)",
+                 "GPU culling › cull: 0.31 ms",
+                 "P3: 1.00M fragments, 4000.00 per pixel, 1.00k vertices, 300 of 400 triangles kept",
+                 "  a: 600k fragments, 2400.00 per pixel, 1.00k vertices, 300 of 400 triangles kept",
+@@ -766,7 +766,7 @@ mod tests {
+         assert_eq!(
+             lines,
+             [
+-                "Horizon pass detail (separate passes, adds GPU time)",
++                "LuxLauncher pass detail (separate passes, adds GPU time)",
+                 "GPU counters: Vulkan only"
+             ]
+         );
+diff --git a/crates/horizon-client/src/game/interface/debug_lines.rs b/crates/horizon-client/src/game/interface/debug_lines.rs
+index 870f517..7ddc935 100644
+--- a/crates/horizon-client/src/game/interface/debug_lines.rs
++++ b/crates/horizon-client/src/game/interface/debug_lines.rs
+@@ -109,8 +109,8 @@ impl Game<'_> {
+                 }
+                 "fps" => self.debug_fps_line(d),
+                 "game_version" => d.priority(format!(
+-                    "Minecraft {v} ({v}/horizon)",
+-                    v = horizon_client::save::VERSION_NAME
++                    "Minecraft {v} ({v}/vanilla)",
++                    v = horizon_core::lux::edition().name
+                 )),
+                 "gpu_utilization" => overlay::gpu_utilization(d, self.gpu_utilization.percent()),
+                 "heightmap" => self.debug_heightmap_lines(d, server.as_ref()),
+@@ -220,7 +220,7 @@ impl Game<'_> {
+                     }
+                     // Horizon's own passes, in a group of their own.
+                     let own_lines = self.renderer.as_ref().map_or_else(Vec::new, |r| {
+-                        overlay::labelled_pass_lines("Horizon GPU", &r.own_pass_times())
++                        overlay::labelled_pass_lines("GPU", &r.own_pass_times())
+                     });
+                     if self.debug {
+                         d.lines(Group::HorizonPasses, own_lines);
+diff --git a/crates/horizon-client/src/game/interface/loading_cat.rs b/crates/horizon-client/src/game/interface/loading_cat.rs
+index c63fb12..3ea02cf 100644
+--- a/crates/horizon-client/src/game/interface/loading_cat.rs
++++ b/crates/horizon-client/src/game/interface/loading_cat.rs
+@@ -1,185 +1,2 @@
+-//! LuxLauncher's cat, written by `tools/lux/draw_mark.py`: do not edit.
+-
+-/// The side of the grid [`CAT`] is drawn on.
+-pub(in crate::game) const SIDE: i32 = 32;
+-/// `[x, y, width, height]` on that grid, and the colour as ARGB.
+-#[rustfmt::skip]
+-pub(in crate::game) const CAT: [([i32; 4], u32); 177] = [
+-    ([3, 1, 2, 1], 0xFF2A_1152),
+-    ([27, 1, 2, 1], 0xFF2A_1152),
+-    ([2, 2, 1, 9], 0xFF2A_1152),
+-    ([3, 2, 2, 2], 0xFFC3_9BFF),
+-    ([5, 2, 1, 1], 0xFF2A_1152),
+-    ([26, 2, 1, 1], 0xFF2A_1152),
+-    ([27, 2, 2, 2], 0xFFC3_9BFF),
+-    ([29, 2, 1, 9], 0xFF2A_1152),
+-    ([5, 3, 1, 1], 0xFFC3_9BFF),
+-    ([6, 3, 1, 1], 0xFF2A_1152),
+-    ([25, 3, 1, 1], 0xFF2A_1152),
+-    ([26, 3, 1, 1], 0xFFC3_9BFF),
+-    ([3, 4, 1, 16], 0xFFC3_9BFF),
+-    ([4, 4, 2, 5], 0xFFFF_9BD4),
+-    ([6, 4, 1, 1], 0xFFC3_9BFF),
+-    ([7, 4, 1, 1], 0xFF2A_1152),
+-    ([24, 4, 1, 1], 0xFF2A_1152),
+-    ([25, 4, 1, 1], 0xFFC3_9BFF),
+-    ([26, 4, 2, 4], 0xFFFF_9BD4),
+-    ([28, 4, 1, 16], 0xFFC3_9BFF),
+-    ([6, 5, 1, 3], 0xFFFF_9BD4),
+-    ([7, 5, 1, 1], 0xFFC3_9BFF),
+-    ([8, 5, 1, 1], 0xFF2A_1152),
+-    ([23, 5, 1, 3], 0xFFFF_E08A),
+-    ([24, 5, 1, 1], 0xFFC3_9BFF),
+-    ([25, 5, 1, 3], 0xFFFF_9BD4),
+-    ([7, 6, 1, 1], 0xFFFF_9BD4),
+-    ([8, 6, 1, 2], 0xFFC3_9BFF),
+-    ([9, 6, 14, 1], 0xFF2A_1152),
+-    ([24, 6, 1, 1], 0xFFFF_9BD4),
+-    ([7, 7, 1, 2], 0xFFC3_9BFF),
+-    ([9, 7, 5, 2], 0xFFD9_BDFF),
+-    ([14, 7, 4, 3], 0xFF8A_55E0),
+-    ([18, 7, 4, 1], 0xFFD9_BDFF),
+-    ([22, 7, 1, 3], 0xFFFF_E08A),
+-    ([24, 7, 1, 3], 0xFFFF_E08A),
+-    ([6, 8, 1, 5], 0xFFC3_9BFF),
+-    ([8, 8, 1, 3], 0xFFD9_BDFF),
+-    ([18, 8, 2, 3], 0xFFD9_BDFF),
+-    ([20, 8, 2, 1], 0xFFFF_E08A),
+-    ([23, 8, 1, 1], 0xFFFF_F6D6),
+-    ([25, 8, 2, 1], 0xFFFF_E08A),
+-    ([27, 8, 1, 1], 0xFFFF_9BD4),
+-    ([4, 9, 2, 5], 0xFFC3_9BFF),
+-    ([7, 9, 1, 1], 0xFFD9_BDFF),
+-    ([9, 9, 2, 2], 0xFFD9_BDFF),
+-    ([11, 9, 1, 3], 0xFF8A_55E0),
+-    ([12, 9, 2, 2], 0xFFD9_BDFF),
+-    ([20, 9, 1, 3], 0xFF8A_55E0),
+-    ([21, 9, 1, 2], 0xFFD9_BDFF),
+-    ([23, 9, 1, 3], 0xFFFF_E08A),
+-    ([25, 9, 3, 4], 0xFFC3_9BFF),
+-    ([7, 10, 1, 3], 0xFFC3_9BFF),
+-    ([14, 10, 1, 1], 0xFFD9_BDFF),
+-    ([15, 10, 2, 1], 0xFF8A_55E0),
+-    ([17, 10, 1, 1], 0xFFD9_BDFF),
+-    ([22, 10, 1, 1], 0xFFD9_BDFF),
+-    ([24, 10, 1, 3], 0xFFC3_9BFF),
+-    ([1, 11, 1, 3], 0xFF2A_1152),
+-    ([2, 11, 1, 6], 0xFFC3_9BFF),
+-    ([8, 11, 3, 2], 0xFFC3_9BFF),
+-    ([12, 11, 8, 6], 0xFFC3_9BFF),
+-    ([21, 11, 2, 2], 0xFFC3_9BFF),
+-    ([29, 11, 1, 6], 0xFFC3_9BFF),
+-    ([30, 11, 1, 3], 0xFF2A_1152),
+-    ([11, 12, 1, 8], 0xFFC3_9BFF),
+-    ([20, 12, 1, 8], 0xFFC3_9BFF),
+-    ([23, 12, 1, 1], 0xFFC3_9BFF),
+-    ([6, 13, 4, 1], 0xFF2B_1458),
+-    ([10, 13, 1, 1], 0xFFC3_9BFF),
+-    ([21, 13, 1, 1], 0xFFC3_9BFF),
+-    ([22, 13, 4, 1], 0xFF2B_1458),
+-    ([26, 13, 2, 1], 0xFFC3_9BFF),
+-    ([0, 14, 1, 9], 0xFF2A_1152),
+-    ([1, 14, 1, 3], 0xFFC3_9BFF),
+-    ([4, 14, 1, 6], 0xFFC3_9BFF),
+-    ([5, 14, 1, 6], 0xFF2B_1458),
+-    ([6, 14, 2, 3], 0xFFFF_FFFF),
+-    ([8, 14, 3, 4], 0xFF2B_1458),
+-    ([21, 14, 1, 6], 0xFF2B_1458),
+-    ([22, 14, 2, 3], 0xFFFF_FFFF),
+-    ([24, 14, 3, 4], 0xFF2B_1458),
+-    ([27, 14, 1, 6], 0xFFC3_9BFF),
+-    ([30, 14, 1, 3], 0xFFC3_9BFF),
+-    ([31, 14, 1, 9], 0xFF2A_1152),
+-    ([1, 17, 2, 1], 0xFF8A_55E0),
+-    ([6, 17, 2, 1], 0xFF2B_1458),
+-    ([12, 17, 2, 1], 0xFFC3_9BFF),
+-    ([14, 17, 4, 2], 0xFFF4_E9FF),
+-    ([18, 17, 2, 1], 0xFFC3_9BFF),
+-    ([22, 17, 2, 1], 0xFF2B_1458),
+-    ([29, 17, 2, 1], 0xFF8A_55E0),
+-    ([1, 18, 2, 2], 0xFFC3_9BFF),
+-    ([6, 18, 3, 2], 0xFF7A_45D6),
+-    ([9, 18, 1, 1], 0xFFFF_FFFF),
+-    ([10, 18, 1, 2], 0xFF2B_1458),
+-    ([12, 18, 1, 1], 0xFFC3_9BFF),
+-    ([13, 18, 1, 4], 0xFFF4_E9FF),
+-    ([18, 18, 1, 4], 0xFFF4_E9FF),
+-    ([19, 18, 1, 1], 0xFFC3_9BFF),
+-    ([22, 18, 3, 2], 0xFF7A_45D6),
+-    ([25, 18, 1, 1], 0xFFFF_FFFF),
+-    ([26, 18, 1, 2], 0xFF2B_1458),
+-    ([29, 18, 2, 2], 0xFFC3_9BFF),
+-    ([9, 19, 1, 1], 0xFF7A_45D6),
+-    ([12, 19, 1, 2], 0xFFF4_E9FF),
+-    ([14, 19, 4, 1], 0xFFFF_7FC0),
+-    ([19, 19, 1, 2], 0xFFF4_E9FF),
+-    ([25, 19, 1, 1], 0xFF7A_45D6),
+-    ([1, 20, 2, 1], 0xFF8A_55E0),
+-    ([3, 20, 3, 2], 0xFFFF_9FD6),
+-    ([6, 20, 1, 1], 0xFF2B_1458),
+-    ([7, 20, 2, 1], 0xFF7A_45D6),
+-    ([9, 20, 1, 1], 0xFF2B_1458),
+-    ([10, 20, 1, 8], 0xFFC3_9BFF),
+-    ([11, 20, 1, 4], 0xFFF4_E9FF),
+-    ([14, 20, 1, 2], 0xFFF4_E9FF),
+-    ([15, 20, 2, 1], 0xFFFF_7FC0),
+-    ([17, 20, 1, 2], 0xFFF4_E9FF),
+-    ([20, 20, 1, 4], 0xFFF4_E9FF),
+-    ([21, 20, 1, 8], 0xFFC3_9BFF),
+-    ([22, 20, 1, 1], 0xFF2B_1458),
+-    ([23, 20, 2, 1], 0xFF7A_45D6),
+-    ([25, 20, 1, 1], 0xFF2B_1458),
+-    ([26, 20, 3, 2], 0xFFFF_9FD6),
+-    ([29, 20, 2, 1], 0xFF8A_55E0),
+-    ([1, 21, 2, 2], 0xFFC3_9BFF),
+-    ([6, 21, 1, 1], 0xFFFF_9FD6),
+-    ([7, 21, 3, 6], 0xFFC3_9BFF),
+-    ([12, 21, 1, 1], 0xFF2A_1152),
+-    ([15, 21, 2, 1], 0xFF2A_1152),
+-    ([19, 21, 1, 1], 0xFF2A_1152),
+-    ([22, 21, 3, 6], 0xFFC3_9BFF),
+-    ([25, 21, 1, 1], 0xFFFF_9FD6),
+-    ([29, 21, 2, 2], 0xFFC3_9BFF),
+-    ([3, 22, 1, 3], 0xFFC3_9BFF),
+-    ([4, 22, 2, 1], 0xFFFF_9FD6),
+-    ([6, 22, 1, 5], 0xFFC3_9BFF),
+-    ([12, 22, 1, 3], 0xFFF4_E9FF),
+-    ([13, 22, 2, 1], 0xFF2A_1152),
+-    ([15, 22, 2, 4], 0xFFF4_E9FF),
+-    ([17, 22, 2, 1], 0xFF2A_1152),
+-    ([19, 22, 1, 3], 0xFFF4_E9FF),
+-    ([25, 22, 1, 5], 0xFFC3_9BFF),
+-    ([26, 22, 2, 1], 0xFFFF_9FD6),
+-    ([28, 22, 1, 3], 0xFFC3_9BFF),
+-    ([1, 23, 1, 2], 0xFF2A_1152),
+-    ([2, 23, 1, 2], 0xFFC3_9BFF),
+-    ([4, 23, 2, 3], 0xFFC3_9BFF),
+-    ([13, 23, 2, 3], 0xFFF4_E9FF),
+-    ([17, 23, 2, 3], 0xFFF4_E9FF),
+-    ([26, 23, 2, 3], 0xFFC3_9BFF),
+-    ([29, 23, 1, 2], 0xFFC3_9BFF),
+-    ([30, 23, 1, 2], 0xFF2A_1152),
+-    ([11, 24, 1, 4], 0xFFC3_9BFF),
+-    ([20, 24, 1, 4], 0xFFC3_9BFF),
+-    ([2, 25, 1, 2], 0xFF2A_1152),
+-    ([3, 25, 1, 2], 0xFF9D_6EF0),
+-    ([12, 25, 1, 3], 0xFFC3_9BFF),
+-    ([19, 25, 1, 3], 0xFFC3_9BFF),
+-    ([28, 25, 1, 2], 0xFF9D_6EF0),
+-    ([29, 25, 1, 2], 0xFF2A_1152),
+-    ([4, 26, 1, 1], 0xFF9D_6EF0),
+-    ([5, 26, 1, 1], 0xFFC3_9BFF),
+-    ([13, 26, 6, 2], 0xFFC3_9BFF),
+-    ([26, 26, 1, 1], 0xFFC3_9BFF),
+-    ([27, 26, 1, 1], 0xFF9D_6EF0),
+-    ([3, 27, 2, 1], 0xFF2A_1152),
+-    ([5, 27, 3, 1], 0xFF9D_6EF0),
+-    ([8, 27, 2, 1], 0xFFC3_9BFF),
+-    ([22, 27, 2, 1], 0xFFC3_9BFF),
+-    ([24, 27, 3, 1], 0xFF9D_6EF0),
+-    ([27, 27, 2, 1], 0xFF2A_1152),
+-    ([5, 28, 3, 1], 0xFF2A_1152),
+-    ([8, 28, 16, 1], 0xFF9D_6EF0),
+-    ([24, 28, 3, 1], 0xFF2A_1152),
+-    ([8, 29, 16, 1], 0xFF2A_1152),
+-];
++//! The kitten of the loading screens is the opening's.
++pub(in crate::game) use horizon_client::lux_opening::{CAT, SIDE};
+diff --git a/crates/horizon-client/src/game/network/remote/menus.rs b/crates/horizon-client/src/game/network/remote/menus.rs
+index 479a2fb..764df2a 100644
+--- a/crates/horizon-client/src/game/network/remote/menus.rs
++++ b/crates/horizon-client/src/game/network/remote/menus.rs
+@@ -798,7 +798,7 @@ impl Game<'_> {
+                 self.remote_reject_container(p.container);
+                 self.add_chat_line(
+                     horizon_client::text::Text::literal(format!(
+-                        "(Horizon cannot show {menu} screens yet)"
++                        "(LuxLauncher cannot show {menu} screens yet)"
+                     )),
+                     horizon_client::chat::ChatSource::Client,
+                 );
+diff --git a/crates/horizon-client/src/game/runtime/launch_options.rs b/crates/horizon-client/src/game/runtime/launch_options.rs
+index 004e7e8..6fa7be0 100644
+--- a/crates/horizon-client/src/game/runtime/launch_options.rs
++++ b/crates/horizon-client/src/game/runtime/launch_options.rs
+@@ -270,7 +270,7 @@ impl Options {
+                 Argument::Switch(arg) => match arg.as_str() {
+                     "--help" | "-h" => {
+                         println!(
+-                            "Horizon — Minecraft Java Edition {} in Rust\n\n  --resources PATH        Prepared resources (horizon-prepare)\n  --render-distance N     Chunks, 2..128 (default 12)\n  --world NAME            World folder under saves/ (default \"New World\")\n  --seed N                World seed for new worlds (default random)\n  --width N, --height N   Window size (default 1280 x 720)\n  --creative              Creative mode (default survival)\n  --test-terrain          Simple test terrain instead of vanilla generation\n  --game-tests            Enable test-only mod content (or HORIZON_GAME_TESTS=1/true)\n  --frames N              Exit after N frames (testing)\n  --world-frames N        Exit after N frames drawn in the world (testing)\n  --smoke-report PATH     Write a JSON report on exit\n  --benchmark SCENARIO    Run a benchmark (standard, village, forest, ocean, mountain, travel, ab:SWITCH), write its report to benchmarks/ and quit\n  --profile               With --benchmark: also write a performance capture that embeds the report\n  --benchmark-set S=V     With --benchmark travel: set gpu-culling, section-cull, section-sides or section-draws\n  --control               Accept horizon-ctl commands on a local socket\n  --control-socket PATH   Control socket path (default $XDG_RUNTIME_DIR/horizon-control.sock)\n  --server HOST[:PORT]    Join a multiplayer server (offline mode) at start\n  --quickPlaySingleplayer WORLD  Open this world of saves/ at start, only if it exists (vanilla's)\n  --quickPlayMultiplayer HOST[:PORT]  The same as --server (vanilla's name)\n  --name NAME             Player name for multiplayer (default: generated once, kept in horizon-player.txt)\n  --session-file PATH     Signed-in account from the launcher (read once, then deleted)\n  --session-stdin         The same account as JSON on standard input\n  --game-dir DIR          Game folder: saves, options.txt, packs, mods (default: the working directory)\n  --home DIR              Logs and crash reports (default $HORIZON_HOME, else the platform data folder)\n  --player-dir DIR        This player's own files when several play in one game folder: options.txt, logs, horizon-player.txt, servers.dat, screenshots\n  --fullscreen            Open the window fullscreen\n  --launch-api            Print the Launch API version and options as JSON (docs/api/launch.md)\n  --gpu-diag              Print GPU/backend diagnostics as JSON and exit\n  --dev-mod PATH          A content mod (.hmod or folder) to develop: always on\n  --pregen                Add Horizon's /pregen command (docs/pregeneration.md)\n  --no-experimental-warning  Open worlds with experimental settings without the unsupported-settings warning and its backup prompt\n  --warm-cache        Write the startup caches in the game folder (.horizon-cache) and quit\n\nSubcommands:\n  convert WORLD --into native|anvil [--resources DIR] [--verify] [--keep-staging]\n                          Experimental: convert a closed world between Anvil and native chunk storage\n\nControls: mouse look, WASD move, Space jump, Left Shift sneak, Left Ctrl sprint,\nleft click break, right click place/use, 1-9/scroll hotbar, E inventory,\nQ drop, F3 debug, Esc pause.",
++                            "LuxLauncher: Minecraft Java Edition {} in Rust, based on Horizon\n\n  --resources PATH        Prepared resources (horizon-prepare)\n  --render-distance N     Chunks, 2..128 (default 12)\n  --world NAME            World folder under saves/ (default \"New World\")\n  --seed N                World seed for new worlds (default random)\n  --width N, --height N   Window size (default 1280 x 720)\n  --creative              Creative mode (default survival)\n  --test-terrain          Simple test terrain instead of vanilla generation\n  --game-tests            Enable test-only mod content (or HORIZON_GAME_TESTS=1/true)\n  --frames N              Exit after N frames (testing)\n  --world-frames N        Exit after N frames drawn in the world (testing)\n  --smoke-report PATH     Write a JSON report on exit\n  --benchmark SCENARIO    Run a benchmark (standard, village, forest, ocean, mountain, travel, ab:SWITCH), write its report to benchmarks/ and quit\n  --profile               With --benchmark: also write a performance capture that embeds the report\n  --benchmark-set S=V     With --benchmark travel: set gpu-culling, section-cull, section-sides or section-draws\n  --control               Accept horizon-ctl commands on a local socket\n  --control-socket PATH   Control socket path (default $XDG_RUNTIME_DIR/horizon-control.sock)\n  --server HOST[:PORT]    Join a multiplayer server (offline mode) at start\n  --quickPlaySingleplayer WORLD  Open this world of saves/ at start, only if it exists (vanilla's)\n  --quickPlayMultiplayer HOST[:PORT]  The same as --server (vanilla's name)\n  --name NAME             Player name for multiplayer (default: generated once, kept in horizon-player.txt)\n  --session-file PATH     Signed-in account from the launcher (read once, then deleted)\n  --session-stdin         The same account as JSON on standard input\n  --game-dir DIR          Game folder: saves, options.txt, packs, mods (default: the working directory)\n  --home DIR              Logs and crash reports (default $HORIZON_HOME, else the platform data folder)\n  --player-dir DIR        This player's own files when several play in one game folder: options.txt, logs, horizon-player.txt, servers.dat, screenshots\n  --fullscreen            Open the window fullscreen\n  --launch-api            Print the Launch API version and options as JSON (docs/api/launch.md)\n  --gpu-diag              Print GPU/backend diagnostics as JSON and exit\n  --dev-mod PATH          A content mod (.hmod or folder) to develop: always on\n  --pregen                Add Horizon's /pregen command (docs/pregeneration.md)\n  --no-experimental-warning  Open worlds with experimental settings without the unsupported-settings warning and its backup prompt\n  --warm-cache        Write the startup caches in the game folder (.horizon-cache) and quit\n\nSubcommands:\n  convert WORLD --into native|anvil [--resources DIR] [--verify] [--keep-staging]\n                          Experimental: convert a closed world between Anvil and native chunk storage\n\nControls: mouse look, WASD move, Space jump, Left Shift sneak, Left Ctrl sprint,\nleft click break, right click place/use, 1-9/scroll hotbar, E inventory,\nQ drop, F3 debug, Esc pause.",
+                             horizon_core::VANILLA_VERSION
+                         );
+                         return Ok(None);
+diff --git a/crates/horizon-client/src/game/runtime/loading_screen.rs b/crates/horizon-client/src/game/runtime/loading_screen.rs
+index 0b02daf..afcfc85 100644
+--- a/crates/horizon-client/src/game/runtime/loading_screen.rs
++++ b/crates/horizon-client/src/game/runtime/loading_screen.rs
+@@ -146,7 +146,7 @@ fn create_window(
+     offscreen: bool,
+ ) -> Result<Arc<Window>> {
+     let attributes =
+-        horizon_client::window::with_icon(Window::default_attributes().with_title("LuxLauncher"));
++        horizon_client::window::with_icon(Window::default_attributes().with_title(horizon_core::lux::game_name()));
+     // Wayland names the window by its app id, which the horizon.desktop entry matches.
+     #[cfg(target_os = "linux")]
+     let attributes = winit::platform::wayland::WindowAttributesExtWayland::with_name(
+@@ -854,14 +854,14 @@ pub(super) fn missing_resources(
+     if !root.join("horizon-resources.json").is_file() {
+         let launcher = get.map_or(String::new(), |get| {
+             format!(
+-                "Horizon is started from its launcher: download it at {} (Download). It needs \
++                "The game is started from its launcher: download it at {} (Download). It needs \
+                  your own Minecraft: Java Edition; the launcher signs you in and prepares the \
+                  game files.\nDevelopers: ",
+                 get.address
+             )
+         });
+         return Some(format!(
+-            "Horizon's prepared game files are missing: no horizon-resources.json in {}\n\
++            "The prepared game files are missing: no horizon-resources.json in {}\n\
+              {launcher}{}, or pass --resources <folder>",
+             shown.display(),
+             horizon_protocol::registry::PREPARE_COMMAND,
+@@ -869,7 +869,7 @@ pub(super) fn missing_resources(
+     }
+     damaged_prepared(root).map(|problem| {
+         format!(
+-            "Horizon's prepared game files are damaged: {problem} in {}\n\
++            "The prepared game files are damaged: {problem} in {}\n\
+              Prepare them again with the launcher, or run: {}",
+             shown.display(),
+             horizon_protocol::registry::PREPARE_COMMAND,
+diff --git a/crates/horizon-client/src/game/runtime/native_window_icon.rs b/crates/horizon-client/src/game/runtime/native_window_icon.rs
+index 2b6a85c..716ff0e 100644
+--- a/crates/horizon-client/src/game/runtime/native_window_icon.rs
++++ b/crates/horizon-client/src/game/runtime/native_window_icon.rs
+@@ -46,14 +46,14 @@ impl Game<'_> {
+     }
+ }
+ 
+-/// The window's name before anything splitscreen adds: a mod's, else "LuxLauncher". One for the
++/// The window's name before anything splitscreen adds: a mod's, else the game's. One for the
+ /// process, as vanilla's one window is: splitscreen's players share it.
+ pub(super) fn window_title() -> String {
+     MOD_TITLE
+         .lock()
+         .unwrap_or_else(PoisonError::into_inner)
+         .clone()
+-        .unwrap_or_else(|| "LuxLauncher".to_owned())
++        .unwrap_or_else(horizon_core::lux::game_name)
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/horizon-client/src/game/runtime/no_resources.rs b/crates/horizon-client/src/game/runtime/no_resources.rs
+index 1173c88..6e6a2b5 100644
+--- a/crates/horizon-client/src/game/runtime/no_resources.rs
++++ b/crates/horizon-client/src/game/runtime/no_resources.rs
+@@ -127,7 +127,7 @@ impl ApplicationHandler for Missing {
+             None
+         };
+         let attributes =
+-            horizon_client::window::with_icon(Window::default_attributes().with_title("LuxLauncher"))
++            horizon_client::window::with_icon(Window::default_attributes().with_title(horizon_core::lux::game_name()))
+                 .with_inner_size(winit::dpi::LogicalSize::new(1040.0, 700.0));
+         let create = || -> Result<Arc<Window>> {
+             #[cfg(target_os = "android")]
+diff --git a/crates/horizon-client/src/game/runtime/split/windows.rs b/crates/horizon-client/src/game/runtime/split/windows.rs
+index c7700ce..72c1eb1 100644
+--- a/crates/horizon-client/src/game/runtime/split/windows.rs
++++ b/crates/horizon-client/src/game/runtime/split/windows.rs
+@@ -554,7 +554,7 @@ impl<'a> Split<'a> {
+                 // Its own title for a moment: `above_menu_bar` finds it by it.
+                 Some((at, size)) => {
+                     let attributes = attributes
+-                        .with_title(format!("LuxLauncher {key}"))
++                        .with_title(format!("Minecraft {key}"))
+                         .with_decorations(false)
+                         .with_position(at)
+                         .with_inner_size(size);
+@@ -582,7 +582,7 @@ impl<'a> Split<'a> {
+                             }
+                         }
+                     }
+-                    .with_title("LuxLauncher")
++                    .with_title(horizon_core::lux::game_name())
+                 }
+             };
+             let made = event_loop
+@@ -602,7 +602,7 @@ impl<'a> Split<'a> {
+                 let _ = window.request_inner_size(size);
+                 window.set_outer_position(at);
+                 #[cfg(target_os = "macos")]
+-                above_menu_bar(&format!("LuxLauncher {key}"));
++                above_menu_bar(&format!("Minecraft {key}"));
+             }
+             match made {
+                 Ok((window, compositor)) => {
+diff --git a/crates/horizon-client/src/lan/config_payloads.rs b/crates/horizon-client/src/lan/config_payloads.rs
+index 930b502..438e3ee 100644
+--- a/crates/horizon-client/src/lan/config_payloads.rs
++++ b/crates/horizon-client/src/lan/config_payloads.rs
+@@ -449,11 +449,11 @@ mod tests {
+             };
+             let plain = horizon_protocol::text::plain(&disconnect.reason, &Default::default());
+             assert!(
+-                plain.starts_with(&format!("This server runs Horizon {server_build}; ")),
++                plain.starts_with(&format!("This server runs LuxLauncher {server_build}; ")),
+                 "{plain}"
+             );
+             assert!(
+-                plain.contains(&format!("your game is Horizon {client_build}.")),
++                plain.contains(&format!("your game is LuxLauncher {client_build}.")),
+                 "{plain}"
+             );
+             assert!(plain.contains("protocol version"), "{plain}");
+diff --git a/crates/horizon-client/src/lan/conn.rs b/crates/horizon-client/src/lan/conn.rs
+index 486ee6a..4d941ce 100644
+--- a/crates/horizon-client/src/lan/conn.rs
++++ b/crates/horizon-client/src/lan/conn.rs
+@@ -5489,16 +5489,16 @@ mod tests {
+                         // The reason says which builds met, and that an older client updates.
+                         let server = crate::build_mismatch::this_build();
+                         assert!(
+-                            text.starts_with(&format!("This server runs Horizon {server}; ")),
++                            text.starts_with(&format!("This server runs LuxLauncher {server}; ")),
+                             "{text}"
+                         );
+                         if wrong_version {
+                             assert!(
+-                                text.contains(&format!("your game is Horizon {client_build}."))
++                                text.contains(&format!("your game is LuxLauncher {client_build}."))
+                             );
+                         } else {
+                             assert!(text.contains(
+-                                "your game is an older Horizon build. Update your game to join."
++                                "your game is an older LuxLauncher build. Update your game to join."
+                             ));
+                         }
+                         break;
+diff --git a/crates/horizon-client/src/lux_opening.rs b/crates/horizon-client/src/lux_opening.rs
+new file mode 100644
+index 0000000..083ec07
+--- /dev/null
++++ b/crates/horizon-client/src/lux_opening.rs
+@@ -0,0 +1,352 @@
++//! LuxLauncher's opening, in the game: the launcher's kitten and name come together out of pixels
++//! on a night sky, and stay there while the game loads (`launcher/src/art/opening.rs`).
++
++/// The side of the grid [`CAT`] is drawn on.
++pub const SIDE: i32 = 32;
++/// `[x, y, width, height]` on that grid, and the colour as ARGB.
++#[rustfmt::skip]
++pub const CAT: [([i32; 4], u32); 177] = [
++    ([3, 1, 2, 1], 0xFF2A_1152),
++    ([27, 1, 2, 1], 0xFF2A_1152),
++    ([2, 2, 1, 9], 0xFF2A_1152),
++    ([3, 2, 2, 2], 0xFFC3_9BFF),
++    ([5, 2, 1, 1], 0xFF2A_1152),
++    ([26, 2, 1, 1], 0xFF2A_1152),
++    ([27, 2, 2, 2], 0xFFC3_9BFF),
++    ([29, 2, 1, 9], 0xFF2A_1152),
++    ([5, 3, 1, 1], 0xFFC3_9BFF),
++    ([6, 3, 1, 1], 0xFF2A_1152),
++    ([25, 3, 1, 1], 0xFF2A_1152),
++    ([26, 3, 1, 1], 0xFFC3_9BFF),
++    ([3, 4, 1, 16], 0xFFC3_9BFF),
++    ([4, 4, 2, 5], 0xFFFF_9BD4),
++    ([6, 4, 1, 1], 0xFFC3_9BFF),
++    ([7, 4, 1, 1], 0xFF2A_1152),
++    ([24, 4, 1, 1], 0xFF2A_1152),
++    ([25, 4, 1, 1], 0xFFC3_9BFF),
++    ([26, 4, 2, 4], 0xFFFF_9BD4),
++    ([28, 4, 1, 16], 0xFFC3_9BFF),
++    ([6, 5, 1, 3], 0xFFFF_9BD4),
++    ([7, 5, 1, 1], 0xFFC3_9BFF),
++    ([8, 5, 1, 1], 0xFF2A_1152),
++    ([23, 5, 1, 3], 0xFFFF_E08A),
++    ([24, 5, 1, 1], 0xFFC3_9BFF),
++    ([25, 5, 1, 3], 0xFFFF_9BD4),
++    ([7, 6, 1, 1], 0xFFFF_9BD4),
++    ([8, 6, 1, 2], 0xFFC3_9BFF),
++    ([9, 6, 14, 1], 0xFF2A_1152),
++    ([24, 6, 1, 1], 0xFFFF_9BD4),
++    ([7, 7, 1, 2], 0xFFC3_9BFF),
++    ([9, 7, 5, 2], 0xFFD9_BDFF),
++    ([14, 7, 4, 3], 0xFF8A_55E0),
++    ([18, 7, 4, 1], 0xFFD9_BDFF),
++    ([22, 7, 1, 3], 0xFFFF_E08A),
++    ([24, 7, 1, 3], 0xFFFF_E08A),
++    ([6, 8, 1, 5], 0xFFC3_9BFF),
++    ([8, 8, 1, 3], 0xFFD9_BDFF),
++    ([18, 8, 2, 3], 0xFFD9_BDFF),
++    ([20, 8, 2, 1], 0xFFFF_E08A),
++    ([23, 8, 1, 1], 0xFFFF_F6D6),
++    ([25, 8, 2, 1], 0xFFFF_E08A),
++    ([27, 8, 1, 1], 0xFFFF_9BD4),
++    ([4, 9, 2, 5], 0xFFC3_9BFF),
++    ([7, 9, 1, 1], 0xFFD9_BDFF),
++    ([9, 9, 2, 2], 0xFFD9_BDFF),
++    ([11, 9, 1, 3], 0xFF8A_55E0),
++    ([12, 9, 2, 2], 0xFFD9_BDFF),
++    ([20, 9, 1, 3], 0xFF8A_55E0),
++    ([21, 9, 1, 2], 0xFFD9_BDFF),
++    ([23, 9, 1, 3], 0xFFFF_E08A),
++    ([25, 9, 3, 4], 0xFFC3_9BFF),
++    ([7, 10, 1, 3], 0xFFC3_9BFF),
++    ([14, 10, 1, 1], 0xFFD9_BDFF),
++    ([15, 10, 2, 1], 0xFF8A_55E0),
++    ([17, 10, 1, 1], 0xFFD9_BDFF),
++    ([22, 10, 1, 1], 0xFFD9_BDFF),
++    ([24, 10, 1, 3], 0xFFC3_9BFF),
++    ([1, 11, 1, 3], 0xFF2A_1152),
++    ([2, 11, 1, 6], 0xFFC3_9BFF),
++    ([8, 11, 3, 2], 0xFFC3_9BFF),
++    ([12, 11, 8, 6], 0xFFC3_9BFF),
++    ([21, 11, 2, 2], 0xFFC3_9BFF),
++    ([29, 11, 1, 6], 0xFFC3_9BFF),
++    ([30, 11, 1, 3], 0xFF2A_1152),
++    ([11, 12, 1, 8], 0xFFC3_9BFF),
++    ([20, 12, 1, 8], 0xFFC3_9BFF),
++    ([23, 12, 1, 1], 0xFFC3_9BFF),
++    ([6, 13, 4, 1], 0xFF2B_1458),
++    ([10, 13, 1, 1], 0xFFC3_9BFF),
++    ([21, 13, 1, 1], 0xFFC3_9BFF),
++    ([22, 13, 4, 1], 0xFF2B_1458),
++    ([26, 13, 2, 1], 0xFFC3_9BFF),
++    ([0, 14, 1, 9], 0xFF2A_1152),
++    ([1, 14, 1, 3], 0xFFC3_9BFF),
++    ([4, 14, 1, 6], 0xFFC3_9BFF),
++    ([5, 14, 1, 6], 0xFF2B_1458),
++    ([6, 14, 2, 3], 0xFFFF_FFFF),
++    ([8, 14, 3, 4], 0xFF2B_1458),
++    ([21, 14, 1, 6], 0xFF2B_1458),
++    ([22, 14, 2, 3], 0xFFFF_FFFF),
++    ([24, 14, 3, 4], 0xFF2B_1458),
++    ([27, 14, 1, 6], 0xFFC3_9BFF),
++    ([30, 14, 1, 3], 0xFFC3_9BFF),
++    ([31, 14, 1, 9], 0xFF2A_1152),
++    ([1, 17, 2, 1], 0xFF8A_55E0),
++    ([6, 17, 2, 1], 0xFF2B_1458),
++    ([12, 17, 2, 1], 0xFFC3_9BFF),
++    ([14, 17, 4, 2], 0xFFF4_E9FF),
++    ([18, 17, 2, 1], 0xFFC3_9BFF),
++    ([22, 17, 2, 1], 0xFF2B_1458),
++    ([29, 17, 2, 1], 0xFF8A_55E0),
++    ([1, 18, 2, 2], 0xFFC3_9BFF),
++    ([6, 18, 3, 2], 0xFF7A_45D6),
++    ([9, 18, 1, 1], 0xFFFF_FFFF),
++    ([10, 18, 1, 2], 0xFF2B_1458),
++    ([12, 18, 1, 1], 0xFFC3_9BFF),
++    ([13, 18, 1, 4], 0xFFF4_E9FF),
++    ([18, 18, 1, 4], 0xFFF4_E9FF),
++    ([19, 18, 1, 1], 0xFFC3_9BFF),
++    ([22, 18, 3, 2], 0xFF7A_45D6),
++    ([25, 18, 1, 1], 0xFFFF_FFFF),
++    ([26, 18, 1, 2], 0xFF2B_1458),
++    ([29, 18, 2, 2], 0xFFC3_9BFF),
++    ([9, 19, 1, 1], 0xFF7A_45D6),
++    ([12, 19, 1, 2], 0xFFF4_E9FF),
++    ([14, 19, 4, 1], 0xFFFF_7FC0),
++    ([19, 19, 1, 2], 0xFFF4_E9FF),
++    ([25, 19, 1, 1], 0xFF7A_45D6),
++    ([1, 20, 2, 1], 0xFF8A_55E0),
++    ([3, 20, 3, 2], 0xFFFF_9FD6),
++    ([6, 20, 1, 1], 0xFF2B_1458),
++    ([7, 20, 2, 1], 0xFF7A_45D6),
++    ([9, 20, 1, 1], 0xFF2B_1458),
++    ([10, 20, 1, 8], 0xFFC3_9BFF),
++    ([11, 20, 1, 4], 0xFFF4_E9FF),
++    ([14, 20, 1, 2], 0xFFF4_E9FF),
++    ([15, 20, 2, 1], 0xFFFF_7FC0),
++    ([17, 20, 1, 2], 0xFFF4_E9FF),
++    ([20, 20, 1, 4], 0xFFF4_E9FF),
++    ([21, 20, 1, 8], 0xFFC3_9BFF),
++    ([22, 20, 1, 1], 0xFF2B_1458),
++    ([23, 20, 2, 1], 0xFF7A_45D6),
++    ([25, 20, 1, 1], 0xFF2B_1458),
++    ([26, 20, 3, 2], 0xFFFF_9FD6),
++    ([29, 20, 2, 1], 0xFF8A_55E0),
++    ([1, 21, 2, 2], 0xFFC3_9BFF),
++    ([6, 21, 1, 1], 0xFFFF_9FD6),
++    ([7, 21, 3, 6], 0xFFC3_9BFF),
++    ([12, 21, 1, 1], 0xFF2A_1152),
++    ([15, 21, 2, 1], 0xFF2A_1152),
++    ([19, 21, 1, 1], 0xFF2A_1152),
++    ([22, 21, 3, 6], 0xFFC3_9BFF),
++    ([25, 21, 1, 1], 0xFFFF_9FD6),
++    ([29, 21, 2, 2], 0xFFC3_9BFF),
++    ([3, 22, 1, 3], 0xFFC3_9BFF),
++    ([4, 22, 2, 1], 0xFFFF_9FD6),
++    ([6, 22, 1, 5], 0xFFC3_9BFF),
++    ([12, 22, 1, 3], 0xFFF4_E9FF),
++    ([13, 22, 2, 1], 0xFF2A_1152),
++    ([15, 22, 2, 4], 0xFFF4_E9FF),
++    ([17, 22, 2, 1], 0xFF2A_1152),
++    ([19, 22, 1, 3], 0xFFF4_E9FF),
++    ([25, 22, 1, 5], 0xFFC3_9BFF),
++    ([26, 22, 2, 1], 0xFFFF_9FD6),
++    ([28, 22, 1, 3], 0xFFC3_9BFF),
++    ([1, 23, 1, 2], 0xFF2A_1152),
++    ([2, 23, 1, 2], 0xFFC3_9BFF),
++    ([4, 23, 2, 3], 0xFFC3_9BFF),
++    ([13, 23, 2, 3], 0xFFF4_E9FF),
++    ([17, 23, 2, 3], 0xFFF4_E9FF),
++    ([26, 23, 2, 3], 0xFFC3_9BFF),
++    ([29, 23, 1, 2], 0xFFC3_9BFF),
++    ([30, 23, 1, 2], 0xFF2A_1152),
++    ([11, 24, 1, 4], 0xFFC3_9BFF),
++    ([20, 24, 1, 4], 0xFFC3_9BFF),
++    ([2, 25, 1, 2], 0xFF2A_1152),
++    ([3, 25, 1, 2], 0xFF9D_6EF0),
++    ([12, 25, 1, 3], 0xFFC3_9BFF),
++    ([19, 25, 1, 3], 0xFFC3_9BFF),
++    ([28, 25, 1, 2], 0xFF9D_6EF0),
++    ([29, 25, 1, 2], 0xFF2A_1152),
++    ([4, 26, 1, 1], 0xFF9D_6EF0),
++    ([5, 26, 1, 1], 0xFFC3_9BFF),
++    ([13, 26, 6, 2], 0xFFC3_9BFF),
++    ([26, 26, 1, 1], 0xFFC3_9BFF),
++    ([27, 26, 1, 1], 0xFF9D_6EF0),
++    ([3, 27, 2, 1], 0xFF2A_1152),
++    ([5, 27, 3, 1], 0xFF9D_6EF0),
++    ([8, 27, 2, 1], 0xFFC3_9BFF),
++    ([22, 27, 2, 1], 0xFFC3_9BFF),
++    ([24, 27, 3, 1], 0xFF9D_6EF0),
++    ([27, 27, 2, 1], 0xFF2A_1152),
++    ([5, 28, 3, 1], 0xFF2A_1152),
++    ([8, 28, 16, 1], 0xFF9D_6EF0),
++    ([24, 28, 3, 1], 0xFF2A_1152),
++    ([8, 29, 16, 1], 0xFF2A_1152),
++];
++
++/// The launcher's letters for "LuxLauncher", a cell a pixel.
++const WORD: [&str; 7] = [
++    "##................##............................##................",
++    "##................##............................##................",
++    "##....##.##.##.##.##.....###..##.##.####...####.####...###..##.##.",
++    "##....##.##.##.##.##.......##.##.##.##.##.##....##.##.##.##.#####.",
++    "##....##.##..###..##.....####.##.##.##.##.##....##.##.#####.##....",
++    "##....##.##.##.##.##....##.##.##.##.##.##.##....##.##.##....##....",
++    "#####..####.##.##.#####..####..####.##.##..####.##.##..####.##....",
++];
++
++/// The drawing's height in its own pixels: the kitten, a gap and the name at two pixels a cell.
++const HEIGHT: f32 = SIDE as f32 + 8.0 + 14.0;
++const NIGHT: u32 = 0x150C28;
++const DEEP: u32 = 0x2C1659;
++
++/// A repeatable pseudo-random value in `0..1`.
++fn dice(seed: u32, salt: u32) -> f32 {
++    let mut h = seed.wrapping_mul(0x9E37_79B9) ^ salt.wrapping_mul(0x85EB_CA6B);
++    h ^= h >> 15;
++    h = h.wrapping_mul(0x2C1B_3C6D);
++    h ^= h >> 12;
++    (h & 0xFF_FFFF) as f32 / 16_777_216.0
++}
++
++fn mix(a: u32, b: u32, part: f32) -> u32 {
++    let channel = |shift: u32| {
++        let (a, b) = ((a >> shift & 0xFF) as f32, (b >> shift & 0xFF) as f32);
++        ((a + (b - a) * part.clamp(0.0, 1.0)).round() as u32) << shift
++    };
++    channel(16) | channel(8) | channel(0)
++}
++
++/// How many of the screen's pixels one of the drawing's is.
++fn pixel(size: [f32; 2]) -> f32 {
++    (size[0] / 300.0).min(size[1] / 170.0).floor().max(1.0)
++}
++
++/// How much of the screen's height, around its middle, the kitten and the name take.
++pub fn height(size: [f32; 2]) -> f32 {
++    HEIGHT * pixel(size)
++}
++
++/// Draws the opening `time` seconds in, on a screen of `size` pixels, as rectangles
++/// `(x, y, width, height, 0xAARRGGBB)`, the ones behind first. It has settled after 0.9 seconds;
++/// only the stars go on.
++pub fn draw(size: [f32; 2], time: f32, mut fill: impl FnMut(f32, f32, f32, f32, u32)) {
++    let [width, height] = size;
++    let pixel = pixel(size);
++    let solid = |rgb: u32| 0xFF00_0000 | rgb;
++    fill(0.0, 0.0, width, height, solid(NIGHT));
++    // The night is lighter around the middle, in steps.
++    let (columns, rows) = ((width / pixel).ceil(), (height / pixel).ceil());
++    for step in 1..=3u8 {
++        let reach = columns * 0.42 * (1.0 - f32::from(step - 1) / 3.0);
++        let color = mix(NIGHT, DEEP, f32::from(step) / 3.0);
++        // Four rows of pixels go together: the steps are blocks, as in the launcher's drawings.
++        let mut row = 0.0;
++        while row < rows {
++            let away = (row + 2.0 - rows / 2.0).abs() * 1.3;
++            if away < reach {
++                let half = ((reach * reach - away * away).sqrt() / 4.0).round() * 4.0 * pixel;
++                let left = (width / 2.0 - half).max(0.0).round();
++                let right = (width / 2.0 + half).min(width).round();
++                fill(left, row * pixel, right - left, 4.0 * pixel, solid(color));
++            }
++            row += 4.0;
++        }
++    }
++    for star in 0..(columns * rows / 420.0) as u32 {
++        let x = (dice(star, 1) * columns).floor() * pixel;
++        let y = (dice(star, 2) * rows).floor() * pixel;
++        let light = 0.35 + 0.35 * (time * 5.0 + dice(star, 3) * 6.0).sin();
++        fill(
++            x,
++            y,
++            pixel,
++            pixel,
++            (light * 255.0) as u32 * 0x100_0000 | 0xFF_F4E0,
++        );
++    }
++
++    let (left, top) = (
++        ((width - SIDE as f32 * pixel) / 2.0).round(),
++        ((height - HEIGHT * pixel) / 2.0).round(),
++    );
++    let mut count = 0;
++    let mut dot = |x: f32, y: f32, side: f32, color: u32, start: f32| {
++        count += 1;
++        let part = ((time - start - dice(count, 4) * 0.12) / 0.46).clamp(0.0, 1.0);
++        if part <= 0.0 {
++            return;
++        }
++        // Fast at first, then it settles in its place.
++        let eased = 1.0 - (1.0 - part).powi(4);
++        let turn = dice(count, 5) * std::f32::consts::TAU;
++        let far = width * (0.25 + dice(count, 6) * 0.35);
++        let from = (
++            width / 2.0 + turn.cos() * far,
++            height / 2.0 + turn.sin() * far,
++        );
++        let at = |from: f32, to: f32| ((from + (to - from) * eased) / pixel).round() * pixel;
++        // On the drawing's own grid at the end, wherever that is on the screen.
++        let (x, y) = if part >= 1.0 {
++            (x, y)
++        } else {
++            (at(from.0, x), at(from.1, y))
++        };
++        let light = ((part * 2.5).min(1.0) * 255.0) as u32;
++        fill(x, y, side, side, light << 24 | color & 0xFF_FFFF);
++    };
++    for ([x, y, w, h], color) in CAT {
++        for (x, y) in (y..y + h).flat_map(|y| (x..x + w).map(move |x| (x as f32, y as f32))) {
++            dot(left + x * pixel, top + y * pixel, pixel, color, 0.0);
++        }
++    }
++    let cells = WORD[0].len() as f32 - 1.0;
++    let left = ((width - cells * 2.0 * pixel) / 2.0).round();
++    let top = top + (SIDE as f32 + 8.0) * pixel;
++    for (y, row) in WORD.iter().enumerate() {
++        for (x, _) in row.bytes().enumerate().filter(|(_, cell)| *cell == b'#') {
++            let color = mix(0xFFFFFF, 0xCDA9FF, y as f32 / 7.0);
++            let start = 0.12 + x as f32 / cells * 0.22;
++            let (x, y) = (left + x as f32 * 2.0 * pixel, top + y as f32 * 2.0 * pixel);
++            dot(x, y, 2.0 * pixel, color, start);
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_name_and_the_kitten_settle_in_the_middle() {
++        for size in [
++            [1280.0, 720.0],
++            [854.0, 480.0],
++            [2560.0, 1440.0],
++            [300.0, 200.0],
++        ] {
++            let mut late = Vec::new();
++            draw(size, 0.9, |x, y, w, h, color| {
++                late.push((x, y, w, h, color))
++            });
++            let name: Vec<_> = late
++                .iter()
++                .filter(|dot| dot.2 == 2.0 * pixel(size) && dot.3 == dot.2)
++                .collect();
++            let left = name.iter().map(|dot| dot.0).fold(f32::MAX, f32::min);
++            let right = name.iter().map(|dot| dot.0 + dot.2).fold(0.0, f32::max);
++            assert!(
++                (left + right - size[0]).abs() <= 8.0 * pixel(size),
++                "{size:?} {left} {right}"
++            );
++            assert!(right - left <= 130.0 * pixel(size));
++            let mut later = Vec::new();
++            draw(size, 60.0, |x, y, w, h, color| {
++                later.push((x, y, w, h, color))
++            });
++            assert_eq!(late.len(), later.len());
++            assert_eq!(late.last(), later.last());
++        }
++    }
++}
+diff --git a/crates/horizon-client/src/mobs/tame.rs b/crates/horizon-client/src/mobs/tame.rs
+index 9e2ce9f..024984f 100644
+--- a/crates/horizon-client/src/mobs/tame.rs
++++ b/crates/horizon-client/src/mobs/tame.rs
+@@ -236,7 +236,11 @@ pub fn set_tame(m: &mut Mob, tame: bool) {
+     use super::finalize::{Attr, set_base};
+     m.extra.tame = tame;
+     // Twice as much since 1.20.5.
+-    let most = if horizon_core::lux::older_than([1, 20, 5]) { 20.0 } else { 40.0 };
++    let most = if horizon_core::lux::older_than([1, 20, 5]) {
++        20.0
++    } else {
++        40.0
++    };
+     if tame {
+         m.health = most;
+     }
+diff --git a/crates/horizon-client/src/net.rs b/crates/horizon-client/src/net.rs
+index c45892e..e42ee29 100644
+--- a/crates/horizon-client/src/net.rs
++++ b/crates/horizon-client/src/net.rs
+@@ -1254,27 +1254,6 @@ fn pinned_older_server(
+     Some((version != ServerVersion::Current).then_some(version))
+ }
+ 
+-/// The title screen's version line: the release LuxLauncher was asked for (its pin) and the game's own.
+-pub fn release_label() -> String {
+-    let own = horizon_core::VANILLA_VERSION;
+-    match pinned_older_server(std::env::var("HORIZON_SERVER_PROTOCOL").ok().as_deref()) {
+-        Some(Some(pinned)) => format!("LuxLauncher {} (Rust {own})", pinned_name(pinned)),
+-        _ => format!("LuxLauncher {own} (Rust)"),
+-    }
+-}
+-
+-/// The pinned release's name: LuxLauncher's own (`LUX_VERSION`), as one protocol serves several
+-/// releases (1.21 and 1.21.1), else the protocol's.
+-fn pinned_name(pinned: horizon_protocol::adapter::ServerVersion) -> String {
+-    std::env::var("LUX_VERSION")
+-        .ok()
+-        .filter(|name| {
+-            (1..=16).contains(&name.len())
+-                && name.chars().all(|c| c.is_ascii_digit() || c == '.')
+-        })
+-        .unwrap_or_else(|| pinned.name().to_owned())
+-}
+-
+ /// The older release a server speaks, by its status ping, when Horizon can translate it; `None` for the
+ /// pinned version, an unknown one, a failed ping, or with the feature off.
+ fn older_server(address: &str) -> Option<horizon_protocol::adapter::ServerVersion> {
+@@ -4134,9 +4113,9 @@ mod tests {
+         for (server, shown) in [
+             (
+                 Some("Nightly 2000-01-01 · 0000000"),
+-                "Horizon Nightly 2000-01-01 · 0000000",
++                "LuxLauncher Nightly 2000-01-01 · 0000000",
+             ),
+-            (None, "an older Horizon build"),
++            (None, "an older LuxLauncher build"),
+         ] {
+             let payloads =
+                 crate::raw_payloads::Transport::capture(crate::raw_payloads::Side::Client).unwrap();
+@@ -4151,7 +4130,7 @@ mod tests {
+             let error = result.err().unwrap();
+             assert!(
+                 error.text.starts_with(&format!(
+-                    "This server runs {shown}; your game is Horizon {this}."
++                    "This server runs {shown}; your game is LuxLauncher {this}."
+                 )),
+                 "{}",
+                 error.text
+diff --git a/crates/horizon-client/src/no_resources.rs b/crates/horizon-client/src/no_resources.rs
+index 8ce8eb9..510110c 100644
+--- a/crates/horizon-client/src/no_resources.rs
++++ b/crates/horizon-client/src/no_resources.rs
+@@ -318,7 +318,7 @@ mod tests {
+     #[test]
+     fn a_hook_gives_the_text_and_the_page() {
+         let screen = screen(Some(GET));
+-        assert_eq!(screen.title, "Start Horizon from the launcher");
++        assert_eq!(screen.title, "Start the game from LuxLauncher");
+         assert_eq!(
+             screen.paragraphs[2],
+             "Download the launcher at example.org/get, then press Play there."
+diff --git a/crates/horizon-client/src/title.rs b/crates/horizon-client/src/title.rs
+index 6bbca57..9fdebc9 100644
+--- a/crates/horizon-client/src/title.rs
++++ b/crates/horizon-client/src/title.rs
+@@ -144,15 +144,13 @@ fn draw_minecraft_logo(atlas: &HudAtlas, batch: &mut HudBatch, w: f32) {
+ }
+ 
+ fn draw_static_edition(atlas: &HudAtlas, batch: &mut HudBatch, rect: [f32; 4]) {
+-    // The edition banner is generated in the atlas for Horizon's branding.
+     batch.sprite_region(atlas, crate::title_edition::SPRITE, rect, 128.0, 16.0);
+ }
+ 
+ /// `LogoRenderer.extractRenderState`: the logo's top 44 of 64 rows, then the
+ /// edition banner's top 14 of 16 rows overlapping its bottom by 7.
+ fn draw_logo(atlas: &HudAtlas, batch: &mut HudBatch, w: f32) {
+-    draw_minecraft_logo(atlas, batch, w);
+-    draw_static_edition(atlas, batch, edition_rect(w));
++    crate::lux::draw_logo(batch, atlas, w, 30.0);
+ }
+ 
+ /// Multiplies the alpha of every vertex drawn since `from` by `alpha`
+@@ -1387,17 +1385,17 @@ impl Title {
+         h: f32,
+         cursor: (f32, f32),
+     ) {
+-        draw_minecraft_logo(atlas, batch, w);
+-        let rect = edition_rect(w);
+         let Some((palette, live_rect)) = atlas.edition_palette.zip(
+             atlas
+                 .sprites
+                 .get(crate::title_edition::LIVE_SPRITE)
+                 .copied(),
+         ) else {
+-            draw_static_edition(atlas, batch, rect);
++            draw_logo(atlas, batch, w);
+             return;
+         };
++        draw_minecraft_logo(atlas, batch, w);
++        let rect = edition_rect(w);
+         let mut state = self.edition_3d.borrow_mut();
+         let now = std::time::Instant::now();
+         let raw_dt = state
+diff --git a/crates/horizon-client/src/title/draw.rs b/crates/horizon-client/src/title/draw.rs
+index 045a15e..7407a45 100644
+--- a/crates/horizon-client/src/title/draw.rs
++++ b/crates/horizon-client/src/title/draw.rs
+@@ -438,15 +438,16 @@ impl Title {
+                         * 100.0
+                         / (tw + 32.0);
+                     let (sin, cos) = (-20.0f32).to_radians().sin_cos();
++                    let [at_x, at_y] = crate::lux::splash_at();
+                     for v in &mut batch.vertices[start..] {
+                         let [x, y] = v.pos;
+                         v.pos = [
+-                            w / 2.0 + 123.0 + scale * (x * cos - y * sin),
+-                            69.0 + scale * (x * sin + y * cos),
++                            w / 2.0 + at_x + scale * (x * cos - y * sin),
++                            at_y + scale * (x * sin + y * cos),
+                         ];
+                     }
+                 }
+-                let version = crate::net::release_label();
++                let version = horizon_core::lux::game_name();
+                 batch.text(atlas, &version, 2.0, h - 10.0, u32::MAX, true);
+                 // Whose work the game is, on the first screen; the credits say more.
+                 let credit = lang::get_or("lux.title.based_on", "Based on Horizon");
+diff --git a/crates/horizon-client/src/ui_theme.rs b/crates/horizon-client/src/ui_theme.rs
+index 001835f..e31890c 100644
+--- a/crates/horizon-client/src/ui_theme.rs
++++ b/crates/horizon-client/src/ui_theme.rs
+@@ -100,10 +100,7 @@ pub(crate) fn small() -> f32 {
+ pub(crate) fn body() -> f32 {
+     sizes().label
+ }
+-/// The boot screen's wordmark (`display`) and console lines (`micro`).
+-fn display() -> f32 {
+-    sizes().display
+-}
++/// The boot screen's console lines.
+ fn micro() -> f32 {
+     sizes().micro
+ }
+@@ -119,8 +116,6 @@ pub(crate) fn radius_plate() -> f32 {
+ pub(crate) enum Face {
+     Regular,
+     Medium,
+-    /// The wordmark and page titles (the design system's 500).
+-    SemiBold,
+     /// Counts, timestamps and the boot screen's console lines.
+     Mono,
+ }
+@@ -135,7 +130,7 @@ const TEST_FONTS: Option<horizon_client_render::menu_style::Fonts> =
+         mono: horizon_theme::fonts::GEIST_MONO,
+     });
+ struct Fonts {
+-    faces: [FontRef<'static>; 4],
++    faces: [FontRef<'static>; 3],
+ }
+ impl Fonts {
+     /// The faces given in `menu_style`; none given, none (unit tests take the design system's).
+@@ -145,12 +140,7 @@ impl Fonts {
+             .or(TEST_FONTS)?;
+         let f = |b: &'static [u8]| FontRef::try_from_slice(b).expect("given font");
+         Some(Self {
+-            faces: [
+-                f(given.regular),
+-                f(given.medium),
+-                f(given.semibold),
+-                f(given.mono),
+-            ],
++            faces: [f(given.regular), f(given.medium), f(given.mono)],
+         })
+     }
+     fn face(&self, f: Face) -> &FontRef<'static> {
+@@ -748,16 +738,11 @@ impl<'a> Ui<'a> {
+ 
+ // ---- the boot screen ----
+ 
+-/// The ice blue the boot wordmark's letters glow in while they decode, before
+-/// they cool to white over a grey tagline (`0x9BA1A6`).
+-const BOOT_GLOW: u32 = 0x5AB4FF;
+-
+ /// When the first boot frame was drawn: the animation's clock.
+ static BOOT_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+ 
+-/// The boot screen while the menu is not ready yet: on pure black, the
+-/// wordmark decodes from glowing blocks into its letters, left to right, then
+-/// cools to white with its tagline (1.5 seconds, then it holds).
++/// The boot screen while the menu is not ready yet: LuxLauncher's kitten and name come together
++/// out of pixels under the stars (under a second, then they hold).
+ /// Its sound, the player's own Minecraft beacon activation from the prepared resources at
+ /// `root`, starts with the first frame at `volume` (the master volume, 0..1) on the output
+ /// named `device` (the player's pick; empty for the system default).
+@@ -872,122 +857,17 @@ impl BootPainter {
+     }
+ }
+ 
+-/// How much faster than written below the boot animation plays: its last sparks fade at 2 s
+-/// there, so everything has settled within 1.5 s and a fast start cuts less of it off.
+-const BOOT_SPEED: f32 = 1.35;
+-
+-/// The wordmark's letter size, tagline size and total height, shared by its animation
+-/// and the console layout so the log never covers it.
+-fn boot_wordmark_sizes(ui: &Ui<'_>) -> (f32, f32, f32) {
+-    let size = (ui.w / 16.0).clamp(display(), 96.0);
+-    let small = (size * 0.25).clamp(micro(), 18.0);
+-    let block = size * 1.45 + small * 0.6 + small * 1.5;
+-    (size, small, block)
+-}
+-
+-/// The boot screen `t` seconds into its animation.
++/// The boot screen `t` seconds into its animation: LuxLauncher's opening.
+ fn draw_boot_at(atlas: &HudAtlas, batch: &mut HudBatch, t: f32) {
+-    let t = t * BOOT_SPEED;
+-    // Pure black under everything: the frame's panorama (the title artwork
+-    // once the bundle is in) must not leak through.
+-    batch.fill(
+-        atlas,
+-        0.0,
+-        0.0,
+-        batch.width,
+-        batch.height,
+-        color::hex(0x000000, 255),
+-    );
++    // Nothing of the frame's panorama (the title artwork once the bundle is in) leaks through:
++    // the opening covers all of it.
+     let mut ui = Ui::new(atlas, batch, (0.0, 0.0));
+-    let (size, small, block) = boot_wordmark_sizes(&ui);
+-    let top = (ui.h - block) / 2.0;
+-    let word = "Horizon";
+-    let left = (ui.w - ui.measure(Face::SemiBold, size, word)) / 2.0;
+-    let d = ui.density;
+-    let fill = |ui: &mut Ui, x: f32, y: f32, w: f32, h: f32, c: u32| {
+-        ui.raw_fill(x * d, y * d, (x + w) * d, (y + h) * d, c)
+-    };
+-    // Sparks drifting up around the wordmark while it decodes.
+-    let sparks = 1.0 - smooth(1.2, 2.0, t);
+-    if sparks > 0.0 {
+-        for k in 0..18u32 {
+-            let x = ui.w / 2.0 + (noise(k, 1) - 0.5) * size * 5.0;
+-            let y = top + size * 0.7 + (noise(k, 2) - 0.5) * size * 1.6 - t * size * 0.25;
+-            let twinkle = 0.5 + 0.5 * (t * 9.0 + noise(k, 3) * 6.3).sin();
+-            let a = sparks * smooth(0.1, 0.4, t) * twinkle;
+-            let s = size * 0.035 * (1.0 + noise(k, 4));
+-            fill(&mut ui, x, y, s, s, alpha(BOOT_GLOW, a * 0.9));
+-        }
+-    }
+-    for (i, ch) in word.char_indices() {
+-        let x = left + ui.measure(Face::SemiBold, size, &word[..i]);
+-        let w = ui.measure(Face::SemiBold, size, &word[i..i + ch.len_utf8()]);
+-        let n = i as u32;
+-        let shows = 0.08 * n as f32;
+-        let locks = 0.55 + 0.11 * n as f32;
+-        if t < shows {
+-            continue;
+-        }
+-        if t < locks {
+-            // Scrambling: a few glowing blocks inside the letter's cell,
+-            // reshuffled every 70 ms.
+-            let step = (t / 0.07) as u32;
+-            let (cy, ch_h) = (top + size * 0.38, size * 0.74);
+-            for b in 0..3u32 {
+-                let seed = n * 97 + step * 13 + b;
+-                let bw = w * (0.3 + 0.5 * noise(seed, 5));
+-                let bh = ch_h * (0.25 + 0.45 * noise(seed, 6));
+-                let bx = x + (w - bw) * noise(seed, 7);
+-                let by = cy + (ch_h - bh) * noise(seed, 8);
+-                fill(
+-                    &mut ui,
+-                    bx - 1.5,
+-                    by - 1.5,
+-                    bw + 3.0,
+-                    bh + 3.0,
+-                    alpha(BOOT_GLOW, 0.25),
+-                );
+-                fill(
+-                    &mut ui,
+-                    bx,
+-                    by,
+-                    bw,
+-                    bh,
+-                    alpha(mix(BOOT_GLOW, 0xFFFFFF, 0.3), 0.95),
+-                );
+-            }
+-            continue;
+-        }
+-        // Locked: the letter glows blue, then cools to white.
+-        let cool = smooth(locks, locks + 0.7, t);
+-        let glow = 1.0 - cool;
+-        if glow > 0.0 {
+-            for (dx, dy) in [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)] {
+-                let c = alpha(BOOT_GLOW, 0.35 * glow);
+-                ui.text(
+-                    Face::SemiBold,
+-                    size,
+-                    x + dx,
+-                    top + dy,
+-                    c,
+-                    &word[i..i + ch.len_utf8()],
+-                );
+-            }
+-        }
+-        let c = color::hex(mix(BOOT_GLOW, 0xFFFFFF, 0.35 + 0.65 * cool), 255);
+-        ui.text(Face::SemiBold, size, x, top, c, &word[i..i + ch.len_utf8()]);
+-    }
+-    let tag = smooth(1.3, 1.9, t);
+-    if tag > 0.0 {
+-        ui.text_centered(
+-            Face::Mono,
+-            small,
+-            ui.w / 2.0,
+-            top + size * 1.45 + small * 0.6,
+-            alpha(mix(BOOT_GLOW, 0x9BA1A6, tag), tag),
+-            "Rust based minecraft client",
+-        );
+-    }
++    let size = [ui.w * ui.density, ui.h * ui.density];
++    crate::lux_opening::draw(size, t, |x, y, w, h, argb| {
++        // A vertex's colour is RGBA in memory: red is its lowest byte.
++        let [a, r, g, b] = argb.to_be_bytes();
++        ui.raw_fill(x, y, x + w, y + h, u32::from_be_bytes([a, b, g, r]));
++    });
+     ui.finish();
+ }
+ 
+@@ -999,7 +879,7 @@ pub fn draw_boot_log(atlas: &HudAtlas, batch: &mut HudBatch, logs: &[String]) {
+     }
+     let mut ui = Ui::new(atlas, batch, (0.0, 0.0));
+     let (size, line, pad) = (micro(), micro() * 1.5, 16.0);
+-    let (_, _, block) = boot_wordmark_sizes(&ui);
++    let block = crate::lux_opening::height([ui.w * ui.density, ui.h * ui.density]) / ui.density;
+     let top = (ui.h + block) / 2.0 + pad;
+     let max_w = ui.w / 2.0 - pad * 2.0;
+     let max_rows = (((ui.h - pad - top) / line) as usize).min(24);
+@@ -1105,35 +985,6 @@ fn wrapping_lines(ui: &Ui, face: Face, size: f32, text: &str, max_w: f32) -> Vec
+ /// The vanilla sound under the boot animation: the beacon powering up.
+ const BOOT_SOUND: &str = "assets/minecraft/sounds/block/beacon/activate.ogg";
+ 
+-/// 0 before `a`, 1 after `b`, eased in between.
+-fn smooth(a: f32, b: f32, t: f32) -> f32 {
+-    let x = ((t - a) / (b - a)).clamp(0.0, 1.0);
+-    x * x * (3.0 - 2.0 * x)
+-}
+-
+-/// A repeatable pseudo-random value in `0..1` for `seed` and `salt`.
+-fn noise(seed: u32, salt: u32) -> f32 {
+-    let mut h = seed.wrapping_mul(0x9E37_79B9) ^ salt.wrapping_mul(0x85EB_CA6B);
+-    h ^= h >> 15;
+-    h = h.wrapping_mul(0x2C1B_3C6D);
+-    h ^= h >> 12;
+-    (h & 0xFF_FFFF) as f32 / 16_777_216.0
+-}
+-
+-/// `a` blended toward `b` by `k` (RGB).
+-fn mix(a: u32, b: u32, k: f32) -> u32 {
+-    let ch = |s: u32| {
+-        let (x, y) = (((a >> s) & 0xFF) as f32, ((b >> s) & 0xFF) as f32);
+-        ((x + (y - x) * k).round() as u32) << s
+-    };
+-    ch(16) | ch(8) | ch(0)
+-}
+-
+-/// `rgb` at opacity `a` (0..1).
+-fn alpha(rgb: u32, a: f32) -> u32 {
+-    color::hex(rgb & 0xFF_FFFF, (a.clamp(0.0, 1.0) * 255.0) as u8)
+-}
+-
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -1211,46 +1062,6 @@ mod tests {
+         );
+     }
+ 
+-    #[test]
+-    fn the_boot_wordmark_decodes_in_blue_then_settles_white_and_centred() {
+-        reset_atlas();
+-        let atlas = HudAtlas::boot();
+-        let blue = |batch: &HudBatch| {
+-            batch
+-                .vertices
+-                .iter()
+-                .any(|v| v.color >> 24 != 0 && (v.color >> 16) & 0xFF > (v.color & 0xFF) + 0x20)
+-        };
+-
+-        let mut batch = HudBatch::scratch([1280, 720]);
+-        draw_boot_at(&atlas, &mut batch, 0.4);
+-        // The first quad is the pure black backdrop over the frame's panorama.
+-        let (w, h) = (batch.width, batch.height);
+-        let bg = &batch.vertices[..6];
+-        assert!(bg.iter().all(|v| v.color == 0xFF00_0000));
+-        assert!(bg.iter().all(|v| v.pos[0] == 0.0 || v.pos[0] == w));
+-        assert!(bg.iter().all(|v| v.pos[1] == 0.0 || v.pos[1] == h));
+-        assert!(blue(&batch), "mid-decode, the letters glow blue");
+-
+-        let mut batch = HudBatch::scratch([1280, 720]);
+-        // Every letter, the glow and the tagline have settled by 1.5 s.
+-        draw_boot_at(&atlas, &mut batch, 1.5);
+-        assert!(!blue(&batch), "once settled, only white and grey are left");
+-        assert!(
+-            !batch.patches.is_empty(),
+-            "the glyphs are queued for the atlas"
+-        );
+-        let (min, max) = batch.vertices[6..]
+-            .iter()
+-            .map(|v| v.pos[0])
+-            .fold((f32::MAX, f32::MIN), |(a, b), x| (a.min(x), b.max(x)));
+-        assert!(
+-            ((min + max) / 2.0 - w / 2.0).abs() < 1.0,
+-            "the wordmark is centred"
+-        );
+-        reset_atlas();
+-    }
+-
+     #[test]
+     fn the_boot_screen_shows_before_the_renderer_exists() {
+         reset_atlas();
+@@ -1261,34 +1072,26 @@ mod tests {
+             draw_boot_at(&painter.atlas, &mut batch, t);
+             painter.rasterize(size, &batch).to_vec()
+         };
+-        let rgb = |p: u32| [p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF];
+-        let decoding = frame(0.4);
+-        assert!(
+-            decoding
+-                .iter()
+-                .map(|&p| rgb(p))
+-                .any(|[r, _, b]| b > r + 0x40),
+-            "the letters decode in blue"
+-        );
+-        let settled = frame(1.5);
+-        assert_eq!(settled[0], 0, "on pure black");
+-        // The wordmark is centred above the middle row's neighbourhood, in full white.
+-        let lit: Vec<usize> = (0..settled.len())
+-            .filter(|&i| settled[i] == 0x00FF_FFFF)
+-            .map(|i| i % 1280)
+-            .collect();
+-        let (left, right) = (lit.iter().min().unwrap(), lit.iter().max().unwrap());
+-        assert!(right - left > 200, "the whole word, {left}..{right}");
++        let white = |frame: &[u32]| {
++            let lit = (0..frame.len()).filter(|&i| frame[i] == 0x00FF_FFFF);
++            lit.map(|i| i % 1280).collect::<Vec<_>>()
++        };
++        let first = frame(0.0);
++        assert!(white(&first).is_empty());
++        assert_eq!(first[0], 0x0015_0C28, "the night covers everything");
++        let lit = white(&frame(1.5));
++        // The tops of the name's tall letters, from its first on.
+         assert!(
+-            (left + right).abs_diff(1280) < 16,
+-            "centred, {left}..{right}"
+-        );
+-        assert!(
+-            settled
+-                .iter()
+-                .map(|&p| rgb(p))
+-                .all(|[r, _, b]| b <= r + 0x20)
++            lit.iter()
++                .min()
++                .is_some_and(|x| x.abs_diff(640 - 65 * 4) < 3)
+         );
++        if let Some(folder) = std::env::var_os("LUX_OPENING_FRAMES") {
++            for t in [0.1, 0.25, 0.4, 0.9] {
++                let bytes: Vec<u8> = frame(t).iter().flat_map(|p| p.to_be_bytes()).collect();
++                std::fs::write(Path::new(&folder).join(format!("{t}.raw")), bytes).unwrap();
++            }
++        }
+         reset_atlas();
+     }
+ 
+@@ -1305,7 +1108,8 @@ mod tests {
+         };
+         let blank = frame(&[]);
+         let width = size[0] as usize;
+-        let bottom = blank.iter().rposition(|&pixel| pixel != 0).unwrap() / width;
++        let opening = crate::lux_opening::height([size[0] as f32, size[1] as f32]);
++        let bottom = (size[1] as f32 + opening) as usize / 2;
+         let newest = "ready: resources loaded".to_owned();
+         let one = frame(std::slice::from_ref(&newest));
+         assert_ne!(blank, one, "the latest line is visible");
+diff --git a/crates/horizon-client/src/win_screen.rs b/crates/horizon-client/src/win_screen.rs
+index 41c8aa6..0278dbe 100644
+--- a/crates/horizon-client/src/win_screen.rs
++++ b/crates/horizon-client/src/win_screen.rs
+@@ -259,26 +259,12 @@ impl WinScreen {
+     pub fn draw_contents(&mut self, batch: &mut HudBatch, atlas: &HudAtlas, delta_ticks: f32) {
+         let (w, h) = (batch.width, batch.height);
+         self.scroll = (self.scroll + delta_ticks * self.scroll_speed).max(0.0);
+-        let logo_x = (w / 2.0).floor() - 128.0;
++        let left = (w / 2.0).floor() - 128.0;
+         let logo_y = h + 50.0;
+         // Everything below is drawn translated by `y_offs`.
+         let y_offs = -self.scroll;
+         // LogoRenderer(false) at full alpha.
+-        let edition_x = (w / 2.0).floor() - 64.0;
+-        batch.sprite_region(
+-            atlas,
+-            "gui/title/minecraft",
+-            [logo_x, logo_y + y_offs, 256.0, 44.0],
+-            256.0,
+-            64.0,
+-        );
+-        batch.sprite_region(
+-            atlas,
+-            crate::title_edition::SPRITE,
+-            [edition_x, logo_y + 44.0 - 7.0 + y_offs, 128.0, 14.0],
+-            128.0,
+-            16.0,
+-        );
++        crate::lux::draw_logo(batch, atlas, w, logo_y + y_offs);
+         let mut y_pos = logo_y + 100.0;
+         let last = self.lines.len().saturating_sub(1);
+         for (i, line) in self.lines.iter().enumerate() {
+@@ -293,9 +279,9 @@ impl WinScreen {
+             if y_pos + y_offs + 12.0 + 8.0 > 0.0 && y_pos + y_offs < h {
+                 let x = if self.centered.contains(&i) {
+                     // GuiGraphicsExtractor.centeredText: x - width / 2.
+-                    logo_x + 128.0 - (atlas.font.width_text(line) as i32 / 2) as f32
++                    left + 128.0 - (atlas.font.width_text(line) as i32 / 2) as f32
+                 } else {
+-                    logo_x
++                    left
+                 };
+                 batch.text_styled(atlas, line, x, y_pos + shift, u32::MAX, true);
+             }
+diff --git a/crates/horizon-core/src/lux.rs b/crates/horizon-core/src/lux.rs
+index 2c4b63c..7009080 100644
+--- a/crates/horizon-core/src/lux.rs
++++ b/crates/horizon-core/src/lux.rs
+@@ -57,6 +57,11 @@ pub fn edition() -> &'static Edition {
+     EDITION.get_or_init(Edition::default)
+ }
+ 
++/// The game's name, as its window and its title screen say it: `Minecraft 1.16.5`.
++pub fn game_name() -> String {
++    format!("Minecraft {}", edition().name)
++}
++
+ /// Whether the edition being played has `id` of `registry`: `has("item", "minecraft:mace")`.
+ /// What isn't the game's own is a mod's or a pack's, and stays.
+ pub fn has(registry: &str, id: &str) -> bool {
+diff --git a/crates/lux-versions/data/1.16/textures.json b/crates/lux-versions/data/1.16/textures.json
+index 3cd4b3a..c751fb5 100644
+--- a/crates/lux-versions/data/1.16/textures.json
++++ b/crates/lux-versions/data/1.16/textures.json
+@@ -1,4 +1,6 @@
+ [
++["gui/title/minecraft", "gui/title/minecraft", "reshaped"],
++["gui/title/edition", "gui/title/edition", "reshaped"],
+ ["block/short_grass", "block/grass"],
+ ["block/dirt_path_side", "block/grass_path_side"],
+ ["block/dirt_path_top", "block/grass_path_top"],
+diff --git a/crates/lux-versions/src/assets.rs b/crates/lux-versions/src/assets.rs
+index 20a48b8..95ae87c 100644
+--- a/crates/lux-versions/src/assets.rs
++++ b/crates/lux-versions/src/assets.rs
+@@ -183,6 +183,8 @@ fn texture(
+             let (width, height) = (image.width * 2, image.height * 2);
+             png = image.of(width, height, |x, y| (x / 2, y / 2)).write()?;
+         }
++        // Drawn another way in that version, by a rule of the engine's.
++        Some("reshaped") => {}
+         Some(change) => return Err(format!("{change} is not a change to a texture")),
+     }
+     let (its_meta, our_meta) = (format!("{its}.mcmeta"), format!("{ours}.mcmeta"));
+@@ -198,7 +200,7 @@ fn texture(
+     // and the engine's model would show it in the wrong places.
+     let animated = |json: &[u8]| String::from_utf8_lossy(json).contains("\"animation\"");
+     let moves = meta.as_deref().is_some_and(animated);
+-    if new != was && !(moves && new.0 == was.0) {
++    if new != was && change != Some("reshaped") && !(moves && new.0 == was.0) {
+         return Ok(());
+     }
+     output.write(ours, &png)?;
+diff --git a/tools/lux/draw_title.py b/tools/lux/draw_title.py
+index 365b7f4..1f48655 100644
+--- a/tools/lux/draw_title.py
++++ b/tools/lux/draw_title.py
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env python3
+-"""Draws LuxLauncher's title screen: its name, the banner under it, and the night around the menu.
++"""Draws the night around the title screen's menu, LuxLauncher's own.
+ 
+-    python3 tools/lux/draw_title.py <cat.png, 32x32> crates/horizon-client-render/assets/lux
++    python3 tools/lux/draw_title.py crates/horizon-client-render/assets/lux
+ 
+ Everything here is LuxLauncher's own pixel art. None of it comes from Minecraft or from Horizon.
+ """
+@@ -12,110 +12,10 @@ from pathlib import Path
+ 
+ from PIL import Image
+ 
+-FONT = {
+-    "A": "01110 11011 11011 11111 11011 11011 11011",
+-    "C": "01111 11000 11000 11000 11000 11000 01111",
+-    "D": "11110 11011 11011 11011 11011 11011 11110",
+-    "E": "11111 11000 11000 11110 11000 11000 11111",
+-    "H": "11011 11011 11011 11111 11011 11011 11011",
+-    "I": "11110 01100 01100 01100 01100 01100 11110",
+-    "L": "11000 11000 11000 11000 11000 11000 11111",
+-    "N": "11001 11101 11111 11111 11011 11011 11011",
+-    "O": "01110 11011 11011 11011 11011 11011 01110",
+-    "R": "11110 11011 11011 11110 11110 11011 11011",
+-    "S": "01111 11000 11000 01110 00011 00011 11110",
+-    "T": "11111 11111 00100 00100 00100 00100 00100",
+-    "U": "11011 11011 11011 11011 11011 11011 01110",
+-    "X": "11011 11011 01110 00100 01110 11011 11011",
+-}
+-INK = (29, 15, 56)
+-
+-
+ def mix(a, b, t):
+     return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+ 
+ 
+-def word(text, cell_w, cell_h, gap):
+-    """The text's cells as rectangles in pixels."""
+-    x = 0
+-    for letter in text:
+-        if letter == " ":
+-            x += 3 * cell_w
+-            continue
+-        for row, line in enumerate(FONT[letter].split()):
+-            for column, on in enumerate(line):
+-                if on == "1":
+-                    yield x + column * cell_w, row * cell_h, cell_w, cell_h
+-        x += 5 * cell_w + gap
+-
+-
+-def width(text, cell_w, gap):
+-    return sum(3 * cell_w if c == " " else 5 * cell_w + gap for c in text) - gap
+-
+-
+-def mask(cells, size, offset):
+-    out = Image.new("1", size)
+-    for x, y, w, h in cells:
+-        out.paste(1, (x + offset[0], y + offset[1], x + offset[0] + w, y + offset[1] + h))
+-    return out
+-
+-
+-def grow(source, n):
+-    out = Image.new("1", source.size)
+-    for dx in range(-n, n + 1):
+-        for dy in range(-n, n + 1):
+-            out.paste(1, (dx, dy), source)
+-    return out
+-
+-
+-def lettering(image, text, at, cell, gap, colors, depth, outline):
+-    """Letters with a lit face, a darker side under them and one outline around both."""
+-    top, bottom, side = colors
+-    cells = list(word(text, *cell, gap))
+-    face = mask(cells, image.size, at)
+-    below = Image.new("1", image.size)
+-    for d in range(depth + 1):
+-        below.paste(1, (0, d), face)
+-    image.paste(INK + (255,), (0, 0), grow(below, outline))
+-    image.paste(side + (255,), (0, 0), below)
+-    height = 7 * cell[1]
+-    for y in range(height):
+-        row = at[1] + y
+-        color = mix(top, bottom, y // cell[1] / 6)
+-        strip = Image.new("1", image.size)
+-        strip.paste(face.crop((0, row, image.width, row + 1)), (0, row))
+-        image.paste(color + (255,), (0, 0), strip)
+-    # The light along each letter's upper edge.
+-    upper = Image.new("1", image.size)
+-    upper.paste(face, (0, 0))
+-    lit = max(1, outline // 2)
+-    px, src = upper.load(), face.load()
+-    for x in range(image.width):
+-        for y in range(at[1], at[1] + height):
+-            px[x, y] = 1 if src[x, y] and not src[x, max(0, y - lit)] else 0
+-    image.paste(mix(top, (255, 255, 255), 0.7) + (255,), (0, 0), upper)
+-
+-
+-def title(cat):
+-    """256x44 of the menu's own pixels, four to one, on the 1024x256 sheet the menu expects."""
+-    small = Image.new("RGBA", (256, 64))
+-    # Drawn at the menu's scale, so its pixels are as large as the buttons'.
+-    text, cell, gap = "LUXLAUNCHER", (3, 4), 3
+-    w = width(text, cell[0], gap)
+-    left = (256 - w - 36) // 2
+-    small.alpha_composite(cat, (left, 4))
+-    lettering(small, text, (left + 36, 5), cell, gap, ((228, 206, 255), (168, 121, 245), (88, 50, 158)), 4, 1)
+-    return small.resize((1024, 256), Image.NEAREST)
+-
+-
+-def edition():
+-    small = Image.new("RGBA", (256, 32))
+-    text, cell, gap = "RUST EDITION", (3, 3), 3
+-    at = ((256 - width(text, cell[0], gap)) // 2, 2)
+-    lettering(small, text, at, cell, gap, ((255, 240, 170), (255, 205, 90), (170, 95, 40)), 2, 1)
+-    return small.resize((512, 64), Image.NEAREST)
+-
+-
+ # The night. A direction's color comes from its bearing and height above the horizon, so the six faces of the
+ # cube meet; the moon, the house and the trees stand flat in the middle of a face.
+ SIDE = 192
+@@ -250,11 +150,8 @@ def panorama():
+ 
+ 
+ def main():
+-    cat = Image.open(sys.argv[1]).convert("RGBA")
+-    out = Path(sys.argv[2])
++    out = Path(sys.argv[1])
+     out.mkdir(parents=True, exist_ok=True)
+-    title(cat).save(out / "title.png", optimize=True)
+-    edition().save(out / "edition.png", optimize=True)
+     for k, image in enumerate(panorama()):
+         image = image.resize((SIDE * SCALE,) * 2, Image.NEAREST)
+         image.convert("P", palette=Image.ADAPTIVE, colors=128).convert("RGB").save(out / f"panorama_{k}.png", optimize=True)
+diff --git a/tools/lux/name_strings.py b/tools/lux/name_strings.py
+index 49ba920..a1a8083 100644
+--- a/tools/lux/name_strings.py
++++ b/tools/lux/name_strings.py
+@@ -10,24 +10,15 @@ import re
+ import sys
+ from pathlib import Path
+ 
+-# These speak of Horizon itself: its servers, its shader look, its players' logos.
+-KEEP = {
+-    "horizon.perf.not_horizon",
+-    "horizon.hdr.look.horizon",
+-    "horizon.extras.horizon_marks",
+-    "horizon.extras.horizon_marks.tooltip",
+-    "horizon.extras.horizon_me",
+-    "horizon.extras.horizon_me.tooltip",
+-    "Horizon: light sources and the sun shine past white. Vanilla: just as SDR.",
+-    "A Horizon shader pack.",
+-}
+ CREDIT = {
++    "horizon.get_the_game.title": "Start the game from LuxLauncher",
+     "horizon.plain.official": "Made from Horizon, by the Horizon contributors",
+     "lux.credits.licence": "Free software, LGPL 3.0 or later: playhorizon.dev",
+     "lux.credits.source": "This is not the official Horizon. Source: github.com/zmalux/LuxLauncher",
+     "lux.title.based_on": "Based on Horizon",
+ }
+ CREDIT_PT = {
++    "horizon.get_the_game.title": "Abra o jogo pelo LuxLauncher",
+     "horizon.plain.official": "Feito a partir do Horizon, dos colaboradores do Horizon",
+     "lux.credits.licence": "Software livre, LGPL 3.0 ou posterior: playhorizon.dev",
+     "lux.credits.source": "Este não é o Horizon oficial. Código: github.com/zmalux/LuxLauncher",
+@@ -35,20 +26,16 @@ CREDIT_PT = {
+ }
+ # "The Horizon launcher" in Portuguese, whose word order the plain replacement would garble.
+ PT = {
+-    "horizon.plain.official": "Feito a partir do Horizon, dos colaboradores do Horizon",
+-    "lux.credits.licence": "Software livre, LGPL 3.0 ou posterior: playhorizon.dev",
+-    "lux.credits.source": "Este não é o Horizon oficial. Código: github.com/zmalux/LuxLauncher",
+-    "lux.title.based_on": "Baseado no Horizon",
++    "no iniciador do Horizon": "no LuxLauncher",
++    "o Launcher Horizon": "o LuxLauncher",
++    "para o Horizonte": "para o LuxLauncher",
++    "Horizonte: fontes": "LuxLauncher: fontes",
+ }
+-# "the Horizon launcher" in the languages whose word order the plain replacement would garble.
+-LAUNCHER = [
+-    (r"the Horizon launcher", "LuxLauncher"),
+-    (r"(?:no|pelo|o) (?:iniciador do Horizon|Launcher Horizon)", None),
+-]
+-PT = {"no iniciador do Horizon": "no LuxLauncher", "o Launcher Horizon": "o LuxLauncher"}
+ 
+ 
+ def rename(text):
++    if text == "Horizonte":
++        return "LuxLauncher"
+     for old, new in PT.items():
+         text = text.replace(old, new)
+     text = text.replace("the Horizon launcher", "LuxLauncher")
+@@ -61,7 +48,7 @@ def main():
+         source = path.read_text(encoding="utf-8")
+         texts = json.loads(source)
+         for key, text in texts.items():
+-            if key not in KEEP and key not in CREDIT and isinstance(text, str):
++            if key not in CREDIT and isinstance(text, str):
+                 texts[key] = rename(text)
+         if path.stem in ("en_us", "pt_br", "pt_pt"):
+             texts.update(CREDIT if path.stem == "en_us" else CREDIT_PT)

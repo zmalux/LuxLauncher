@@ -1,0 +1,291 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 08:49:04 +0000
+Subject: [PATCH 16/47] The title's version line, and what the older versions
+ did not have in the world and in the water
+
+---
+ .../horizon-client-render/src/crash/tests.rs  |  5 +---
+ crates/horizon-client-render/src/lib.rs       |  2 +-
+ crates/horizon-client/src/mobs/spawn_rules.rs | 19 +++++++++++++
+ .../src/mobs/spawn_selection.rs               |  4 +++
+ crates/horizon-client/src/title/draw.rs       |  2 +-
+ crates/horizon-world/src/worldgen/lux.rs      | 11 ++++++--
+ .../horizon-world/src/worldgen/lux/terrain.rs | 28 +++++++++++++++----
+ .../src/worldgen/structure/nether_fossil.rs   |  3 ++
+ .../src/worldgen/structure/ocean_ruin.rs      |  7 ++++-
+ .../src/worldgen/structure/temple.rs          |  8 +++++-
+ 10 files changed, 72 insertions(+), 17 deletions(-)
+
+diff --git a/crates/horizon-client-render/src/crash/tests.rs b/crates/horizon-client-render/src/crash/tests.rs
+index d1a6197..fb5b3f7 100644
+--- a/crates/horizon-client-render/src/crash/tests.rs
++++ b/crates/horizon-client-render/src/crash/tests.rs
+@@ -480,10 +480,7 @@ fn a_disconnect_report_is_a_network_protocol_error_report() {
+     assert!(path.ends_with("debug/disconnect-2026-10-14_09.05.07-client.txt"));
+     let text = std::fs::read_to_string(&path).unwrap();
+     let lines: Vec<&str> = text.lines().collect();
+-    assert_eq!(
+-        lines[0],
+-        "---- LuxLauncher Network Protocol Error Report ----"
+-    );
++    assert_eq!(lines[0], "---- LuxLauncher Network Protocol Error Report ----");
+     assert!(lines[1].starts_with("// "));
+     assert_eq!(
+         lines[2],
+diff --git a/crates/horizon-client-render/src/lib.rs b/crates/horizon-client-render/src/lib.rs
+index 35528eb..94cec9c 100644
+--- a/crates/horizon-client-render/src/lib.rs
++++ b/crates/horizon-client-render/src/lib.rs
+@@ -188,12 +188,12 @@ pub use horizon_client_core::block_entity_types;
+ pub use horizon_client_core::bossbar;
+ pub use horizon_client_core::component;
+ pub use horizon_client_core::fastutil_order;
++pub use horizon_client_core::{gamerules, old_rules};
+ pub use horizon_client_core::lang;
+ pub use horizon_client_core::nbt_path;
+ pub use horizon_client_core::scoreboard;
+ pub use horizon_client_core::snbt;
+ pub use horizon_client_core::text;
+-pub use horizon_client_core::{gamerules, old_rules};
+ pub use horizon_client_input::clipboard;
+ pub use horizon_client_input::gamepad;
+ pub use horizon_client_input::input;
+diff --git a/crates/horizon-client/src/mobs/spawn_rules.rs b/crates/horizon-client/src/mobs/spawn_rules.rs
+index 540e04e..9605f2d 100644
+--- a/crates/horizon-client/src/mobs/spawn_rules.rs
++++ b/crates/horizon-client/src/mobs/spawn_rules.rs
+@@ -371,6 +371,21 @@ fn surface_water<L: SpawnLevel>(l: &L, x: i32, y: i32, z: i32) -> bool {
+         && name(l, x, y + 1, z) == "minecraft:water"
+ }
+ 
++/// 1.17's `UndergroundWaterCreature` rule: below the sea and the ground, without any light, and
++/// with the stone of the Overworld at most five blocks down through the water.
++fn deep_water<L: SpawnLevel>(l: &L, x: i32, y: i32, z: i32) -> bool {
++    let wet = |y| name(l, x, y, z) == "minecraft:water";
++    let stone = |y| tag(l, "minecraft:base_stone_overworld", x, y, z);
++    let covered = |y| !matches!(name(l, x, y, z), "minecraft:water" | "minecraft:air");
++    y < l.sea_level()
++        && raw_brightness(l, x, y, z, 0) == 0
++        && (1..=5)
++            .map(|down| y - down)
++            .find(|&y| !wet(y))
++            .is_some_and(stone)
++        && (y + 1..l.world_surface(x, z)).any(covered)
++}
++
+ /// `SpawnPlacements.checkSpawnRules` for the entity type `entity` (a species
+ /// can stand for several types), then `MobSpawnEvent.SpawnPlacementCheck`
+ /// through [`SpawnLevel::placement_check`].
+@@ -429,6 +444,10 @@ fn placement_predicate<L: SpawnLevel>(
+ ) -> bool {
+     use Species as S;
+     match s {
++        // 1.17: in any dark water under the ground, over stone.
++        S::Axolotl | S::GlowSquid if horizon_core::lux::older_than([1, 18, 0]) => {
++            deep_water(l, x, y, z)
++        }
+         S::Axolotl => tag(l, "minecraft:axolotls_spawnable_on", x, y - 1, z),
+         S::Cod | S::Pufferfish | S::Salmon | S::Dolphin | S::Squid => surface_water(l, x, y, z),
+         S::Drowned => {
+diff --git a/crates/horizon-client/src/mobs/spawn_selection.rs b/crates/horizon-client/src/mobs/spawn_selection.rs
+index 0e8effd..8f41c1a 100644
+--- a/crates/horizon-client/src/mobs/spawn_selection.rs
++++ b/crates/horizon-client/src/mobs/spawn_selection.rs
+@@ -123,6 +123,10 @@ impl Category {
+             "monster" => Self::Monster,
+             "creature" => Self::Creature,
+             "ambient" => Self::Ambient,
++            // They had no limit of their own at first.
++            "axolotls" if horizon_core::lux::older_than([1, 18, 0]) => {
++                Self::UndergroundWaterCreature
++            }
+             "axolotls" => Self::Axolotls,
+             "underground_water_creature" => Self::UndergroundWaterCreature,
+             "water_creature" => Self::WaterCreature,
+diff --git a/crates/horizon-client/src/title/draw.rs b/crates/horizon-client/src/title/draw.rs
+index 66b230f..0abe4e9 100644
+--- a/crates/horizon-client/src/title/draw.rs
++++ b/crates/horizon-client/src/title/draw.rs
+@@ -447,7 +447,7 @@ impl Title {
+                         ];
+                     }
+                 }
+-                let version = format!("{} Rust", horizon_core::lux::game_name());
++                let version = format!("{} Rust", horizon_core::lux::edition().name);
+                 batch.text(atlas, &version, 2.0, h - 10.0, u32::MAX, true);
+                 // Whose work the game is, on the first screen; the credits say more.
+                 let credit = lang::get_or("lux.title.based_on", "Based on Horizon");
+diff --git a/crates/horizon-world/src/worldgen/lux.rs b/crates/horizon-world/src/worldgen/lux.rs
+index 7d3c62d..6c5aa55 100644
+--- a/crates/horizon-world/src/worldgen/lux.rs
++++ b/crates/horizon-world/src/worldgen/lux.rs
+@@ -45,8 +45,8 @@ pub fn biome_sources() -> ModBiomeSources {
+         .collect()
+ }
+ 
+-/// `{"type": "lux:terrain", "large_biomes": false, "amplified": false}`: the land every 4x8x4
+-/// blocks, meant to be interpolated between.
++/// `{"type": "lux:terrain", "large_biomes": false, "amplified": false, "floor": false}`: the land
++/// every 4x8x4 blocks, meant to be interpolated between.
+ struct TerrainType;
+ impl ModDensityFunctionType for TerrainType {
+     fn owner(&self) -> &str {
+@@ -59,11 +59,14 @@ impl ModDensityFunctionType for TerrainType {
+             large_biomes: bool,
+             #[serde(default)]
+             amplified: bool,
++            #[serde(default)]
++            floor: bool,
+         }
+         let fields: Fields = serde_json::from_str(json).map_err(|e| e.to_string())?;
+         Ok(Arc::new(TerrainDensity(Shape {
+             large_biomes: fields.large_biomes,
+             amplified: fields.amplified,
++            floor: fields.floor,
+         })))
+     }
+ }
+@@ -98,7 +101,9 @@ impl ModDensityFunction for TerrainDensity {
+     fn sample(&self, [x, y, z]: [i32; 3], seed: i64) -> f32 {
+         let mut value = 0.0;
+         self.of(seed)
+-            .column(x >> 2, z >> 2, std::iter::once(y >> 3), |v| value = scaled(v));
++            .column(x >> 2, z >> 2, std::iter::once(y >> 3), |v| {
++                value = scaled(v)
++            });
+         value
+     }
+     fn fill(
+diff --git a/crates/horizon-world/src/worldgen/lux/terrain.rs b/crates/horizon-world/src/worldgen/lux/terrain.rs
+index c8fe25c..6708d9a 100644
+--- a/crates/horizon-world/src/worldgen/lux/terrain.rs
++++ b/crates/horizon-world/src/worldgen/lux/terrain.rs
+@@ -20,8 +20,11 @@ struct Noises {
+ impl Noises {
+     fn new(seed: i64) -> Self {
+         let mut random = LegacyRandom::new(seed);
+-        let mut octaves =
+-            |count: usize| (0..count).map(|_| Perlin::new(&mut random)).collect::<Vec<_>>();
++        let mut octaves = |count: usize| {
++            (0..count)
++                .map(|_| Perlin::new(&mut random))
++                .collect::<Vec<_>>()
++        };
+         let (low, high, choice) = (octaves(16), octaves(16), octaves(8));
+         // The surface noise, which the material rules have their own of.
+         octaves(4);
+@@ -71,8 +74,10 @@ impl Noises {
+                 .map(|(i, noise)| octave(noise, i, scale))
+                 .sum::<f64>()
+         };
+-        let choice = (sum(&self.choice, [COORDINATE_SCALE / 80.0, COORDINATE_SCALE / 160.0])
+-            / 10.0
++        let choice = (sum(
++            &self.choice,
++            [COORDINATE_SCALE / 80.0, COORDINATE_SCALE / 160.0],
++        ) / 10.0
+             + 1.0)
+             / 2.0;
+         // Only the limits that count: most cells take one of them whole.
+@@ -114,6 +119,8 @@ impl Noises {
+ pub struct Shape {
+     pub large_biomes: bool,
+     pub amplified: bool,
++    /// Whether the lowest three cells fill up, as they do since 1.17.
++    pub floor: bool,
+ }
+ 
+ /// `10 / sqrt(x² + z² + 0.2)` for the biomes around a column.
+@@ -154,7 +161,11 @@ impl Terrain {
+                 } else {
+                     (d, s)
+                 };
+-                let half = if of(x + dx, z + dz).0 > here { 0.5 } else { 1.0 };
++                let half = if of(x + dx, z + dz).0 > here {
++                    0.5
++                } else {
++                    1.0
++                };
+                 let weight = half * WEIGHTS[((dz + 2) * 5 + dx + 2) as usize] / (d + 2.0);
+                 depth += d * weight;
+                 scale += s * weight;
+@@ -178,7 +189,12 @@ impl Terrain {
+             let value = self.noises.blended(x, y, z) + if fall > 0.0 { fall * 4.0 } else { fall };
+             // The last three cells below the sky thin out.
+             let left = ((CELLS - height) / 3.0).clamp(0.0, 1.0);
+-            out(-10.0 + (value + 10.0) * left);
++            let value = -10.0 + (value + 10.0) * left;
++            out(if self.shape.floor {
++                15.0 + (value - 15.0) * (height / 3.0).clamp(0.0, 1.0)
++            } else {
++                value
++            });
+         }
+     }
+ }
+diff --git a/crates/horizon-world/src/worldgen/structure/nether_fossil.rs b/crates/horizon-world/src/worldgen/structure/nether_fossil.rs
+index 2d221df..fea40b5 100644
+--- a/crates/horizon-world/src/worldgen/structure/nether_fossil.rs
++++ b/crates/horizon-world/src/worldgen/structure/nether_fossil.rs
+@@ -93,6 +93,9 @@ impl LegacyPiece for NetherFossilPiece {
+         c.chunk_box.encapsulate(&fossil);
+         let result = piece.place_at(c, piece.position, &[]).and_then(|_| {
+             // placeDriedGhast.
++            if !horizon_core::lux::has("block", "minecraft:dried_ghast") {
++                return Ok(());
++            }
+             let seed = c.world.seed()?;
+             let center = fossil.center();
+             let mut random = LegacyRandom::new(seed)
+diff --git a/crates/horizon-world/src/worldgen/structure/ocean_ruin.rs b/crates/horizon-world/src/worldgen/structure/ocean_ruin.rs
+index 4b9648c..8239fc0 100644
+--- a/crates/horizon-world/src/worldgen/structure/ocean_ruin.rs
++++ b/crates/horizon-world/src/worldgen/structure/ocean_ruin.rs
+@@ -77,7 +77,7 @@ pub(super) fn processors(
+             "minecraft:archaeology/ocean_ruin_cold",
+         )
+     };
+-    let json = serde_json::json!({"processors": [
++    let mut json = serde_json::json!({"processors": [
+         {"processor_type": "minecraft:block_rot", "integrity": integrity},
+         {"processor_type": "minecraft:block_ignore", "blocks": [{"id": "minecraft:structure_block"}, {"id": "minecraft:air"}]},
+         {"processor_type": "minecraft:capped", "limit": 5, "delegate": {"processor_type": "minecraft:rule", "rules": [{
+@@ -87,6 +87,11 @@ pub(super) fn processors(
+             "block_entity_modifier": {"type": "minecraft:append_loot", "loot_table": table}
+         }]}}
+     ]});
++    if !horizon_core::lux::has("block", replacement)
++        && let Some(processors) = json["processors"].as_array_mut()
++    {
++        processors.pop();
++    }
+     Ok(Arc::new(ProcessorList::decode(
+         &json.to_string(),
+         resources,
+diff --git a/crates/horizon-world/src/worldgen/structure/temple.rs b/crates/horizon-world/src/worldgen/structure/temple.rs
+index 9103ea7..9a3f2b4 100644
+--- a/crates/horizon-world/src/worldgen/structure/temple.rs
++++ b/crates/horizon-world/src/worldgen/structure/temple.rs
+@@ -326,6 +326,10 @@ impl LegacyPiece for DesertPyramidPiece {
+                 self.placed_chest.lock().unwrap()[i] = placed;
+             }
+         }
++        // The archaeologists' room came with 1.20.
++        if horizon_core::lux::older_than([1, 20, 0]) {
++            return Ok(());
++        }
+         // addCellar: stairs, then the room.
+         let (x, y, z) = (16, -4, 13);
+         let ccw = stairs(c, "west");
+@@ -420,7 +424,9 @@ impl LegacyPiece for DesertPyramidPiece {
+     }
+     /// DesertPyramidStructure.afterPlace.
+     fn after_place(&self, c: &mut PieceContext<'_>, pieces: &[BoundingBox]) -> Result<()> {
+-        if *self.base.height_position.lock().unwrap() < 0 {
++        if *self.base.height_position.lock().unwrap() < 0
++            || horizon_core::lux::older_than([1, 20, 0])
++        {
+             return Ok(());
+         }
+         let seed = c.world.seed()?;

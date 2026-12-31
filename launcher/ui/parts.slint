@@ -1,0 +1,544 @@
+// The pieces every screen is made of: colours, pixel boxes, buttons, fields and lists.
+
+export global Colors {
+    out property <color> night: #150C28;
+    out property <color> rail: #1B1033;
+    out property <color> card: #23153F;
+    out property <color> card-hover: #34205E;
+    out property <color> quiet: #2E1C53;
+    out property <color> quiet-hover: #3C2669;
+    out property <color> field: #190E30;
+    out property <color> line: #432B73;
+    out property <color> line-strong: #6A48AE;
+    out property <color> text: #F6F0FF;
+    out property <color> soft: #BDADDE;
+    out property <color> lilac: #BB8DFF;
+    out property <color> lilac-hover: #CDA9FF;
+    out property <color> lilac-edge: #6B3BC0;
+    out property <color> ink: #1C0A3A;
+    out property <color> pink: #FF9BD4;
+    out property <color> moon: #FFE9B8;
+    out property <color> alert: #FF8FA3;
+}
+
+export global Icons {
+    /// The drawing of an icon as the commands of a path.
+    pure callback path(name: string) -> string;
+    /// The first characters of a text.
+    pure callback cut(text: string, limit: int) -> string;
+}
+
+// Drawing
+
+export component Icon inherits Rectangle {
+    in property <string> name;
+    in property <color> tone: Colors.text;
+    in property <length> size: 16px;
+    width: root.size;
+    height: root.size;
+    Path {
+        width: 100%;
+        height: 100%;
+        commands: Icons.path(root.name);
+        fill: root.tone;
+        fit: contain;
+    }
+}
+
+/// A rectangle whose corners are cut in two steps, like a drawing made of pixels.
+component Steps inherits Rectangle {
+    in property <color> tone;
+    in property <length> step;
+    Rectangle { x: 2 * root.step; width: root.width - 4 * root.step; height: 100%; background: root.tone; }
+    Rectangle { x: root.step; y: root.step; width: root.width - 2 * root.step; height: root.height - 2 * root.step; background: root.tone; }
+    Rectangle { y: 2 * root.step; width: 100%; height: root.height - 4 * root.step; background: root.tone; }
+}
+
+export component PixelBox inherits Rectangle {
+    in property <color> fill: transparent;
+    in property <color> stroke: transparent;
+    in property <length> thickness: 0px;
+    /// Colour and height of the lower edge.
+    in property <color> edge: transparent;
+    in property <length> depth: 0px;
+    in property <length> step: 3px;
+    if root.depth > 0: Steps { tone: root.edge; step: root.step; }
+    if root.thickness > 0: Steps { height: root.height - root.depth; tone: root.stroke; step: root.step; }
+    Steps {
+        x: root.thickness;
+        y: root.thickness;
+        width: root.width - 2 * root.thickness;
+        height: root.height - root.depth - 2 * root.thickness;
+        tone: root.fill;
+        step: root.step;
+    }
+    @children
+}
+
+component Corner inherits Rectangle {
+    in property <length> step;
+    in property <color> tone;
+    in property <bool> right;
+    in property <bool> low;
+    width: 2 * root.step;
+    height: 2 * root.step;
+    Rectangle { y: root.low ? root.step : 0px; width: 100%; height: root.step; background: root.tone; }
+    Rectangle { x: root.right ? root.step : 0px; width: root.step; height: 100%; background: root.tone; }
+}
+
+/// Covers the corners of a picture, so it gets the shape of a pixel box.
+export component Corners inherits Rectangle {
+    in property <color> behind: Colors.night;
+    in property <length> step: 3px;
+    in property <bool> bottom: true;
+    Corner { x: 0; y: 0; step: root.step; tone: root.behind; }
+    Corner { x: root.width - self.width; y: 0; step: root.step; tone: root.behind; right: true; }
+    if root.bottom: Corner { x: 0; y: root.height - self.height; step: root.step; tone: root.behind; low: true; }
+    if root.bottom: Corner { x: root.width - self.width; y: root.height - self.height; step: root.step; tone: root.behind; right: true; low: true; }
+}
+
+/// A picture that fills its square, or a drawing while there is none.
+export component Picture inherits Rectangle {
+    in property <image> source;
+    in property <bool> ready;
+    in property <color> behind: Colors.card;
+    in property <string> icon: "cube";
+    in property <length> step: 2px;
+    Rectangle { background: Colors.card-hover; }
+    if !root.ready: Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; name: root.icon; size: root.width * 0.45; tone: Colors.line-strong; }
+    if root.ready: Image { width: 100%; height: 100%; source: root.source; image-fit: cover; }
+    Corners { behind: root.behind; step: root.step; }
+}
+
+/// Text in the launcher's colour, whatever the colours of Windows are.
+export component Words inherits Text {
+    color: Colors.text;
+    font-size: 14px;
+}
+
+export component Title inherits Text {
+    font-size: 28px;
+    font-weight: 700;
+    color: Colors.text;
+    overflow: elide;
+}
+
+export component Section inherits Text {
+    font-size: 17px;
+    font-weight: 600;
+    color: Colors.text;
+}
+
+export component Label inherits Text {
+    font-size: 14px;
+    font-weight: 600;
+    color: Colors.text;
+}
+
+export component Muted inherits Text {
+    font-size: 14px;
+    color: Colors.soft;
+    wrap: word-wrap;
+}
+
+// Controls
+
+component Tip inherits Rectangle {
+    in property <string> text;
+    property <bool> late;
+    width: words.preferred-width + 24px;
+    height: 32px;
+    z: 10;
+    visible: root.late;
+    Timer { interval: 600ms; running: !root.late; triggered => { root.late = true; } }
+    PixelBox { fill: Colors.quiet; stroke: Colors.line-strong; thickness: 2px; step: 2px; }
+    words := Text { text: root.text; color: Colors.text; font-size: 12.5px; }
+}
+
+/// Anything that can be pressed, with the mouse or the keyboard.
+export component Press inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <string> tip;
+    out property <bool> hover: touch.has-hover && root.enabled;
+    out property <bool> pressed: touch.pressed;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: keys;
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    @children
+    if keys.has-focus: PixelBox { x: -4px; y: -4px; width: root.width + 8px; height: root.height + 8px; stroke: Colors.moon; thickness: 2px; fill: transparent; Steps { x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px; step: 3px; tone: transparent; } }
+    if root.tip != "" && root.hover: Tip { x: (parent.width - self.width) / 2; y: parent.height + 6px; text: root.tip; }
+}
+
+export component Button inherits Press {
+    in property <string> text;
+    in property <string> icon;
+    in property <length> icon-size: 13px;
+    in property <bool> primary;
+    in property <length> size: 14px;
+    in property <int> weight: root.primary ? 700 : 600;
+    in property <length> side: root.primary ? 18px : 16px;
+    in property <length> above: 9px;
+    in property <color> ink: root.primary ? Colors.ink : Colors.text;
+    property <length> depth: root.primary ? 5px : 4px;
+    property <length> sunk: root.pressed ? root.depth - 1px : 0px;
+    label: root.text;
+    // What is inside moves when the button sinks, so it doesn't give the button its size by itself.
+    min-width: inner.preferred-width;
+    min-height: inner.preferred-height;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    PixelBox {
+        y: root.sunk;
+        height: root.height - root.sunk;
+        depth: root.depth - root.sunk;
+        fill: root.primary ? (!root.enabled ? #6D5A92 : root.hover ? Colors.lilac-hover : Colors.lilac) : root.hover ? Colors.quiet-hover : Colors.quiet;
+        edge: root.primary ? (root.enabled ? Colors.lilac-edge : #3F3060) : #180C30;
+        opacity: root.enabled || root.primary ? 1 : 0.45;
+    }
+    inner := HorizontalLayout {
+        y: root.sunk;
+        height: root.height;
+        padding-left: root.side;
+        padding-right: root.side;
+        padding-top: root.above;
+        padding-bottom: root.above + root.depth;
+        spacing: root.icon != "" && root.text != "" ? 10px : 0px;
+        alignment: center;
+        if root.icon != "": VerticalLayout { alignment: center; Icon { name: root.icon; size: root.icon-size; tone: root.ink; } }
+        Text { text: root.text; color: root.ink; font-size: root.size; font-weight: root.weight; vertical-alignment: center; opacity: root.enabled || root.primary ? 1 : 0.45; }
+    }
+}
+
+/// A button with only a drawing or a few words, that shows its box under the mouse.
+export component Bare inherits Press {
+    in property <string> text;
+    in property <string> icon;
+    in property <length> icon-size: 16px;
+    in property <length> pad: 9px;
+    property <color> ink: root.hover ? Colors.text : Colors.soft;
+    label: root.text != "" ? root.text : root.tip;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    PixelBox { fill: root.hover ? Colors.quiet-hover : transparent; step: 2px; }
+    HorizontalLayout {
+        padding: root.pad;
+        alignment: center;
+        if root.icon != "": VerticalLayout { alignment: center; Icon { name: root.icon; size: root.icon-size; tone: root.ink; } }
+        if root.text != "": Text { text: root.text; color: root.ink; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+    }
+}
+
+/// One of a few choices, of which one is taken.
+export component Choice inherits Press {
+    in property <string> text;
+    in property <bool> checked;
+    label: root.text;
+    accessible-role: radio-button;
+    accessible-checked: root.checked;
+    accessible-checkable: true;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    opacity: root.enabled ? 1 : 0.35;
+    PixelBox { fill: root.checked ? Colors.lilac : root.hover ? Colors.quiet-hover : Colors.card-hover; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        Text { text: root.text; color: root.checked ? Colors.ink : root.hover ? Colors.text : Colors.soft; font-size: 14px; font-weight: 600; horizontal-alignment: center; }
+    }
+}
+
+export component Switch inherits Press {
+    in property <string> text;
+    in property <bool> checked;
+    label: root.text;
+    accessible-role: switch;
+    accessible-checked: root.checked;
+    accessible-checkable: true;
+    vertical-stretch: 0;
+    HorizontalLayout {
+        spacing: 16px;
+        if root.text != "": Text { horizontal-stretch: 1; text: root.text; color: Colors.text; font-size: 14px; vertical-alignment: center; overflow: elide; }
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: center;
+            PixelBox {
+                width: 46px;
+                height: 24px;
+                step: 2px;
+                thickness: 2px;
+                fill: root.checked ? Colors.lilac : Colors.field;
+                stroke: root.checked ? Colors.lilac : root.hover ? Colors.lilac : Colors.line-strong;
+                Rectangle {
+                    x: root.checked ? 27px : 5px;
+                    y: 5px;
+                    width: 14px;
+                    height: 14px;
+                    background: root.checked ? Colors.ink : Colors.soft;
+                    animate x { duration: 90ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> hint;
+    in property <string> label;
+    in property <int> limit: 0;
+    /// The player typed.
+    callback edited();
+    /// The player pressed Enter or left the field.
+    callback done();
+    callback accepted();
+    min-height: 38px;
+    max-height: 38px;
+    min-width: 60px;
+    horizontal-stretch: 1;
+    forward-focus: input;
+    accessible-role: none;
+    PixelBox { fill: Colors.field; stroke: input.has-focus ? Colors.lilac : Colors.line; thickness: 2px; step: 2px; }
+    Rectangle {
+        x: 13px;
+        width: root.width - 26px;
+        clip: true;
+        if input.text == "": Text { x: 0; height: 100%; width: 100%; text: root.hint; color: #A493C9; font-size: 14px; vertical-alignment: center; overflow: elide; }
+        input := TextInput {
+            property <length> shift;
+            x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.shift));
+            width: max(parent.width - self.text-cursor-width, self.preferred-width);
+            height: 100%;
+            vertical-alignment: center;
+            single-line: true;
+            color: Colors.text;
+            selection-background-color: Colors.lilac;
+            selection-foreground-color: Colors.ink;
+            font-size: 14px;
+            accessible-role: text-input;
+            accessible-label: root.label != "" ? root.label : root.hint;
+            accessible-value <=> self.text;
+            cursor-position-changed(where) => {
+                if where.x + self.shift < 0 { self.shift = -where.x; }
+                else if where.x + self.shift > parent.width - self.text-cursor-width { self.shift = parent.width - where.x - self.text-cursor-width; }
+            }
+            edited => {
+                if root.limit > 0 && self.text.character-count > root.limit { self.text = Icons.cut(self.text, root.limit); }
+                root.edited();
+            }
+            accepted => { root.accepted(); root.done(); }
+            changed has-focus => { if !self.has-focus { root.done(); } }
+        }
+    }
+}
+
+// Lists
+
+component Bar inherits Rectangle {
+    in property <length> maximum;
+    in property <length> page;
+    in-out property <length> value;
+    callback moved();
+    width: 10px;
+    visible: root.maximum > 0;
+    property <length> length: max(28px, root.height * root.page / (root.page + max(0px, root.maximum)));
+    property <length> room: root.height - root.length;
+    property <length> grabbed;
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                if self.mouse-y < thumb.y || self.mouse-y > thumb.y + thumb.height { root.set(self.mouse-y - root.length / 2); }
+                root.grabbed = self.mouse-y - thumb.y;
+            }
+        }
+        moved => { root.set(self.mouse-y - root.grabbed); }
+        scroll-event(event) => { root.value = max(-root.maximum, min(0px, root.value + event.delta-y)); root.moved(); accept }
+    }
+    function set(top: length) {
+        root.value = -root.maximum * max(0, min(1, top / max(1px, root.room)));
+        root.moved();
+    }
+    thumb := Rectangle {
+        x: 2px;
+        y: root.maximum > 0 ? root.room * min(1, -root.value / root.maximum) : 0px;
+        width: 6px;
+        height: root.length;
+        background: touch.has-hover || touch.pressed ? Colors.line-strong : Colors.line;
+    }
+}
+
+export component Scroll inherits Rectangle {
+    out property <length> visible-width <=> flick.width;
+    out property <length> visible-height <=> flick.height;
+    in-out property <length> content-width <=> flick.content-width;
+    in-out property <length> content-height <=> flick.content-height;
+    in-out property <length> content-x <=> flick.content-x;
+    in-out property <length> content-y <=> flick.content-y;
+    callback moved();
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    min-height: 40px;
+    flick := Flickable {
+        width: 100%;
+        height: 100%;
+        mouse-drag-pan-enabled: false;
+        flicked => { root.moved(); }
+        @children
+    }
+    Bar { x: root.width - self.width; height: 100%; maximum: flick.content-height - flick.height; page: flick.height; value <=> flick.content-y; moved => { root.moved(); } }
+}
+
+/// Only makes the rows that are on the screen. The compiler knows it by this name.
+export component ListView inherits Scroll {
+    @children
+}
+
+export component Combo inherits Press {
+    in property <[string]> model;
+    in property <int> index;
+    in property <int> rows: 9;
+    callback chosen(index: int);
+    property <length> line: 34px;
+    accessible-role: combobox;
+    accessible-value: root.model[root.index];
+    min-height: 38px;
+    min-width: 90px;
+    vertical-stretch: 0;
+    clicked => { popup.show(); }
+    PixelBox { fill: Colors.field; stroke: root.hover ? Colors.line-strong : Colors.line; thickness: 2px; step: 2px; opacity: root.enabled ? 1 : 0.6; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
+        Text { text: root.index >= 0 && root.index < root.model.length ? root.model[root.index] : ""; color: Colors.text; font-size: 14px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; opacity: root.enabled ? 1 : 0.6; }
+        VerticalLayout { alignment: center; horizontal-stretch: 0; Icon { name: "down"; size: 10px; tone: Colors.text; } }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: min(root.rows, root.model.length) * root.line + 12px;
+        close-policy: close-on-click;
+        PixelBox { fill: Colors.card; stroke: Colors.line-strong; thickness: 2px; }
+        ListView {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: parent.height - 12px;
+            for name[at] in root.model: Rectangle {
+                height: root.line;
+                background: over.has-hover ? Colors.quiet-hover : transparent;
+                Text { x: 10px; width: parent.width - 20px; height: 100%; text: name; color: at == root.index ? Colors.pink : Colors.text; font-size: 14px; vertical-alignment: center; overflow: elide; }
+                over := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(at); } }
+            }
+        }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> step: 1;
+    in-out property <float> value;
+    in property <string> label;
+    callback changed(value: float);
+    min-height: 28px;
+    max-height: 28px;
+    horizontal-stretch: 1;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.set(root.value + root.step); }
+    accessible-action-decrement => { root.set(root.value - root.step); }
+    forward-focus: keys;
+    function set(wanted: float) {
+        root.value = max(root.minimum, min(root.maximum, root.minimum + round((wanted - root.minimum) / root.step) * root.step));
+        root.changed(root.value);
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow { root.set(root.value - root.step); return accept; }
+            if event.text == Key.RightArrow || event.text == Key.UpArrow { root.set(root.value + root.step); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        function follow() { root.set(root.minimum + (self.mouse-x - 9px) / (root.width - 18px) * (root.maximum - root.minimum)); }
+        pointer-event(event) => { if event.kind == PointerEventKind.down { self.follow(); } }
+        moved => { self.follow(); }
+    }
+    PixelBox { y: 8px; height: 12px; fill: Colors.field; stroke: Colors.line; thickness: 2px; step: 1px; }
+    Rectangle { x: 2px; y: 10px; width: max(0px, thumb.x); height: 8px; background: Colors.lilac; }
+    thumb := PixelBox {
+        x: (root.width - self.width) * max(0, min(1, (root.value - root.minimum) / max(1, root.maximum - root.minimum)));
+        y: 1px;
+        width: 18px;
+        height: 26px;
+        fill: keys.has-focus ? Colors.moon : Colors.text;
+        edge: Colors.lilac-edge;
+        depth: 4px;
+        step: 2px;
+    }
+}
+
+/// How far a task is. A negative part means that nobody knows.
+export component Progress inherits Rectangle {
+    in property <float> part;
+    height: 12px;
+    clip: true;
+    Rectangle { background: Colors.field; }
+    if root.part >= 0: Rectangle { x: 0; width: parent.width * min(1, root.part); background: Colors.pink; }
+    if root.part < 0: Rectangle {
+        x: -self.width + (root.width + self.width) * mod(animation-tick() / 1.6s, 1);
+        width: root.width * 0.28;
+        background: Colors.line-strong;
+    }
+}
+
+/// A card that groups controls.
+export component Card inherits PixelBox {
+    in property <length> pad-x: 22px;
+    in property <length> pad-y: 18px;
+    in property <length> spacing: 0px;
+    fill: Colors.card;
+    vertical-stretch: 0;
+    VerticalLayout {
+        padding-left: root.pad-x;
+        padding-right: root.pad-x;
+        padding-top: root.pad-y;
+        padding-bottom: root.pad-y;
+        spacing: root.spacing;
+        @children
+    }
+}
+
+export component Space inherits Rectangle {
+    in property <length> size;
+    width: root.size;
+    height: root.size;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+}

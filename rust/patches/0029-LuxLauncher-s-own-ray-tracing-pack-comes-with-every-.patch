@@ -1,0 +1,498 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 14:05:06 +0000
+Subject: [PATCH 29/47] LuxLauncher's own ray tracing pack comes with every
+ version, and the old Video Settings lead to it
+
+---
+ .../horizon-client-render/src/options_ui.rs   |  4 +-
+ .../src/options_ui/classic.rs                 |  9 +-
+ .../assets/lux/ray_tracing/compose.wgsl       | 50 ++++++++++
+ .../lux/ray_tracing/horizon-shaders.toml      | 82 +++++++++++++++
+ .../assets/lux/ray_tracing/light.wgsl         | 99 +++++++++++++++++++
+ .../assets/lux/ray_tracing/material.wgsl      | 58 +++++++++++
+ crates/horizon-client/src/game.rs             |  3 +
+ .../src/game/interface/shader_packs.rs        | 61 ++++++++++++
+ tools/lux/name_strings.py                     |  4 +-
+ 9 files changed, 362 insertions(+), 8 deletions(-)
+ create mode 100644 crates/horizon-client/assets/lux/ray_tracing/compose.wgsl
+ create mode 100644 crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+ create mode 100644 crates/horizon-client/assets/lux/ray_tracing/light.wgsl
+ create mode 100644 crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+
+diff --git a/crates/horizon-client-render/src/options_ui.rs b/crates/horizon-client-render/src/options_ui.rs
+index 7e799e5..bd591f5 100644
+--- a/crates/horizon-client-render/src/options_ui.rs
++++ b/crates/horizon-client-render/src/options_ui.rs
+@@ -3273,7 +3273,7 @@ impl OptionsUi {
+                 // Settings... opens the graphics screen, which has all of it); it stays for
+                 // `horizon-ctl options video-vanilla` and the tests that pin vanilla's screen.
+                 if let Some(mut rows) = classic::video() {
+-                    rows.extend(classic::more_graphics());
++                    rows.extend(classic::shaders());
+                     return rows;
+                 }
+                 let mut rows = vec![Row::Header("options.video.display.header")];
+@@ -3317,7 +3317,7 @@ impl OptionsUi {
+                     Opt::ChunkFade,
+                     Opt::BetterGrass,
+                 ]));
+-                rows.extend(classic::more_graphics());
++                rows.extend(classic::shaders());
+                 self.filter_option_rows(rows)
+             }
+             Page::Sound => {
+diff --git a/crates/horizon-client-render/src/options_ui/classic.rs b/crates/horizon-client-render/src/options_ui/classic.rs
+index def0009..4827c80 100644
+--- a/crates/horizon-client-render/src/options_ui/classic.rs
++++ b/crates/horizon-client-render/src/options_ui/classic.rs
+@@ -77,7 +77,7 @@ pub(super) fn video() -> Option<Vec<Row>> {
+     Some(rows)
+ }
+ 
+-/// What Video Settings opens, and the way from there to all that this game can do more.
++/// What Video Settings opens.
+ pub(super) fn video_page() -> Page {
+     match older_than([26, 4, 0]) {
+         true => Page::Video,
+@@ -85,11 +85,12 @@ pub(super) fn video_page() -> Page {
+     }
+ }
+ 
+-pub(super) fn more_graphics() -> Option<Row> {
++/// The way from the old Video Settings to the shaders, the one thing there the version did not have.
++pub(super) fn shaders() -> Option<Row> {
+     older_than([26, 4, 0]).then(|| {
+-        let more = tr("lux.options.more_graphics");
++        let shaders = tr("lux.options.shaders");
+         Row::Buttons(
+-            button(0.0, 0.0, 310.0, more, Act::Push(Page::Graphics)),
++            button(0.0, 0.0, 310.0, shaders, Act::Push(Page::ShaderPacks)),
+             None,
+         )
+     })
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/compose.wgsl b/crates/horizon-client/assets/lux/ray_tracing/compose.wgsl
+new file mode 100644
+index 0000000..4d82652
+--- /dev/null
++++ b/crates/horizon-client/assets/lux/ray_tracing/compose.wgsl
+@@ -0,0 +1,50 @@
++// LuxLauncher Ray Tracing: the light on the picture.
++override shadows: f32 = 0.65;
++override torches: f32 = 0.7;
++
++// The light around a pixel, without what lies on another surface: one ray a pixel is grainy.
++fn even(pixel: vec2<i32>, depth: f32) -> vec4<f32> {
++    let size = vec2<i32>(textureDimensions(lux_light));
++    var sum = vec4<f32>(0.0);
++    var weights = 0.0;
++    for (var y = -2; y <= 2; y++) {
++        for (var x = -2; x <= 2; x++) {
++            let at = clamp(pixel + vec2<i32>(x, y), vec2<i32>(0), size - 1);
++            // Reversed depth falls with one over the distance: the ratio says how far apart.
++            let apart = abs(textureLoad(scene_depth, at, 0) / depth - 1.0);
++            let weight = exp(-f32(x * x + y * y) * 0.25) * max(1.0 - apart * 25.0, 0.0);
++            sum += textureLoad(lux_light, at, 0) * weight;
++            weights += weight;
++        }
++    }
++    return sum / max(weights, 0.001);
++}
++
++fn post(input: PostInput) -> vec4<f32> {
++    if frame.has_ray_tracing == 0u || input.depth == 0.0 {
++        return input.color;
++    }
++    let pixel = vec2<i32>(input.pixel);
++    let position = view_position(input.uv, input.depth);
++    let away = max(abs(position.x), abs(position.z));
++    let near = 1.0 - smoothstep(0.8, 1.0, away / max(frame.ray_distance, 1.0));
++    if near <= 0.0 {
++        return input.color;
++    }
++    let light = even(pixel, input.depth);
++    let surface = surface_at(pixel);
++    let sky = smoothstep(0.35, 0.95, select(frame.eye_light_smooth.y, surface.data, surface.present));
++
++    // Shadows come with the sun and go as it sets, and the moon's are faint.
++    let height = frame.sun_direction.y;
++    let body = select(0.4, 1.0, height > 0.0) * smoothstep(0.02, 0.18, abs(height));
++    let strength = body * sky * near * (1.0 - 0.8 * frame.rain) * f32(frame.dimension == 0);
++    let shade = mix(vec3<f32>(1.0), vec3<f32>(0.24, 0.3, 0.44), shadows);
++    let sun = mix(vec3<f32>(1.0), vec3<f32>(1.16, 1.1, 1.0), shadows * f32(height > 0.0));
++    var color = input.color.rgb * mix(vec3<f32>(1.0), mix(shade, sun, light.a), strength);
++
++    // A torch shows little in the sun, and the most in the dark.
++    let day = sky * clamp(height * 3.0 + 0.2, 0.0, 1.0) * light.a;
++    color *= 1.0 + light.rgb * torches * 1.6 * near * (1.0 - 0.85 * day);
++    return vec4<f32>(color, input.color.a);
++}
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+new file mode 100644
+index 0000000..1086575
+--- /dev/null
++++ b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+@@ -0,0 +1,82 @@
++schema = 1
++id = "luxlauncher_ray_tracing"
++name = "LuxLauncher Ray Tracing"
++version = "1.0.0"
++api = "0.2"
++description = "Ray traced sun and moon shadows, reflections in water and light from torches. Needs a GPU with ray tracing."
++authors = ["LuxLauncher"]
++license = "MIT"
++
++[ray_tracing]
++lights = true
++
++[material]
++file = "material.wgsl"
++name = "Water that reflects"
++
++[[post]]
++file = "light.wgsl"
++name = "Sun, moon and torches"
++output = "lux_light"
++
++[[post]]
++file = "compose.wgsl"
++name = "Light on the picture"
++
++[[lights]]
++color = [1.0, 0.76, 0.47]
++blocks = ["torch", "wall_torch", "lantern", "campfire", "fire", "glowstone", "jack_o_lantern", "shroomlight", "lava_cauldron", "furnace", "blast_furnace", "smoker", "redstone_lamp"]
++
++[[lights]]
++color = [0.35, 0.75, 1.0]
++blocks = ["soul_torch", "soul_wall_torch", "soul_lantern", "soul_fire", "soul_campfire"]
++
++[[lights]]
++color = [1.0, 0.35, 0.25]
++blocks = ["redstone_torch", "redstone_wall_torch"]
++
++[[lights]]
++color = [0.65, 0.95, 1.0]
++blocks = ["sea_lantern", "beacon", "conduit"]
++
++[[options]]
++id = "shadows"
++name = "Shadows"
++description = "How dark the shadows of the sun and the moon are."
++type = "float"
++default = 0.65
++min = 0.0
++max = 1.0
++step = 0.05
++
++[[options]]
++id = "softness"
++name = "Soft edges"
++description = "How soft a shadow gets away from what casts it."
++type = "float"
++default = 0.5
++min = 0.0
++max = 1.0
++step = 0.1
++
++[[options]]
++id = "mirror"
++name = "Water reflections"
++type = "float"
++default = 0.8
++min = 0.0
++max = 1.0
++step = 0.05
++
++[[options]]
++id = "torches"
++name = "Torch light"
++description = "How strong the light of torches, lanterns and other blocks is. At 0 it costs nothing."
++type = "float"
++default = 0.7
++min = 0.0
++max = 1.5
++step = 0.1
++
++[budget]
++gpu_ms = 6.0
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/light.wgsl b/crates/horizon-client/assets/lux/ray_tracing/light.wgsl
+new file mode 100644
+index 0000000..7f796c6
+--- /dev/null
++++ b/crates/horizon-client/assets/lux/ray_tracing/light.wgsl
+@@ -0,0 +1,99 @@
++// LuxLauncher Ray Tracing: what light reaches each point. rgb is what torches and other blocks
++// give, and alpha how much of the sun or the moon it sees.
++override shadows: f32 = 0.65;
++override softness: f32 = 0.5;
++override torches: f32 = 0.7;
++
++const REACH: f32 = 256.0;
++
++// The face a point is on, from the points beside it that are the nearest in depth.
++fn face(uv: vec2<f32>, position: vec3<f32>) -> vec3<f32> {
++    let texel = 1.0 / vec2<f32>(textureDimensions(scene_depth));
++    let x = vec2<f32>(texel.x, 0.0);
++    let y = vec2<f32>(0.0, texel.y);
++    let right = view_position(uv + x, depth_at(uv + x)) - position;
++    let left = position - view_position(uv - x, depth_at(uv - x));
++    let down = view_position(uv + y, depth_at(uv + y)) - position;
++    let up = position - view_position(uv - y, depth_at(uv - y));
++    let along = select(left, right, dot(right, right) < dot(left, left));
++    let across = select(up, down, dot(down, down) < dot(up, up));
++    let normal = normalize(cross(along, across));
++    return select(normal, -normal, dot(normal, position) > 0.0);
++}
++
++// Interleaved gradient noise: the pass after this one evens it out.
++fn noise(pixel: vec2<f32>) -> f32 {
++    return fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
++}
++
++// How far along `direction` a ray from `origin` enters the block around `center`.
++fn block_entry(origin: vec3<f32>, direction: vec3<f32>, center: vec3<f32>) -> f32 {
++    let tiny = vec3<f32>(1e-6);
++    let inverse = 1.0 / select(direction, tiny, abs(direction) < tiny);
++    let near = min((center - 0.5 - origin) * inverse, (center + 0.5 - origin) * inverse);
++    return max(max(near.x, near.y), near.z);
++}
++
++// 0 where the sun or the moon is hidden from `origin`.
++fn from_the_sky(pixel: vec2<f32>, origin: vec3<f32>, normal: vec3<f32>, sky: f32) -> f32 {
++    let light = frame.light_direction;
++    if shadows <= 0.0 || frame.dimension != 0 || light.y <= 0.02 || sky < 0.05 {
++        return 1.0;
++    }
++    if dot(normal, light) <= 0.0 {
++        return 0.0;
++    }
++    // Somewhere on a disc a little larger than the sun, for edges that soften with distance.
++    let turn = noise(pixel) * 6.2831853;
++    let far = sqrt(noise(pixel.yx + 17.0)) * 0.03 * softness;
++    let side = normalize(cross(light, vec3<f32>(0.0, 0.0, 1.0)));
++    let other = cross(light, side);
++    let to = normalize(light + (side * cos(turn) + other * sin(turn)) * far);
++    return select(1.0, 0.0, trace_any_layers(origin, to, REACH, RAY_SOLID | RAY_ENTITY));
++}
++
++fn from_blocks(origin: vec3<f32>, position: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
++    var light = vec3<f32>(0.0);
++    if torches <= 0.0 {
++        return light;
++    }
++    let near = ray_lights_near(position);
++    for (var i = 0u; i < near.y; i++) {
++        let source = ray_light(ray_light_at(near.x + i));
++        let to = source.position - origin;
++        let distance = max(length(to), 0.001);
++        let direction = to / distance;
++        let facing = dot(normal, direction);
++        let left = 1.0 - distance / max(source.level, 0.001);
++        // What would not be seen is not worth a ray.
++        if left <= 0.05 || facing <= 0.0 {
++            continue;
++        }
++        let reach = block_entry(origin, direction, source.position) - 0.01;
++        if reach > 0.0 && trace_any(origin, direction, reach) {
++            continue;
++        }
++        light += source.color * left * left * facing;
++    }
++    return light;
++}
++
++fn post(input: PostInput) -> vec4<f32> {
++    if frame.has_ray_tracing == 0u || input.depth == 0.0 {
++        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
++    }
++    let position = view_position(input.uv, input.depth);
++    if max(abs(position.x), abs(position.z)) > frame.ray_distance {
++        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
++    }
++    let surface = surface_at(vec2<i32>(input.pixel));
++    var normal = surface.normal;
++    var sky = surface.data;
++    if !surface.present {
++        normal = face(input.uv, position);
++        sky = frame.eye_light_smooth.y;
++    }
++    let origin = position + normal * (0.01 + 0.001 * length(position));
++    let seen = from_the_sky(input.pixel, origin, normal, sky);
++    return vec4<f32>(from_blocks(origin, position, normal), seen);
++}
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/material.wgsl b/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+new file mode 100644
+index 0000000..4eae4fc
+--- /dev/null
++++ b/crates/horizon-client/assets/lux/ray_tracing/material.wgsl
+@@ -0,0 +1,58 @@
++// LuxLauncher Ray Tracing: every block is as the game draws it, and water also reflects what a ray
++// off it meets.
++override mirror: f32 = 0.8;
++
++// How far a reflected ray looks, in blocks.
++const REACH: f32 = 96.0;
++
++// Small waves over still water: how its surface leans at `at`, a place in the world.
++fn waves(at: vec2<f32>) -> vec2<f32> {
++    let t = frame.time;
++    let a = sin(at.x * 1.7 + at.y * 0.9 + t * 1.3) + 0.6 * sin(at.x * -3.1 + at.y * 2.3 + t * 1.9);
++    let b = sin(at.y * 1.9 - at.x * 0.7 + t * 1.1) + 0.6 * sin(at.y * 3.3 + at.x * 2.7 - t * 1.7);
++    return vec2<f32>(a, b) * 0.012;
++}
++
++fn material(input: MaterialInput) -> Surface {
++    let lit = input.albedo * vec4<f32>(input.lit_tint, 1.0);
++    if !input.translucent {
++        // The passes after this one need to know how much of the sky reaches a point.
++        set_surface(input.normal, 0.0, input.light.y);
++        return Surface(lit);
++    }
++    if input.fluid != 1u || frame.has_ray_tracing == 0u || mirror <= 0.0 || frame.eye_in == 1u {
++        return Surface(lit);
++    }
++    var normal = input.normal;
++    if normal.y > 0.95 {
++        let place = input.position.xz + fract(frame.camera_position.xz / 512.0) * 512.0;
++        let lean = waves(place);
++        normal = normalize(vec3<f32>(lean.x, 1.0, lean.y));
++    }
++    let view = normalize(input.position);
++    var away = reflect(view, normal);
++    // A wave may turn a ray into the water it leaves.
++    if input.normal.y > 0.95 && away.y < 0.01 {
++        away = normalize(vec3<f32>(away.x, 0.01, away.z));
++    }
++    // The sky over the water: the horizon's colour low down, and the sun in it.
++    let open = smoothstep(0.2, 0.9, input.light.y);
++    let glow = pow(max(dot(away, frame.sun_direction), 0.0), 600.0) * (1.0 - frame.rain);
++    let sky = mix(frame.fog_color, frame.sky_color, smoothstep(0.0, 0.5, away.y));
++    var seen = mix(lit.rgb, sky + vec3<f32>(3.0, 2.5, 1.8) * glow, open);
++
++    let origin = input.position + input.normal * 0.02;
++    let hit = trace_layers(origin, away, REACH, RAY_SOLID | RAY_ENTITY);
++    if hit.distance >= 0.0 {
++        let day = clamp(frame.sun_direction.y * 2.5 + 0.3, 0.06, 1.0) * (1.0 - 0.3 * frame.rain);
++        let block = hit.light.x * hit.light.x * vec3<f32>(1.0, 0.8, 0.6);
++        let light = max(vec3<f32>(hit.light.y * hit.light.y * day), block);
++        let surface = hit.albedo.rgb * hit.shaded_tint.rgb * max(light, vec3<f32>(hit.emission));
++        // The far end of the scene fades into the sky and does not stop at a line.
++        seen = mix(surface, seen, smoothstep(0.7, 1.0, hit.distance / REACH));
++    }
++    // Water reflects little from above and nearly everything along it (Schlick).
++    let along = 1.0 - clamp(-dot(view, normal), 0.0, 1.0);
++    let part = clamp(0.1 + 0.9 * pow(along, 4.0), 0.0, 1.0) * mirror;
++    return Surface(vec4<f32>(mix(lit.rgb, seen, part), mix(lit.a, 1.0, part)));
++}
+diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
+index 04641af..a883b2d 100644
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -13181,6 +13181,9 @@ pub(crate) fn run_with(
+     let watchdog_api = marker_dir
+         .as_deref()
+         .and_then(|dir| horizon_client::gfx::safe_start::take_watchdog(dir, std::env::consts::OS));
++    if options.execution_role.is_client() && options.convert.is_none() {
++        shader_packs::place_our_pack(&Game::shader_packs_dir());
++    }
+     let mut early_settings = Settings::load(&Game::options_path());
+     if let Some(api) = watchdog_api {
+         early_settings.horizon.watchdog_api = Some(api);
+diff --git a/crates/horizon-client/src/game/interface/shader_packs.rs b/crates/horizon-client/src/game/interface/shader_packs.rs
+index 4a49d5d..6db596b 100644
+--- a/crates/horizon-client/src/game/interface/shader_packs.rs
++++ b/crates/horizon-client/src/game/interface/shader_packs.rs
+@@ -18,6 +18,45 @@ use horizon_client_render::render_geometry::EntitySpan;
+ use std::cell::RefCell;
+ use std::collections::{BTreeMap, HashMap, HashSet};
+ 
++/// LuxLauncher's own pack, which every version has: its files, as `shaderpacks/` keeps them.
++const OURS: &str = "LuxLauncher Ray Tracing";
++const OUR_FILES: [(&str, &str); 4] = [
++    (
++        "material.wgsl",
++        include_str!("../../../assets/lux/ray_tracing/material.wgsl"),
++    ),
++    (
++        "light.wgsl",
++        include_str!("../../../assets/lux/ray_tracing/light.wgsl"),
++    ),
++    (
++        "compose.wgsl",
++        include_str!("../../../assets/lux/ray_tracing/compose.wgsl"),
++    ),
++    // The last, as a folder without it is not a pack yet.
++    (
++        "horizon-shaders.toml",
++        include_str!("../../../assets/lux/ray_tracing/horizon-shaders.toml"),
++    ),
++];
++
++/// Puts LuxLauncher's own pack among the packs in `dir`, as this build has it.
++pub(super) fn place_our_pack(dir: &std::path::Path) {
++    let ours = dir.join(OURS);
++    let placed = std::fs::create_dir_all(&ours).and_then(|()| {
++        for (name, text) in OUR_FILES {
++            let file = ours.join(name);
++            if std::fs::read(&file).ok().as_deref() != Some(text.as_bytes()) {
++                std::fs::write(file, text)?;
++            }
++        }
++        Ok(())
++    });
++    if let Err(e) = placed {
++        log::warn!("{}: {e}", ours.display());
++    }
++}
++
+ /// The values the player chose for pack `name`'s options (`shaderpacks/<name>.txt`).
+ fn chosen_shader_options(name: &str) -> BTreeMap<String, String> {
+     let file = Game::shader_packs_dir().join(horizon_shaders::chosen_file(name));
+@@ -2150,3 +2189,25 @@ mod native_pack_tests {
+         assert_eq!(active_pack(owned, &mods), owned);
+     }
+ }
++
++#[cfg(test)]
++mod our_pack_tests {
++    use super::*;
++
++    #[test]
++    fn our_pack_is_listed_and_mended() {
++        let dir = std::env::temp_dir().join(format!("lux-pack-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&dir);
++        place_our_pack(&dir);
++        let packs = horizon_client::shader_pack_list::scan(&dir);
++        assert_eq!(packs.len(), 1);
++        assert_eq!(packs[0].key, "horizon:luxlauncher_ray_tracing");
++        assert!(packs[0].traces);
++
++        let file = dir.join(OURS).join("light.wgsl");
++        std::fs::write(&file, "old").unwrap();
++        place_our_pack(&dir);
++        assert_ne!(std::fs::read_to_string(&file).unwrap(), "old");
++        std::fs::remove_dir_all(&dir).unwrap();
++    }
++}
+diff --git a/tools/lux/name_strings.py b/tools/lux/name_strings.py
+index f3d3ffd..9a1a8a3 100644
+--- a/tools/lux/name_strings.py
++++ b/tools/lux/name_strings.py
+@@ -16,7 +16,7 @@ CREDIT = {
+     "lux.credits.licence": "Free software, LGPL 3.0 or later: playhorizon.dev",
+     "lux.credits.source": "This is not the official Horizon. Source: github.com/zmalux/LuxLauncher",
+     "lux.title.based_on": "Based on Horizon",
+-    "lux.options.more_graphics": "Performance and More Graphics...",
++    "lux.options.shaders": "Shaders and Ray Tracing...",
+ }
+ CREDIT_PT = {
+     "horizon.get_the_game.title": "Abra o jogo pelo LuxLauncher",
+@@ -24,7 +24,7 @@ CREDIT_PT = {
+     "lux.credits.licence": "Software livre, LGPL 3.0 ou posterior: playhorizon.dev",
+     "lux.credits.source": "Este não é o Horizon oficial. Código: github.com/zmalux/LuxLauncher",
+     "lux.title.based_on": "Baseado no Horizon",
+-    "lux.options.more_graphics": "Desempenho e mais gráficos...",
++    "lux.options.shaders": "Shaders e ray tracing...",
+ }
+ # "The Horizon launcher" in Portuguese, whose word order the plain replacement would garble.
+ PT = {

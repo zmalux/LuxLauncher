@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:36:55 +0000
+Subject: [PATCH 08/47] The window's icon can be the player's own Minecraft's
+
+---
+ crates/horizon-game/src/lib.rs  |  5 +++++
+ crates/horizon-game/src/main.rs | 10 +++++++++-
+ 2 files changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/crates/horizon-game/src/lib.rs b/crates/horizon-game/src/lib.rs
+index a7a2260..56a61a4 100644
+--- a/crates/horizon-game/src/lib.rs
++++ b/crates/horizon-game/src/lib.rs
+@@ -31,6 +31,11 @@ pub fn set_icon_png(png: &'static [u8]) {
+     horizon_client::window::set_icon_png(png);
+ }
+ 
++/// Whether `png` can be a window's icon: Windows refuses to open one with an icon it can't read.
++pub fn is_icon(png: &[u8]) -> bool {
++    horizon_client::window::decode_icon(png).is_some()
++}
++
+ /// Gives the page where a player gets the newest launcher, named when the game refuses a folder
+ /// the launcher never registered. Call it before [`main`]; without it the refusal names no site.
+ /// The address is the product's, so the executable gives it, not the platform.
+diff --git a/crates/horizon-game/src/main.rs b/crates/horizon-game/src/main.rs
+index 0b02e67..ffe9ee9 100644
+--- a/crates/horizon-game/src/main.rs
++++ b/crates/horizon-game/src/main.rs
+@@ -9,7 +9,15 @@ static GAME_IDENTITY: [u8; horizon_mod_package::game_identity::MARK.len()] =
+ fn main() {
+     horizon_guest_stack::run_main(|| {
+         std::hint::black_box(&GAME_IDENTITY);
+-        horizon_game::set_icon_png(include_bytes!("../icons/lux-64.png"));
++        horizon_game::set_icon_png(window_icon());
+         horizon_game::main();
+     });
+ }
++
++/// The icon LuxLauncher names, the game's own from the player's Minecraft; without one, LuxLauncher's.
++fn window_icon() -> &'static [u8] {
++    std::env::var_os("LUX_WINDOW_ICON")
++        .and_then(|file| std::fs::read(file).ok())
++        .filter(|png| horizon_game::is_icon(png))
++        .map_or(include_bytes!("../icons/lux-64.png"), |png| &*png.leak())
++}

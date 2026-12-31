@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 07:43:43 +0000
+Subject: [PATCH 12/47] lux-prepare: no drops of items the version did not
+ have; its treasure maps stay
+
+---
+ crates/lux-versions/src/content.rs |  9 +++++-
+ crates/lux-versions/src/loot.rs    | 46 +++++++++++++++++++++++++++++-
+ 2 files changed, 53 insertions(+), 2 deletions(-)
+
+diff --git a/crates/lux-versions/src/content.rs b/crates/lux-versions/src/content.rs
+index b11a7ba..d8b7ed8 100644
+--- a/crates/lux-versions/src/content.rs
++++ b/crates/lux-versions/src/content.rs
+@@ -3,6 +3,13 @@ use crate::{full, old::Old, output::Output, recipes, short};
+ use serde_json::{Map, Value, json};
+ use std::collections::BTreeSet;
+ 
++/// The version's treasure maps, which are items of their own in the engine.
++pub const MAPS: [&str; 3] = [
++    "buried_treasure_map",
++    "ocean_monument_map",
++    "woodland_mansion_map",
++];
++
+ pub fn write(old: &mut Old, output: &Output) -> Result<(), String> {
+     tags(old, output)?;
+     trades(old, output)?;
+@@ -31,7 +38,7 @@ pub fn without(old: &Old, output: &Output) -> Result<Value, String> {
+             let split = old.content["had_as_another"]["block"].as_array();
+             old.has_block(id) || split.is_some_and(|split| split.iter().any(|name| *name == *id))
+         })?,
+-        "item": missing("assets/minecraft/items", &|id| old.has_item(id))?,
++        "item": missing("assets/minecraft/items", &|id| old.has_item(id) || MAPS.contains(&id))?,
+         "enchantment": missing("data/minecraft/enchantment", &|id| old.has_enchantment(id))?,
+         "entity_type": named("entity", &|id| old.has_entity(id)),
+         "mob_effect": named("effect", &|id| old.has_effect(id)),
+diff --git a/crates/lux-versions/src/loot.rs b/crates/lux-versions/src/loot.rs
+index 5386294..15bba11 100644
+--- a/crates/lux-versions/src/loot.rs
++++ b/crates/lux-versions/src/loot.rs
+@@ -1,5 +1,5 @@
+ //! Loot tables: the version's own, in the engine's form.
+-use crate::{full, old::Old, output::Output, short};
++use crate::{content::MAPS, full, old::Old, output::Output, short};
+ use serde_json::{Map, Value, json};
+ 
+ const OURS: &str = "data/minecraft/loot_table";
+@@ -23,9 +23,53 @@ pub fn write(old: &mut Old, output: &Output) -> Result<(), String> {
+         let table = value(old, &table).map_err(|e| format!("loot table {name}: {e}"))?;
+         output.write_json(&file, &table)?;
+     }
++    for name in output.list(OURS, ".json")? {
++        let file = format!("{OURS}/{name}.json");
++        let mut table = output.read_json(&file)?;
++        if forget(old, &mut table) {
++            output.write_json(&file, &table)?;
++        }
++    }
+     Ok(())
+ }
+ 
++/// Takes the entries of items that the version did not have out of a table of the engine's own,
++/// and the pools and groups that are left with none. Says whether there were any.
++fn forget(old: &Old, json: &mut Value) -> bool {
++    let gone = |entry: &Value| {
++        let item = entry["name"].as_str().map(short);
++        entry["type"] == "minecraft:item"
++            && item.is_some_and(|item| !old.has_item(item) && !MAPS.contains(&item))
++    };
++    let empty = |json: &Value| {
++        let lists = [&json["entries"], &json["children"]];
++        lists
++            .iter()
++            .any(|list| list.as_array().is_some_and(Vec::is_empty))
++    };
++    let mut changed = false;
++    match json {
++        Value::Object(map) => {
++            for inner in map.values_mut() {
++                changed |= forget(old, inner);
++            }
++        }
++        Value::Array(list) => {
++            let before = list.len();
++            list.retain(|entry| !gone(entry));
++            changed = list.len() != before;
++            for inner in list.iter_mut() {
++                changed |= forget(old, inner);
++            }
++            if changed {
++                list.retain(|inner| !empty(inner));
++            }
++        }
++        _ => {}
++    }
++    changed
++}
++
+ fn copies_a_block(value: &Value) -> bool {
+     match value {
+         Value::Object(map) => {

@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 13:13:51 +0000
+Subject: [PATCH 25/47] Keep the words a version had and the game drops now
+
+---
+ crates/lux-versions/src/assets.rs | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/crates/lux-versions/src/assets.rs b/crates/lux-versions/src/assets.rs
+index 9f6eceb..9bd51cb 100644
+--- a/crates/lux-versions/src/assets.rs
++++ b/crates/lux-versions/src/assets.rs
+@@ -322,7 +322,7 @@ fn blanks(text: &str) -> Vec<String> {
+ fn words(old: &mut Old, output: &Output) -> Result<(), String> {
+     for name in output.list(LANG, ".json")? {
+         let file = format!("{LANG}/{name}.json");
+-        if !old.has(&file) {
++        if !old.has(&file) || name == "deprecated" {
+             continue;
+         }
+         let its = old.read_json(&file)?;
+@@ -341,6 +341,7 @@ fn words(old: &mut Old, output: &Output) -> Result<(), String> {
+         rename_words(old, its, &mut words);
+         output.write_json(&file, &words.into())?;
+     }
++    keep_words(old, output)?;
+     for name in ["splashes.txt", "end.txt"] {
+         let file = format!("assets/minecraft/texts/{name}");
+         if old.has(&file) && output.exists(&file) {
+@@ -350,6 +351,20 @@ fn words(old: &mut Old, output: &Output) -> Result<(), String> {
+     Ok(())
+ }
+ 
++/// The game drops the words that no version needs any more. This one needs those it had.
++fn keep_words(old: &mut Old, output: &Output) -> Result<(), String> {
++    let file = format!("{LANG}/deprecated.json");
++    if !output.exists(&file) {
++        return Ok(());
++    }
++    let its = old.read_json(&format!("{LANG}/en_us.json"))?;
++    let mut dropped = output.read_json(&file)?;
++    if let Some(removed) = dropped["removed"].as_array_mut() {
++        removed.retain(|key| key.as_str().is_none_or(|key| its.get(key).is_none()));
++    }
++    output.write_json(&file, &dropped)
++}
++
+ /// Names under a key that is another now.
+ fn rename_words(old: &Old, its: &Map<String, Value>, words: &mut Map<String, Value>) {
+     let renamed = old.content["renamed"].as_object().into_iter().flatten();

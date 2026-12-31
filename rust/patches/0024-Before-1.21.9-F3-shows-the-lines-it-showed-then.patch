@@ -1,0 +1,521 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 13:11:57 +0000
+Subject: [PATCH 24/47] Before 1.21.9 F3 shows the lines it showed then
+
+---
+ crates/horizon-client/src/debug_layout.rs     |  50 +++
+ .../src/game/interface/debug_keys.rs          |  31 +-
+ .../src/game/interface/debug_lines.rs         |  32 +-
+ .../src/game/interface/debug_lines/classic.rs | 292 ++++++++++++++++++
+ .../horizon-client/src/title/create_world.rs  |   2 +-
+ 5 files changed, 386 insertions(+), 21 deletions(-)
+ create mode 100644 crates/horizon-client/src/game/interface/debug_lines/classic.rs
+
+diff --git a/crates/horizon-client/src/debug_layout.rs b/crates/horizon-client/src/debug_layout.rs
+index 56a758b..68e77dd 100644
+--- a/crates/horizon-client/src/debug_layout.rs
++++ b/crates/horizon-client/src/debug_layout.rs
+@@ -205,6 +205,22 @@ impl Displayer {
+     pub fn widget(&mut self, group: Group, widget: Widget) {
+         self.group(group).widgets.push(widget);
+     }
++    /// What `group` says of `name`.
++    pub fn value(&self, group: Group, name: &str) -> Option<String> {
++        let mut facts = self.facts(group).into_iter();
++        let (_, value) = facts.find(|(fact, _)| fact == name)?;
++        Some(value.plain())
++    }
++    /// The names and the values of `group`.
++    pub fn facts(&self, group: Group) -> Vec<(String, Text)> {
++        let found = self.groups.iter().find(|c| c.group == group);
++        found.map(|c| c.facts.clone()).unwrap_or_default()
++    }
++    /// The plain lines of `group`.
++    pub fn lines_of(&self, group: Group) -> &[String] {
++        let found = self.groups.iter().find(|c| c.group == group);
++        found.map_or(&[], |c| &c.lines)
++    }
+     /// The facts of `group` as `name: value` strings.
+     #[cfg(test)]
+     pub fn facts_of(&self, group: Group) -> Vec<String> {
+@@ -252,6 +268,40 @@ fn text(out: &mut Vec<GuiDraw>, text: Text, x: i32, y: i32, color: u32) {
+     });
+ }
+ 
++/// The two columns as they were before 1.21.9: a dark box behind each line.
++pub fn classic(
++    columns: [Vec<Text>; 2],
++    measure: &dyn Fn(&Text) -> i32,
++    width: i32,
++) -> Vec<GuiDraw> {
++    let mut out = Vec::new();
++    for (lines, side) in columns.into_iter().zip([Side::Left, Side::Right]) {
++        // Every box before every line.
++        let mut texts = Vec::new();
++        for (line, content) in lines.into_iter().enumerate() {
++            let wide = measure(&content);
++            if wide == 0 {
++                continue;
++            }
++            let x = match side {
++                Side::Left => 2,
++                Side::Right => width - 2 - wide,
++            };
++            let y = 2 + LINE_HEIGHT * line as i32;
++            out.push(fill(
++                x - 1,
++                y - 1,
++                x + wide + 1,
++                y + LINE_HEIGHT - 1,
++                BACKGROUND,
++            ));
++            text(&mut texts, content, x, y, TEXT);
++        }
++        out.extend(texts);
++    }
++    out
++}
++
+ impl Column<'_> {
+     /// `DebugGroupContents.extract` under the column's last group, 9 pixels below it.
+     fn add(&mut self, c: Contents, out: &mut Vec<GuiDraw>) {
+diff --git a/crates/horizon-client/src/game/interface/debug_keys.rs b/crates/horizon-client/src/game/interface/debug_keys.rs
+index 5e3a0c3..e365866 100644
+--- a/crates/horizon-client/src/game/interface/debug_keys.rs
++++ b/crates/horizon-client/src/game/interface/debug_keys.rs
+@@ -7,7 +7,7 @@ use horizon_client::{
+     command::args::GameMode,
+     debug_entries::Status,
+     debug_keys::{CrashNotice, DebugAction, DebugHost, KeyAction, OpenScreen},
+-    debug_layout::{Displayer, Fact, Group},
++    debug_layout::{self, Displayer, Fact, Group},
+     debug_overlay,
+     gizmos::Gizmos,
+     hud::HudBatch,
+@@ -381,20 +381,29 @@ impl Game<'_> {
+         }
+         let first_vertex = batch.vertices.len();
+         let framebuffer = size.map(|v| v as i32);
++        let classic = self.debug && horizon_core::lux::older_than([1, 21, 9]);
+         let (scale, [width, height]) = debug_overlay::scale(
+             framebuffer,
+             batch.scale as i32,
+-            self.settings.file.int("debugGuiScale"),
++            // Before that, it was as large as the rest.
++            if classic {
++                -1
++            } else {
++                self.settings.file.int("debugGuiScale")
++            },
+             self.settings.force_unicode,
+             [batch.width as i32, batch.height as i32],
+         );
+         let mut d = Displayer::default();
+-        self.debug_entry_lines(&mut d, framebuffer);
++        if !classic {
++            self.debug_entry_lines(&mut d, framebuffer);
++        }
+         // The chart keys and the charts only while the overlay is open.
+-        if self.debug {
++        if self.debug && !classic {
+             d.lines(Group::Help, self.debug_chart_lines());
+         }
+         let atlas = &self.gui.atlas;
++        let measure = |t: &Text| atlas.font.width_text(t) as i32;
+         let entries = (
+             self.debug_entries.enabled_version(),
+             self.debug,
+@@ -403,13 +412,13 @@ impl Game<'_> {
+         let mut draws = vec![hud_layout::GuiDraw::Push(vec![hud_layout::PoseOp::Scale(
+             scale, scale,
+         )])];
+-        draws.extend(self.debug_columns.borrow_mut().extract(
+-            d,
+-            entries,
+-            &|t| atlas.font.width_text(t) as i32,
+-            width,
+-            height,
+-        ));
++        if classic {
++            let columns = self.classic_debug_lines(framebuffer);
++            draws.extend(debug_layout::classic(columns, &measure, width));
++        } else {
++            let mut columns = self.debug_columns.borrow_mut();
++            draws.extend(columns.extract(d, entries, &measure, width, height));
++        }
+         draws.push(hud_layout::GuiDraw::Pop);
+         if self.debug {
+             let charts = self.debug_charts.draw(
+diff --git a/crates/horizon-client/src/game/interface/debug_lines.rs b/crates/horizon-client/src/game/interface/debug_lines.rs
+index 7ddc935..3fb9ff8 100644
+--- a/crates/horizon-client/src/game/interface/debug_lines.rs
++++ b/crates/horizon-client/src/game/interface/debug_lines.rs
+@@ -18,6 +18,9 @@ use horizon_world::{
+ };
+ use std::collections::HashSet;
+ 
++#[path = "debug_lines/classic.rs"]
++mod classic;
++
+ /// `DebugEntryLookingAt.RANGE`.
+ const LOOKING_AT_RANGE: f64 = 20.0;
+ 
+@@ -72,11 +75,29 @@ impl Game<'_> {
+             .filter(|path| self.debug_entries.enabled(path, self.debug, reduced))
+             .collect();
+         paths.sort_unstable();
++        self.debug_lines_of(d, framebuffer, &paths);
++        // A native mod's entries come after vanilla's, in registration order.
++        for (group, lines) in debug_entries::mod_lines(
++            debug_entries::registered(),
++            |id| self.debug_entries.enabled(id, self.debug, reduced),
++            |id, lines| self.native_debug_entry_lines(id, lines),
++        ) {
++            d.lines(debug_entries::screen_group(group), lines);
++        }
++    }
++
++    /// The lines of these entries, and what the server said for them.
++    fn debug_lines_of(
++        &self,
++        d: &mut Displayer,
++        framebuffer: [i32; 2],
++        paths: &[&str],
++    ) -> Option<ServerDebug> {
+         let server = self.server_debug(
+             paths.iter().any(|p| SERVER_ENTRIES.contains(p)),
+             paths.contains(&"chunk_load_status"),
+         );
+-        for path in paths {
++        for &path in paths {
+             match path {
+                 "biome" => self.debug_biome_line(d),
+                 "chunk_render_stats" => self.debug_chunk_render_line(d),
+@@ -297,14 +318,7 @@ impl Game<'_> {
+                 _ => {}
+             }
+         }
+-        // A native mod's entries come after vanilla's, in registration order.
+-        for (group, lines) in debug_entries::mod_lines(
+-            debug_entries::registered(),
+-            |id| self.debug_entries.enabled(id, self.debug, reduced),
+-            |id, lines| self.native_debug_entry_lines(id, lines),
+-        ) {
+-            d.lines(debug_entries::screen_group(group), lines);
+-        }
++        server
+     }
+ 
+     /// The camera's feet (`Entity.blockPosition`).
+diff --git a/crates/horizon-client/src/game/interface/debug_lines/classic.rs b/crates/horizon-client/src/game/interface/debug_lines/classic.rs
+new file mode 100644
+index 0000000..230c7cc
+--- /dev/null
++++ b/crates/horizon-client/src/game/interface/debug_lines/classic.rs
+@@ -0,0 +1,292 @@
++//! The F3 screen as it was before 1.21.9: two columns of plain lines, always the same ones.
++use super::{Game, ServerDebug};
++use horizon_client::{
++    debug_layout::{Displayer, Group},
++    text::{Style, Text},
++};
++use horizon_core::lux::older_than;
++
++/// The entries whose facts the lines are put together from.
++const ENTRIES: [&str; 17] = [
++    "biome",
++    "chunk_render_stats",
++    "chunk_source_stats",
++    "entity_render_stats",
++    "entity_spawn_counts",
++    "heightmap",
++    "light_levels",
++    "local_difficulty",
++    "looking_at_block_state",
++    "looking_at_block_tags",
++    "looking_at_entity",
++    "looking_at_fluid_state",
++    "looking_at_fluid_tags",
++    "memory",
++    "player_position",
++    "sound_mood",
++    "tps",
++];
++
++/// `NaturalSpawner`'s categories by their first letters. The third and the fourth came in 1.17.
++const CATEGORIES: [&str; 8] = ["M", "C", "A", "A", "U", "W", "W", "M"];
++
++impl Game<'_> {
++    /// The left column and the right one.
++    pub(in crate::game) fn classic_debug_lines(&self, framebuffer: [i32; 2]) -> [Vec<Text>; 2] {
++        let reduced = self.reduced_debug_info();
++        let mut d = Displayer::default();
++        let server = self.debug_lines_of(&mut d, framebuffer, &ENTRIES);
++        self.debug_system_lines(&mut d, framebuffer);
++        let mut left = self.classic_left(&d, server.as_ref(), reduced);
++        left.push(String::new());
++        let [profiler, charts, _] = self.debug_chart_lines();
++        left.extend([profiler, charts, "For help: press F3 + Q".to_owned()]);
++        let left = left.into_iter().map(Text::literal).collect();
++        [left, classic_right(&d, reduced)]
++    }
++
++    fn classic_left(
++        &self,
++        d: &Displayer,
++        server: Option<&ServerDebug>,
++        reduced: bool,
++    ) -> Vec<String> {
++        let name = horizon_core::lux::edition().name.as_str();
++        let of = |group: Group, fact: &str| d.value(group, fact).unwrap_or_default();
++        let mut lines = vec![format!("Minecraft {name} ({name}/vanilla)")];
++        lines.push(self.classic_fps());
++        let (ticks, packets) = (of(Group::Misc, "Server"), of(Group::Misc, "Packets"));
++        lines.push(match ticks.strip_prefix("Integrated @ ") {
++            Some(ticks) if older_than([1, 20, 3]) => {
++                let ms = ticks
++                    .split('/')
++                    .next()
++                    .and_then(|ms| ms.parse::<f64>().ok());
++                let ms = ms.unwrap_or_default().round();
++                format!("Integrated server @ {ms} ms ticks, {packets}")
++            }
++            Some(ticks) => format!("Integrated server @ {ticks}, {packets}"),
++            None => format!("{ticks} server, {packets}"),
++        });
++        let tight = |text: String| text.replace(" / ", "/");
++        let sections = tight(of(Group::ChunkRendering, "Chunk Sections"));
++        let distance = of(Group::ChunkRendering, "View Distance");
++        let queued = of(Group::ChunkRendering, "Queued");
++        lines.push(format!(
++            "C: {sections} (s) D: {distance}, pC: {queued:0>3}, pU: 00, aB: 00"
++        ));
++        let entities = tight(of(Group::Misc, "Entities"));
++        let simulation = match older_than([1, 18, 0]) {
++            true => String::new(),
++            false => format!(", SD: {}", of(Group::Misc, "Simulation Distance")),
++        };
++        lines.push(format!("E: {entities}, B: 0{simulation}"));
++        let known = self.debug_entity_count();
++        lines.push(format!("P: {}. T: {known}", self.particles.len()));
++        lines.extend(self.classic_chunk_sources(d, server));
++        let Some(feet @ [x, y, z]) = self.debug_feet() else {
++            return lines;
++        };
++        let inside = feet.map(|v| v & 15);
++        let [ix, iy, iz] = inside;
++        if reduced {
++            lines.push(String::new());
++            lines.push(format!("Chunk-relative: {ix} {iy} {iz}"));
++            return lines;
++        }
++        let forced = self.streaming.forced.len();
++        lines.push(format!("{} FC: {forced}", self.dim.id()));
++        lines.push(String::new());
++        lines.push(format!("XYZ: {}", of(Group::Position, "XYZ")));
++        let (cx, cy, cz) = (x >> 4, y >> 4, z >> 4);
++        if older_than([1, 18, 0]) {
++            lines.push(format!("Block: {x} {y} {z}"));
++            lines.push(format!("Chunk: {ix} {iy} {iz} in {cx} {cy} {cz}"));
++        } else {
++            lines.push(format!("Block: {x} {y} {z} [{ix} {iy} {iz}]"));
++            lines.push(format!("Chunk: {}", of(Group::Position, "Chunk")));
++        }
++        lines.push(format!("Facing: {}", of(Group::Position, "Facing")));
++        if !self.world.loaded(x, z) {
++            lines.push("Waiting for chunk...".to_owned());
++            return lines;
++        }
++        let light = of(Group::Misc, "Light");
++        lines.push(format!("Client Light: {light}"));
++        if older_than([1, 17, 0]) {
++            // The server keeps the same light here.
++            let parts = light.split_once(' ').map_or("(?? sky, ?? block)", |x| x.1);
++            lines.push(format!("Server Light: {parts}"));
++        }
++        self.classic_heights(&mut lines, server, [x, z]);
++        if let Some(biome) = d.value(Group::Position, "Biome") {
++            lines.push(format!("Biome: {biome}"));
++        }
++        if let Some(difficulty) = d.value(Group::Misc, "Local Difficulty") {
++            let day = self.world.day_time.div_euclid(24000);
++            lines.push(format!("Local Difficulty: {difficulty} (Day {day})"));
++        }
++        lines.push(match server.and_then(|s| s.spawn_counts) {
++            None => "SC: N/A".to_owned(),
++            Some((chunks, counts)) => {
++                let new = older_than([1, 17, 0]);
++                let counts = CATEGORIES.iter().zip(counts).enumerate();
++                let counts = counts.filter(|(at, _)| !new || !(3..5).contains(at));
++                let counts: Vec<String> = counts.map(|(_, (c, n))| format!("{c}: {n}")).collect();
++                format!("SC: {chunks}, {}", counts.join(", "))
++            }
++        });
++        let sounds = of(Group::Misc, "Sounds");
++        let sounds = sounds.replace(" static", "").replace(" streaming", "");
++        let mood = of(Group::Misc, "Mood");
++        let mood = mood
++            .trim_end_matches('%')
++            .parse::<f64>()
++            .unwrap_or_default();
++        lines.push(format!("Sounds: {sounds} (Mood {}%)", mood.round()));
++        lines
++    }
++
++    fn classic_fps(&self) -> String {
++        let s = &self.settings;
++        let synced = self.renderer.as_ref().is_some_and(|r| {
++            use wgpu::PresentMode::{Fifo, FifoRelaxed};
++            matches!(r.config.present_mode, Fifo | FifoRelaxed)
++        });
++        let limit = match s.max_fps {
++            260.. => "inf".to_owned(),
++            limit => limit.to_string(),
++        };
++        let vsync = if synced { " vsync" } else { "" };
++        let graphics = match s.improved_transparency {
++            true => "fabulous",
++            false => "fancy",
++        };
++        let clouds = match s.clouds.as_str() {
++            "false" => "",
++            "fast" => " fast-clouds",
++            _ => " fancy-clouds",
++        };
++        let (fps, blend) = (self.fps.round() as i32, s.biome_blend);
++        format!("{fps} fps T: {limit}{vsync} {graphics}{clouds} B: {blend}")
++    }
++
++    fn classic_chunk_sources(&self, d: &Displayer, server: Option<&ServerDebug>) -> Vec<String> {
++        // "529 loaded (625 max)" and "90 in 60 sections (529 ticking chunks)".
++        let numbers = |fact: &str| -> Vec<String> {
++            let text = d.value(Group::PerformanceImpactors, fact);
++            let text = text.unwrap_or_default();
++            let words = text.split(|c: char| !c.is_ascii_digit());
++            words.filter(|w| !w.is_empty()).map(str::to_owned).collect()
++        };
++        let mut lines = Vec::new();
++        let server = server.and_then(|s| s.chunks.as_ref());
++        if let [loaded, most] = numbers("Client Chunks").as_slice() {
++            lines.push(match older_than([1, 17, 0]) {
++                true => format!("Client Chunk Cache: {most}, {loaded}"),
++                false => {
++                    let entities = numbers("Client Entities").join(",");
++                    format!("Chunks[C] W: {most}, {loaded} E: {entities}")
++                }
++            });
++        }
++        if let Some((chunks, entities)) = server {
++            lines.push(match older_than([1, 17, 0]) {
++                true => format!("ServerChunkCache: {chunks}"),
++                false => format!("Chunks[S] W: {chunks} E: {entities}"),
++            });
++        }
++        lines
++    }
++
++    fn classic_heights(&self, lines: &mut Vec<String>, server: Option<&ServerDebug>, at: [i32; 2]) {
++        use super::HeightmapType::{MotionBlocking, WorldSurface};
++        let height = |kind| self.column_height(kind, at[0], at[1]) - 1;
++        let (surface, motion) = (height(WorldSurface), height(MotionBlocking));
++        lines.push(format!("CH S: {surface} M: {motion}"));
++        let heights = server.and_then(|s| s.heights);
++        lines.push(match heights.map(|heights| heights.map(|y| y - 1)) {
++            Some([s, o, m, ml]) => format!("SH S: {s} O: {o} M: {m} ML: {ml}"),
++            None => "SH S: ?? O: ?? M: ?? ML: ??".to_owned(),
++        });
++    }
++}
++
++fn classic_right(d: &Displayer, reduced: bool) -> Vec<Text> {
++    let bits = usize::BITS;
++    let mut lines = vec![Text::literal(format!("Rust: {bits}bit"))];
++    let memory = d.facts(Group::Memory);
++    for (name, (_, value)) in ["Mem", "Allocated"].iter().zip(&memory) {
++        let value = value.plain().replace("MiB", "MB");
++        lines.push(Text::literal(format!("{name}: {value}")));
++    }
++    for name in ["CPU", "Display"] {
++        if let Some(value) = d.value(Group::SystemSpecs, name) {
++            lines.push(Text::empty());
++            lines.push(Text::literal(format!("{name}: {value}")));
++        }
++    }
++    lines.extend(d.lines_of(Group::SystemSpecs).iter().map(Text::literal));
++    if reduced {
++        return lines;
++    }
++    let under = |text: String| {
++        let style = Style {
++            underlined: Some(true),
++            ..Style::default()
++        };
++        Text::styled(text, style)
++    };
++    for (group, name) in [
++        (Group::LookingAtBlock, "Targeted Block"),
++        (Group::LookingAtFluid, "Targeted Fluid"),
++        (Group::LookingAtEntity, "Targeted Entity"),
++    ] {
++        let facts = d.facts(group);
++        if facts.is_empty() {
++            continue;
++        }
++        lines.push(Text::empty());
++        for (at, (fact, value)) in facts.into_iter().enumerate() {
++            lines.push(match (at, group) {
++                (0, Group::LookingAtEntity) => under(name.to_owned()),
++                (0, _) => under(format!("{name}: {}", value.plain())),
++                (1, _) => Text::literal(value.plain()),
++                _ => Text::literal(format!("{fact}: ")).append(value),
++            });
++        }
++        lines.extend(d.lines_of(group).iter().map(Text::literal));
++    }
++    lines
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use horizon_client::debug_overlay;
++
++    #[test]
++    fn what_is_looked_at_is_underlined_and_named_as_before() {
++        let mut d = Displayer::default();
++        let block = Group::LookingAtBlock;
++        debug_overlay::state(
++            &mut d,
++            block,
++            [1, 2, 3],
++            "minecraft:stone_slab",
++            [("type", "top")],
++        );
++        d.lines(block, ["#minecraft:slabs".to_owned()]);
++        let lines = classic_right(&d, false);
++        let plain: Vec<String> = lines.iter().map(Text::plain).collect();
++        let wanted = [
++            "",
++            "Targeted Block: 1, 2, 3",
++            "minecraft:stone_slab",
++            "type: top",
++            "#minecraft:slabs",
++        ];
++        assert_eq!(plain[1..], wanted);
++        assert_eq!(classic_right(&d, true).len(), 1);
++    }
++}
+diff --git a/crates/horizon-client/src/title/create_world.rs b/crates/horizon-client/src/title/create_world.rs
+index 7739958..2d841b0 100644
+--- a/crates/horizon-client/src/title/create_world.rs
++++ b/crates/horizon-client/src/title/create_world.rs
+@@ -1073,7 +1073,7 @@ impl Title {
+         batch.text_styled(atlas, &title, x, 20.0, u32::MAX, true);
+         let (left, right) = columns(w);
+         let gray = crate::hud::rgba(160, 160, 160, 255);
+-        let mut say = |batch: &mut HudBatch, text: &Text, x: f32, y: f32| {
++        let say = |batch: &mut HudBatch, text: &Text, x: f32, y: f32| {
+             batch.text_styled(atlas, text, x, y, gray, true);
+         };
+         let key = |key: &str| Text::translate(key, &[]);

@@ -1,0 +1,431 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 12:59:05 +0000
+Subject: [PATCH 23/47] Before 1.19.4 a world is made on two pages, and before
+ 1.20.5 dirt lies behind the menus
+
+---
+ .../src/game/interface/screen_backgrounds.rs  |   4 +
+ crates/horizon-client/src/title.rs            |   5 +
+ .../horizon-client/src/title/create_world.rs  | 216 +++++++++++++++++-
+ crates/horizon-client/src/title/draw.rs       |   6 +-
+ crates/lux-versions/data/1.16/textures.json   |   6 +
+ crates/lux-versions/src/assets.rs             |  24 ++
+ 6 files changed, 252 insertions(+), 9 deletions(-)
+
+diff --git a/crates/horizon-client/src/game/interface/screen_backgrounds.rs b/crates/horizon-client/src/game/interface/screen_backgrounds.rs
+index 92c586b..b9eb369 100644
+--- a/crates/horizon-client/src/game/interface/screen_backgrounds.rs
++++ b/crates/horizon-client/src/game/interface/screen_backgrounds.rs
+@@ -114,6 +114,10 @@ impl Game<'_> {
+     /// `Screen.extractBlurredBackground` over the panorama or the world and
+     /// HUD, when `menuBackgroundBlurriness` is at least 1.
+     pub(super) fn menu_blur(&self) -> Option<f32> {
++        // Before that, dirt covered what is behind a menu, and nothing was blurred.
++        if horizon_core::lux::older_than([1, 20, 5]) {
++            return None;
++        }
+         let blurred = self.remote_loading()
+             || self.title.as_ref().is_some_and(|t| {
+                 matches!(self.screen, Screen::Options | Screen::Win)
+diff --git a/crates/horizon-client/src/title.rs b/crates/horizon-client/src/title.rs
+index 9fdebc9..cc8a64f 100644
+--- a/crates/horizon-client/src/title.rs
++++ b/crates/horizon-client/src/title.rs
+@@ -3827,6 +3827,11 @@ Would you like to enable the Narrator or visit the Accessibility Settings?",
+                     selected: options.data_packs.clone(),
+                 }
+             }
++            (Mode::Create { options, .. }, Some(create_world::MORE)) => {
++                let page = 1 - options.tab.min(1);
++                self.select_create_tab(page);
++                Action::None
++            }
+             (Mode::Create { .. }, Some(22)) => {
+                 self.cancel_create();
+                 Action::None
+diff --git a/crates/horizon-client/src/title/create_world.rs b/crates/horizon-client/src/title/create_world.rs
+index f88b8aa..7739958 100644
+--- a/crates/horizon-client/src/title/create_world.rs
++++ b/crates/horizon-client/src/title/create_world.rs
+@@ -426,6 +426,18 @@ fn fixed_biome(dir: &std::path::Path) -> Option<String> {
+     crate::save::text(generator.get("biome_source")?.get("biome"))
+ }
+ 
++/// Before 1.19.4 the screen had two pages, the world's name and its generation, and no tabs.
++fn has_pages() -> bool {
++    horizon_core::lux::older_than([1, 19, 4])
++}
++/// The button of the pages that goes to the other one.
++pub(super) const MORE: u8 = 32;
++/// The columns of the pages' buttons.
++fn columns(w: f32) -> (f32, f32) {
++    let middle = (w * 0.5).trunc();
++    (middle - 155.0, middle + 5.0)
++}
++
+ /// `Mth.roundToward`: up to a multiple of `step`.
+ fn round_toward(value: f32, step: f32) -> f32 {
+     (value / step).ceil() * step
+@@ -440,6 +452,9 @@ fn tabs(w: f32) -> (f32, f32) {
+ }
+ /// The tab under the pointer.
+ pub(super) fn tab_at(w: f32, (x, y): (f32, f32)) -> Option<usize> {
++    if has_pages() {
++        return None;
++    }
+     let (x0, width) = tabs(w);
+     ((0.0..TAB_BAR).contains(&y) && x >= x0)
+         .then_some(((x - x0) / width) as usize)
+@@ -478,6 +493,9 @@ pub(super) fn next_tab_index(
+     key: winit::keyboard::KeyCode,
+     shift: bool,
+ ) -> Option<usize> {
++    if has_pages() {
++        return None;
++    }
+     if let Some(digit) = numeric_key(key) {
+         return Some((i32::from(digit) - 1).rem_euclid(10) as usize);
+     }
+@@ -506,6 +524,10 @@ fn grid(w: f32, h: f32, tab: usize) -> (f32, f32) {
+ }
+ /// The text box of `tab`: 0 the name (Game tab), 1 the seed (World tab).
+ pub(super) fn field_rect(w: f32, h: f32, tab: usize) -> Option<(u8, [f32; 4])> {
++    if has_pages() {
++        let x = (w * 0.5).trunc() - 100.0;
++        return (tab < 2).then_some((tab as u8, [x, 60.0, 200.0, 20.0]));
++    }
+     let (gx, gy) = grid(w, h, tab);
+     match tab {
+         0 => Some((0, [gx + 1.0, gy + 13.0, 208.0, 20.0])),
+@@ -541,6 +563,95 @@ fn game_mode(creative: bool, hardcore: bool) -> &'static str {
+     }
+ }
+ 
++/// Whether the chosen preset has a screen of its own to change it.
++fn has_editor(o: &WorldOptions, editors_ready: bool) -> bool {
++    use crate::save::WorldPreset;
++    let own = matches!(
++        o.world_type,
++        WorldPreset::Flat | WorldPreset::SingleBiomeSurface
++    );
++    (editors_ready && super::preset_editors::editor(o.preset_id()).is_some())
++        || (o.custom_preset.is_none() && own)
++}
++
++/// The buttons of the open page, before 1.19.4.
++fn page_buttons(
++    w: f32,
++    h: f32,
++    creative: bool,
++    o: &WorldOptions,
++    editors_ready: bool,
++    b: &dyn Fn(f32, f32, f32, String, bool, u8) -> Button,
++) -> Vec<Button> {
++    let (left, right) = columns(w);
++    let b =
++        |x: f32, y: f32, label: String, enabled: bool, id: u8| b(x, y, 150.0, label, enabled, id);
++    let difficulty = format!("options.difficulty.{}", DIFFICULTIES[o.difficulty()]);
++    let mode = tr(game_mode(creative, o.hardcore));
++    let commands = on_off(o.commands(creative));
++    let mut buttons = if o.tab == 0 {
++        vec![
++            b(
++                left,
++                100.0,
++                labelled("selectWorld.gameMode", mode),
++                true,
++                20,
++            )
++            .identified("game-mode"),
++            b(
++                right,
++                100.0,
++                labelled("options.difficulty", tr(&difficulty)),
++                !o.hardcore,
++                23,
++            )
++            .identified("difficulty"),
++            b(
++                left,
++                151.0,
++                labelled("selectWorld.allowCommands", commands),
++                !o.hardcore,
++                24,
++            )
++            .identified("allow-cheats"),
++            b(right, 151.0, tr("selectWorld.dataPacks"), true, 31).identified("data-packs"),
++            b(left, 185.0, tr("selectWorld.gameRules"), true, 29).identified("game-rules"),
++        ]
++    } else {
++        // "World Type:" had its colon until 1.17.
++        let kind = tr("selectWorld.mapType");
++        let kind = match kind.ends_with(':') {
++            true => format!("{kind} {}", o.preset_label()),
++            false => labelled("selectWorld.mapType", o.preset_label()),
++        };
++        let structures = labelled("selectWorld.mapFeatures", on_off(o.structures));
++        let bonus = labelled("selectWorld.bonusItems", on_off(o.bonus_chest()));
++        let mut buttons = vec![
++            b(left, 100.0, structures, true, 27).identified("generate-structures"),
++            b(right, 100.0, kind, true, 25).identified("world-type"),
++            b(left, 151.0, bonus, !o.hardcore, 28).identified("bonus-chest"),
++        ];
++        if has_editor(o, editors_ready) {
++            let customize = tr("selectWorld.customizeType");
++            buttons.push(b(right, 120.0, customize, true, 26).identified("customize"));
++        }
++        buttons
++    };
++    let more = match o.tab {
++        0 => "selectWorld.moreWorldOptions",
++        _ => "gui.done",
++    };
++    buttons.extend([
++        b(right, 185.0, tr(more), true, MORE).identified("more-world-options"),
++        b(left, h - 28.0, tr("selectWorld.create"), true, 21).identified("create-new-world"),
++        b(right, h - 28.0, tr("gui.cancel"), true, 22)
++            .identified("cancel")
++            .does(crate::widgets::Action::Cancel),
++    ]);
++    buttons
++}
++
+ /// The open tab's buttons and the footer's.
+ pub(super) fn buttons(
+     w: f32,
+@@ -562,6 +673,9 @@ pub(super) fn buttons(
+         trailing: None,
+         action: None,
+     };
++    if has_pages() {
++        return page_buttons(w, h, creative, o, editors_ready, &b);
++    }
+     let (gx, gy) = grid(w, h, o.tab);
+     let mut buttons = match o.tab {
+         0 => vec![
+@@ -617,13 +731,7 @@ pub(super) fn buttons(
+                 gy,
+                 150.0,
+                 tr("selectWorld.customizeType"),
+-                (editors_ready && super::preset_editors::editor(o.preset_id()).is_some())
+-                    || (o.custom_preset.is_none()
+-                        && matches!(
+-                            o.world_type,
+-                            crate::save::WorldPreset::Flat
+-                                | crate::save::WorldPreset::SingleBiomeSurface
+-                        )),
++                has_editor(o, editors_ready),
+                 26,
+             )
+             .identified("customize"),
+@@ -747,6 +855,8 @@ pub(super) fn button_narration(
+                 n
+             }
+         }
++        27 if has_pages() => cycle(on_off(!o.structures)).hint(tr("selectWorld.mapFeatures.info")),
++        28 if has_pages() => cycle(on_off(!o.bonus_chest())),
+         27 => switch(
+             "selectWorld.mapFeatures",
+             Some("selectWorld.mapFeatures.info"),
+@@ -775,9 +885,22 @@ impl Title {
+         seed: &str,
+         focus: u8,
+         o: &WorldOptions,
++        creative: bool,
+         phases: &mut dyn FnMut(crate::screen_draw::RenderPhase, &mut HudBatch),
+     ) {
+         let (w, h) = (batch.width.ceil(), batch.height.ceil());
++        if has_pages() {
++            return self.draw_page(
++                atlas,
++                batch,
++                cursor,
++                (name, seed),
++                focus,
++                o,
++                creative,
++                phases,
++            );
++        }
+         // extractMenuBackground: the tab header strip, the menu background under it.
+         ui::tiled(
+             batch,
+@@ -928,6 +1051,81 @@ impl Title {
+             u32::MAX,
+         );
+     }
++    /// The open page, before 1.19.4: its box and the words around the buttons.
++    fn draw_page(
++        &self,
++        atlas: &HudAtlas,
++        batch: &mut HudBatch,
++        cursor: (f32, f32),
++        (name, seed): (&str, &str),
++        focus: u8,
++        o: &WorldOptions,
++        creative: bool,
++        phases: &mut dyn FnMut(crate::screen_draw::RenderPhase, &mut HudBatch),
++    ) {
++        let (w, h) = (batch.width.ceil(), batch.height.ceil());
++        ui::menu_background(batch, atlas, 0.0, 0.0, w, h, false);
++        phases(crate::screen_draw::RenderPhase::Background, batch);
++        let middle = (w * 0.5).trunc();
++        let title = Text::translate("selectWorld.create", &[]);
++        let width = atlas.font.width_text(&title).floor();
++        let x = middle - (width * 0.5).floor();
++        batch.text_styled(atlas, &title, x, 20.0, u32::MAX, true);
++        let (left, right) = columns(w);
++        let gray = crate::hud::rgba(160, 160, 160, 255);
++        let mut say = |batch: &mut HudBatch, text: &Text, x: f32, y: f32| {
++            batch.text_styled(atlas, text, x, y, gray, true);
++        };
++        let key = |key: &str| Text::translate(key, &[]);
++        let edge = middle - 100.0;
++        if o.tab == 0 {
++            say(batch, &key("selectWorld.enterName"), edge, 47.0);
++            let folder = format!(
++                "{} {}",
++                tr("selectWorld.resultFolder"),
++                self.target_folder(name)
++            );
++            say(batch, &Text::literal(folder), edge, 85.0);
++            let mode = game_mode(creative, o.hardcore);
++            say(batch, &key(&format!("{mode}.line1")), left + 5.0, 122.0);
++            say(batch, &key(&format!("{mode}.line2")), left + 5.0, 134.0);
++            say(
++                batch,
++                &key("selectWorld.allowCommands.info"),
++                left + 5.0,
++                172.0,
++            );
++        } else {
++            say(batch, &key("selectWorld.enterSeed"), edge, 47.0);
++            say(batch, &key("selectWorld.seedInfo"), edge, 85.0);
++            say(
++                batch,
++                &key("selectWorld.mapFeatures.info"),
++                left + 5.0,
++                122.0,
++            );
++            if o.custom_preset.is_none() && o.world_type == crate::save::WorldPreset::Amplified {
++                let info = key("generator.minecraft.amplified.info");
++                for (line, text) in atlas.font.split(&info, 150.0).iter().enumerate() {
++                    say(batch, text, right + 2.0, 122.0 + 9.0 * line as f32);
++                }
++            }
++        }
++        let field = match o.tab {
++            0 => (super::WORLD_NAME, name, 32),
++            _ => (super::WORLD_SEED, seed, 32),
++        };
++        let focused = usize::from(focus) == o.tab;
++        self.create_field(
++            atlas,
++            batch,
++            cursor,
++            field,
++            [edge, 60.0, 200.0],
++            focused,
++            None,
++        );
++    }
+     /// An EditBox; `hint` shows while it is empty and unfocused.
+     fn create_field(
+         &self,
+@@ -982,6 +1180,10 @@ impl Title {
+         creative: bool,
+         o: &WorldOptions,
+     ) {
++        // The pages say it all beside their buttons.
++        if has_pages() {
++            return;
++        }
+         let (w, h) = (batch.width.ceil(), batch.height.ceil());
+         let (gx, gy) = grid(w, h, o.tab);
+         let over = |x: f32, y: f32, width: f32| ui::hovered(cursor, x, y, width, 20.0);
+diff --git a/crates/horizon-client/src/title/draw.rs b/crates/horizon-client/src/title/draw.rs
+index 0abe4e9..3af9aa9 100644
+--- a/crates/horizon-client/src/title/draw.rs
++++ b/crates/horizon-client/src/title/draw.rs
+@@ -639,8 +639,10 @@ impl Title {
+                 seed,
+                 focus,
+                 options,
+-                ..
+-            } => self.draw_create(atlas, batch, cursor, name, seed, *focus, options, phases),
++                creative,
++            } => self.draw_create(
++                atlas, batch, cursor, name, seed, *focus, options, *creative, phases,
++            ),
+             Mode::CreateFlat { flat, .. } => {
+                 flat::draw(self, atlas, items, batch, cursor, flat, phases)
+             }
+diff --git a/crates/lux-versions/data/1.16/textures.json b/crates/lux-versions/data/1.16/textures.json
+index c751fb5..169f57c 100644
+--- a/crates/lux-versions/data/1.16/textures.json
++++ b/crates/lux-versions/data/1.16/textures.json
+@@ -1,6 +1,12 @@
+ [
+ ["gui/title/minecraft", "gui/title/minecraft", "reshaped"],
+ ["gui/title/edition", "gui/title/edition", "reshaped"],
++["gui/menu_background", "gui/options_background", "shade 64"],
++["gui/menu_list_background", "gui/options_background", "shade 32"],
++["gui/inworld_menu_list_background", "gui/options_background", "shade 32"],
++["gui/inworld_menu_background", "gui/options_background", "veil"],
++["gui/*_separator", "gui/options_background", "clear"],
++["gui/tab_header_background", "gui/options_background", "shade 0"],
+ ["block/short_grass", "block/grass"],
+ ["block/dirt_path_side", "block/grass_path_side"],
+ ["block/dirt_path_top", "block/grass_path_top"],
+diff --git a/crates/lux-versions/src/assets.rs b/crates/lux-versions/src/assets.rs
+index f6ac1ea..9f6eceb 100644
+--- a/crates/lux-versions/src/assets.rs
++++ b/crates/lux-versions/src/assets.rs
+@@ -149,8 +149,11 @@ fn textures(edition: &Edition, old: &mut Old, output: &Output) -> Result<(), Str
+         // A name of its own first: `horse_armor_*` before the same place.
+         let mut source = None;
+         for rename in &renames {
++            // What it had nothing like only stands in where it has no such texture.
++            let stands_in = rename.change.as_deref() == Some("clear") && old.has(&file(&name));
+             if let Some(its) = rename.name(&name)
+                 && old.has(&file(&its))
++                && !stands_in
+             {
+                 source = Some((file(&its), rename.change.as_deref()));
+                 break;
+@@ -167,6 +170,13 @@ fn textures(edition: &Edition, old: &mut Old, output: &Output) -> Result<(), Str
+     Ok(())
+ }
+ 
++/// As large as `texture`, in one color.
++fn flat(texture: &[u8], color: [u8; 4]) -> Result<Vec<u8>, String> {
++    let mut image = Image::read(texture)?;
++    image.pixels = color.repeat(image.width * image.height);
++    image.write()
++}
++
+ fn texture(
+     old: &mut Old,
+     output: &Output,
+@@ -189,6 +199,20 @@ fn texture(
+         }
+         // Drawn another way in that version, by a rule of the engine's.
+         Some("reshaped") => {}
++        // Over a world its menus only darkened it, from C0101010 down to D0101010.
++        Some("veil") => png = flat(&output.read(ours)?, [16, 16, 16, 200])?,
++        Some("clear") => png = flat(&output.read(ours)?, [0; 4])?,
++        Some(change) if change.starts_with("shade ") => {
++            let shade = change[6..].parse::<u16>().map_err(|e| e.to_string())?;
++            let mut image = Image::read(&png)?;
++            for (at, value) in image.pixels.iter_mut().enumerate() {
++                *value = match at % 4 {
++                    3 => 255,
++                    _ => (u16::from(*value) * shade / 255) as u8,
++                };
++            }
++            png = image.write()?;
++        }
+         Some(change) => return Err(format!("{change} is not a change to a texture")),
+     }
+     let (its_meta, our_meta) = (format!("{its}.mcmeta"), format!("{ours}.mcmeta"));

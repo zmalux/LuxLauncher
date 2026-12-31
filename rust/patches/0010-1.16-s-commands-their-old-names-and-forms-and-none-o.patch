@@ -1,0 +1,712 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 04:45:52 +0000
+Subject: [PATCH 10/47] 1.16's commands: their old names and forms, and none of
+ the later ones
+
+---
+ crates/horizon-client-core/src/gamerules.rs   |   6 +-
+ crates/horizon-client-core/src/lib.rs         |   1 +
+ crates/horizon-client-core/src/old_rules.rs   | 254 ++++++++++++++++++
+ crates/horizon-client-render/src/lib.rs       |   2 +-
+ crates/horizon-client/src/client_lib.rs       |   2 +-
+ .../src/game/administration/commands/items.rs |   5 +-
+ .../src/game/administration/commands/mod.rs   |  14 +-
+ .../horizon-client/src/game_rules_screen.rs   |   3 +
+ crates/horizon-command/src/lib.rs             |   1 +
+ crates/horizon-command/src/old_tree.rs        | 195 ++++++++++++++
+ crates/horizon-command/src/vanilla.rs         |  24 +-
+ .../horizon-gameplay/src/commands/gamerule.rs |  15 +-
+ 12 files changed, 505 insertions(+), 17 deletions(-)
+ create mode 100644 crates/horizon-client-core/src/old_rules.rs
+ create mode 100644 crates/horizon-command/src/old_tree.rs
+
+diff --git a/crates/horizon-client-core/src/gamerules.rs b/crates/horizon-client-core/src/gamerules.rs
+index 266039a..073189f 100644
+--- a/crates/horizon-client-core/src/gamerules.rs
++++ b/crates/horizon-client-core/src/gamerules.rs
+@@ -53,7 +53,11 @@ impl From<&VanillaRule> for Rule {
+         Self {
+             name: format!("minecraft:{}", rule.name),
+             category: format!("minecraft:{}", rule.category),
+-            default: rule.default,
++            // The bar came in 1.21.6.
++            default: match rule.name {
++                "locator_bar" => Value::Bool(crate::old_rules::has(rule.name)),
++                _ => rule.default,
++            },
+             min: rule.min,
+             max: rule.max,
+         }
+diff --git a/crates/horizon-client-core/src/lib.rs b/crates/horizon-client-core/src/lib.rs
+index 36004e2..3fe512d 100644
+--- a/crates/horizon-client-core/src/lib.rs
++++ b/crates/horizon-client-core/src/lib.rs
+@@ -17,6 +17,7 @@ pub mod key_display;
+ pub mod lang;
+ pub mod nbt_path;
+ pub mod nbt_value;
++pub mod old_rules;
+ pub mod particle_type;
+ /// `BuiltInRegistries.DATA_COMPONENT_TYPE` names (26.3), re-exported for the
+ /// component-patch codec checks below the gameplay layer.
+diff --git a/crates/horizon-client-core/src/old_rules.rs b/crates/horizon-client-core/src/old_rules.rs
+new file mode 100644
+index 0000000..1a07f57
+--- /dev/null
++++ b/crates/horizon-client-core/src/old_rules.rs
+@@ -0,0 +1,254 @@
++//! The game rules as editions before 1.21.11 knew them: the ones each had, and their names, which
++//! were camelCase and sometimes said the opposite.
++use crate::gamerules::Value;
++use horizon_core::lux::older_than;
++
++/// How an old rule's value says the new one's.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum How {
++    Same,
++    /// `disableRaids`: on is off.
++    Not,
++    /// `doFireTick`: fire spreads, within the radius it has now, or it doesn't.
++    Spreads,
++}
++use How::{Not, Same, Spreads};
++
++const FIRST: [u32; 3] = [0, 0, 0];
++/// The rule now, its old name, how the values compare, and the version it came in, when that is
++/// after 1.16.5.
++const RULES: &[(&str, &str, How, [u32; 3])] = &[
++    ("advance_time", "doDaylightCycle", Same, FIRST),
++    ("advance_weather", "doWeatherCycle", Same, FIRST),
++    (
++        "allow_entering_nether_using_portals",
++        "allowEnteringNetherUsingPortals",
++        Same,
++        [1, 21, 9],
++    ),
++    ("block_drops", "doTileDrops", Same, FIRST),
++    (
++        "block_explosion_drop_decay",
++        "blockExplosionDropDecay",
++        Same,
++        [1, 19, 3],
++    ),
++    (
++        "command_blocks_work",
++        "enableCommandBlocks",
++        Same,
++        [1, 21, 9],
++    ),
++    ("command_block_output", "commandBlockOutput", Same, FIRST),
++    ("drowning_damage", "drowningDamage", Same, FIRST),
++    (
++        "elytra_movement_check",
++        "disableElytraMovementCheck",
++        Not,
++        FIRST,
++    ),
++    (
++        "ender_pearls_vanish_on_death",
++        "enderPearlsVanishOnDeath",
++        Same,
++        [1, 20, 2],
++    ),
++    ("entity_drops", "doEntityDrops", Same, FIRST),
++    ("fall_damage", "fallDamage", Same, FIRST),
++    ("fire_damage", "fireDamage", Same, FIRST),
++    (
++        "fire_spread_radius_around_player",
++        "doFireTick",
++        Spreads,
++        FIRST,
++    ),
++    ("forgive_dead_players", "forgiveDeadPlayers", Same, FIRST),
++    ("freeze_damage", "freezeDamage", Same, [1, 17, 0]),
++    ("global_sound_events", "globalSoundEvents", Same, [1, 19, 3]),
++    ("immediate_respawn", "doImmediateRespawn", Same, FIRST),
++    ("keep_inventory", "keepInventory", Same, FIRST),
++    (
++        "lava_source_conversion",
++        "lavaSourceConversion",
++        Same,
++        [1, 19, 3],
++    ),
++    ("limited_crafting", "doLimitedCrafting", Same, FIRST),
++    ("locator_bar", "locatorBar", Same, [1, 21, 6]),
++    ("log_admin_commands", "logAdminCommands", Same, FIRST),
++    (
++        "max_block_modifications",
++        "commandModificationBlockLimit",
++        Same,
++        [1, 19, 4],
++    ),
++    ("max_command_forks", "maxCommandForkCount", Same, [1, 20, 3]),
++    (
++        "max_command_sequence_length",
++        "maxCommandChainLength",
++        Same,
++        FIRST,
++    ),
++    ("max_entity_cramming", "maxEntityCramming", Same, FIRST),
++    ("max_minecart_speed", "minecartMaxSpeed", Same, [1, 21, 2]),
++    (
++        "max_snow_accumulation_height",
++        "snowAccumulationHeight",
++        Same,
++        [1, 19, 3],
++    ),
++    ("mob_drops", "doMobLoot", Same, FIRST),
++    (
++        "mob_explosion_drop_decay",
++        "mobExplosionDropDecay",
++        Same,
++        [1, 19, 3],
++    ),
++    ("mob_griefing", "mobGriefing", Same, FIRST),
++    (
++        "natural_health_regeneration",
++        "naturalRegeneration",
++        Same,
++        FIRST,
++    ),
++    (
++        "player_movement_check",
++        "disablePlayerMovementCheck",
++        Not,
++        [1, 21, 2],
++    ),
++    (
++        "players_nether_portal_creative_delay",
++        "playersNetherPortalCreativeDelay",
++        Same,
++        [1, 20, 3],
++    ),
++    (
++        "players_nether_portal_default_delay",
++        "playersNetherPortalDefaultDelay",
++        Same,
++        [1, 20, 3],
++    ),
++    (
++        "players_sleeping_percentage",
++        "playersSleepingPercentage",
++        Same,
++        [1, 17, 0],
++    ),
++    (
++        "projectiles_can_break_blocks",
++        "projectilesCanBreakBlocks",
++        Same,
++        [1, 20, 3],
++    ),
++    ("pvp", "pvp", Same, [1, 21, 9]),
++    ("raids", "disableRaids", Not, FIRST),
++    ("random_tick_speed", "randomTickSpeed", Same, FIRST),
++    ("reduced_debug_info", "reducedDebugInfo", Same, FIRST),
++    ("respawn_radius", "spawnRadius", Same, FIRST),
++    ("send_command_feedback", "sendCommandFeedback", Same, FIRST),
++    (
++        "show_advancement_messages",
++        "announceAdvancements",
++        Same,
++        FIRST,
++    ),
++    ("show_death_messages", "showDeathMessages", Same, FIRST),
++    ("spawn_mobs", "doMobSpawning", Same, FIRST),
++    ("spawn_monsters", "spawnMonsters", Same, [1, 21, 9]),
++    ("spawn_patrols", "doPatrolSpawning", Same, FIRST),
++    ("spawn_phantoms", "doInsomnia", Same, FIRST),
++    ("spawn_wandering_traders", "doTraderSpawning", Same, FIRST),
++    ("spawn_wardens", "doWardenSpawning", Same, [1, 19, 0]),
++    (
++        "spawner_blocks_work",
++        "spawnerBlocksEnabled",
++        Same,
++        [1, 21, 9],
++    ),
++    (
++        "spectators_generate_chunks",
++        "spectatorsGenerateChunks",
++        Same,
++        FIRST,
++    ),
++    ("spread_vines", "doVinesSpread", Same, [1, 19, 4]),
++    ("tnt_explodes", "tntExplodes", Same, [1, 21, 5]),
++    (
++        "tnt_explosion_drop_decay",
++        "tntExplosionDropDecay",
++        Same,
++        [1, 19, 3],
++    ),
++    ("universal_anger", "universalAnger", Same, FIRST),
++    (
++        "water_source_conversion",
++        "waterSourceConversion",
++        Same,
++        [1, 19, 3],
++    ),
++];
++
++/// Whether the edition being played has the rule `name` (`minecraft:raids`). A mod's always is.
++pub fn has(name: &str) -> bool {
++    let bare = name.strip_prefix("minecraft:").unwrap_or(name);
++    let rule = RULES.iter().find(|rule| rule.0 == bare);
++    rule.is_none_or(|rule| !older_than(rule.3))
++}
++
++/// The name the edition being played gives the rule `name`, when it isn't today's.
++pub fn old_name(name: &str) -> Option<(&'static str, How)> {
++    let bare = name.strip_prefix("minecraft:").unwrap_or(name);
++    let rule = RULES.iter().find(|rule| rule.0 == bare);
++    rule.filter(|_| older_than([1, 21, 11]))
++        .map(|rule| (rule.1, rule.2))
++}
++
++/// The rule an old name stands for, today's name with its namespace.
++pub fn by_old_name(old: &str) -> Option<(String, How)> {
++    let rule = RULES.iter().find(|rule| rule.1 == old);
++    rule.filter(|_| older_than([1, 21, 11]))
++        .map(|rule| (format!("minecraft:{}", rule.0), rule.2))
++}
++
++impl How {
++    /// Today's value as the old rule says it.
++    pub fn old(self, value: Value) -> Value {
++        match (self, value) {
++            (Not, Value::Bool(on)) => Value::Bool(!on),
++            (Spreads, Value::Int(radius)) => Value::Bool(radius != 0),
++            (_, value) => value,
++        }
++    }
++    /// The old rule's value as today's.
++    pub fn new(self, value: Value) -> Value {
++        match (self, value) {
++            (Not, Value::Bool(on)) => Value::Bool(!on),
++            (Spreads, Value::Bool(on)) => Value::Int(if on { 128 } else { 0 }),
++            (_, value) => value,
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn every_rule_has_an_old_name_that_leads_back_to_it() {
++        for rule in crate::gamerules::RuleRegistry::vanilla().available_rules(true) {
++            let bare = rule.name.strip_prefix("minecraft:").unwrap();
++            assert!(RULES.iter().any(|old| old.0 == bare), "{bare}");
++        }
++        for (i, rule) in RULES.iter().enumerate() {
++            assert!(
++                RULES[..i]
++                    .iter()
++                    .all(|other| other.0 != rule.0 && other.1 != rule.1)
++            );
++        }
++        assert_eq!(Not.new(Not.old(Value::Bool(true))), Value::Bool(true));
++        assert_eq!(Spreads.new(Spreads.old(Value::Int(128))), Value::Int(128));
++        assert_eq!(Spreads.new(Value::Bool(false)), Value::Int(0));
++    }
++}
+diff --git a/crates/horizon-client-render/src/lib.rs b/crates/horizon-client-render/src/lib.rs
+index 0299317..94cec9c 100644
+--- a/crates/horizon-client-render/src/lib.rs
++++ b/crates/horizon-client-render/src/lib.rs
+@@ -188,7 +188,7 @@ pub use horizon_client_core::block_entity_types;
+ pub use horizon_client_core::bossbar;
+ pub use horizon_client_core::component;
+ pub use horizon_client_core::fastutil_order;
+-pub use horizon_client_core::gamerules;
++pub use horizon_client_core::{gamerules, old_rules};
+ pub use horizon_client_core::lang;
+ pub use horizon_client_core::nbt_path;
+ pub use horizon_client_core::scoreboard;
+diff --git a/crates/horizon-client/src/client_lib.rs b/crates/horizon-client/src/client_lib.rs
+index 177f2c4..5f702da 100644
+--- a/crates/horizon-client/src/client_lib.rs
++++ b/crates/horizon-client/src/client_lib.rs
+@@ -229,7 +229,7 @@ pub use horizon_client_core::bossbar;
+ pub use horizon_client_core::component;
+ pub use horizon_client_core::component_codec;
+ pub use horizon_client_core::fastutil_order;
+-pub use horizon_client_core::gamerules;
++pub use horizon_client_core::{gamerules, old_rules};
+ pub use horizon_client_core::lang;
+ pub use horizon_client_core::nbt_path;
+ pub use horizon_client_core::scoreboard;
+diff --git a/crates/horizon-client/src/game/administration/commands/items.rs b/crates/horizon-client/src/game/administration/commands/items.rs
+index 21e9b96..b135700 100644
+--- a/crates/horizon-client/src/game/administration/commands/items.rs
++++ b/crates/horizon-client/src/game/administration/commands/items.rs
+@@ -1987,13 +1987,14 @@ impl Game<'_> {
+             .iter()
+             .find(|l| matches!(l.as_str(), "replace" | "fill" | "override"))
+             .cloned()
+-            .unwrap_or_default();
++            // `/replaceitem`, before 1.17.
++            .unwrap_or_else(|| "replace".to_owned());
+         let targets = self.owner_of(ctx, "target", true)?;
+         let Some(Arg::Str(slot_name)) = ctx.get("slots").cloned() else {
+             return Ok(0);
+         };
+         // The items to place.
+-        let (items, known): (Vec<Option<ItemStack>>, Option<ItemStack>) = if ctx.has("with") {
++        let (items, known): (Vec<Option<ItemStack>>, Option<ItemStack>) = if ctx.has("with") || ctx.has("replaceitem") {
+             let stack = self.item_from_input(ctx)?;
+             (vec![stack.clone()], stack)
+         } else {
+diff --git a/crates/horizon-client/src/game/administration/commands/mod.rs b/crates/horizon-client/src/game/administration/commands/mod.rs
+index 531619f..0083cda 100644
+--- a/crates/horizon-client/src/game/administration/commands/mod.rs
++++ b/crates/horizon-client/src/game/administration/commands/mod.rs
+@@ -4061,8 +4061,14 @@ impl Game<'_> {
+             ));
+             return Ok(distance);
+         }
+-        let Some(Arg::Resource(s)) = ctx.get("structure").cloned() else {
+-            return Ok(0);
++        // Before 1.19 the structures were words of the command.
++        let old = horizon_client::command::old_tree::LOCATED
++            .iter()
++            .find(|(name, _)| ctx.get("structure").is_none() && ctx.has(name));
++        let s = match (old, ctx.get("structure")) {
++            (Some((_, structure)), _) => (*structure).to_owned(),
++            (None, Some(Arg::Resource(structure))) => structure.clone(),
++            _ => return Ok(0),
+         };
+         if !self.structure_exists(&s) {
+             return Err(CommandError::new(Text::tr(
+@@ -4082,7 +4088,9 @@ impl Game<'_> {
+         let link = Text::teleport_link(p[0], None, p[2]);
+         let (dx, dz) = (f64::from(p[0] - from[0]), f64::from(p[2] - from[2]));
+         let distance = (dx * dx + dz * dz).sqrt().floor() as i32;
+-        let shown = if s.starts_with('#') {
++        let shown = if let Some((old, _)) = old {
++            (*old).to_owned()
++        } else if s.starts_with('#') {
+             format!("{s} ({name})")
+         } else {
+             name
+diff --git a/crates/horizon-client/src/game_rules_screen.rs b/crates/horizon-client/src/game_rules_screen.rs
+index 9f088df..e1626a7 100644
+--- a/crates/horizon-client/src/game_rules_screen.rs
++++ b/crates/horizon-client/src/game_rules_screen.rs
+@@ -209,6 +209,9 @@ impl RulesScreen {
+         let has = |s: &str| s.to_lowercase().contains(&filter);
+         let mut categories: Vec<(&str, Vec<&Rule>)> = Vec::new();
+         for r in self.values.available_rules() {
++            if !crate::old_rules::has(&r.name) {
++                continue;
++            }
+             let key = name_key(r);
+             let description = format!("{key}.description");
+             let matches = has(&r.name)
+diff --git a/crates/horizon-command/src/lib.rs b/crates/horizon-command/src/lib.rs
+index 96e26a8..9787ee9 100644
+--- a/crates/horizon-command/src/lib.rs
++++ b/crates/horizon-command/src/lib.rs
+@@ -13,6 +13,7 @@ pub mod codec;
+ pub mod component;
+ pub mod item;
+ pub mod network;
++pub mod old_tree;
+ pub mod packrat;
+ pub mod selector;
+ pub mod snbt;
+diff --git a/crates/horizon-command/src/old_tree.rs b/crates/horizon-command/src/old_tree.rs
+new file mode 100644
+index 0000000..360a8a7
+--- /dev/null
++++ b/crates/horizon-command/src/old_tree.rs
+@@ -0,0 +1,195 @@
++//! The command tree as older editions had it: without the commands that came later, and with the
++//! ones that had another form then.
++use super::{Dispatcher, args::ArgType};
++use crate::vanilla::{ENTITIES, GAMEMASTERS};
++use horizon_core::lux::older_than;
++
++/// What came after 1.16.5, by its path in the tree, and when.
++const CAME: &[(&str, [u32; 3])] = &[
++    ("item", [1, 17, 0]),
++    ("perf", [1, 17, 0]),
++    ("debug function", [1, 17, 0]),
++    ("jfr", [1, 18, 0]),
++    ("place", [1, 19, 0]),
++    ("fillbiome", [1, 19, 3]),
++    ("publish allowCommands", [1, 19, 3]),
++    ("damage", [1, 19, 4]),
++    ("ride", [1, 19, 4]),
++    ("clone from", [1, 19, 4]),
++    ("clone begin end to", [1, 19, 4]),
++    ("effect give targets effect infinite", [1, 19, 4]),
++    ("execute on", [1, 19, 4]),
++    ("execute positioned over", [1, 19, 4]),
++    ("execute summon", [1, 19, 4]),
++    ("execute if biome", [1, 19, 3]),
++    ("execute unless biome", [1, 19, 3]),
++    ("execute if dimension", [1, 19, 4]),
++    ("execute unless dimension", [1, 19, 4]),
++    ("execute if loaded", [1, 19, 4]),
++    ("execute unless loaded", [1, 19, 4]),
++    ("return", [1, 20, 0]),
++    ("random", [1, 20, 2]),
++    ("function name arguments", [1, 20, 2]),
++    ("function name with", [1, 20, 2]),
++    ("tick", [1, 20, 3]),
++    ("scoreboard players display", [1, 20, 3]),
++    (
++        "scoreboard objectives modify objective displayautoupdate",
++        [1, 20, 3],
++    ),
++    (
++        "scoreboard objectives modify objective numberformat",
++        [1, 20, 3],
++    ),
++    ("execute if function", [1, 20, 3]),
++    ("execute unless function", [1, 20, 3]),
++    ("transfer", [1, 20, 5]),
++    ("execute if items", [1, 20, 5]),
++    ("execute unless items", [1, 20, 5]),
++    ("attribute target attribute base reset", [1, 21, 2]),
++    ("rotate", [1, 21, 2]),
++    ("test", [1, 21, 5]),
++    ("clone begin end destination strict", [1, 21, 5]),
++    ("fill from to block strict", [1, 21, 5]),
++    ("setblock pos block strict", [1, 21, 5]),
++    ("dialog", [1, 21, 6]),
++    ("version", [1, 21, 6]),
++    ("waypoint", [1, 21, 6]),
++    ("datapack create", [1, 21, 6]),
++    ("playsound sound ui", [1, 21, 6]),
++    ("stopsound targets ui", [1, 21, 6]),
++    ("fetchprofile", [1, 21, 9]),
++    ("stopwatch", [1, 21, 11]),
++    ("execute if stopwatch", [1, 21, 11]),
++    ("execute unless stopwatch", [1, 21, 11]),
++    ("time of", [26, 1, 0]),
++    ("time pause", [26, 1, 0]),
++    ("time rate", [26, 1, 0]),
++    ("time resume", [26, 1, 0]),
++    ("compute", [26, 1, 0]),
++    ("posteffect", [26, 1, 0]),
++    ("swing", [26, 1, 0]),
++    ("unpublish", [26, 1, 0]),
++    ("execute if slots", [26, 1, 0]),
++    ("execute unless slots", [26, 1, 0]),
++];
++
++/// What `/locate` took before 1.19, and what it finds: a structure, or the ones of a tag.
++pub const LOCATED: &[(&str, &str)] = &[
++    ("bastion_remnant", "minecraft:bastion_remnant"),
++    ("buried_treasure", "minecraft:buried_treasure"),
++    ("desert_pyramid", "minecraft:desert_pyramid"),
++    ("endcity", "minecraft:end_city"),
++    ("fortress", "minecraft:fortress"),
++    ("igloo", "minecraft:igloo"),
++    ("jungle_pyramid", "minecraft:jungle_pyramid"),
++    ("mansion", "minecraft:mansion"),
++    ("mineshaft", "#minecraft:mineshaft"),
++    ("monument", "minecraft:monument"),
++    ("nether_fossil", "minecraft:nether_fossil"),
++    ("ocean_ruin", "#minecraft:ocean_ruin"),
++    ("pillager_outpost", "minecraft:pillager_outpost"),
++    ("ruined_portal", "#minecraft:ruined_portal"),
++    ("shipwreck", "#minecraft:shipwreck"),
++    ("stronghold", "minecraft:stronghold"),
++    ("swamp_hut", "minecraft:swamp_hut"),
++    ("village", "#minecraft:village"),
++];
++
++/// Gives `d` the shape it had in the edition being played.
++pub fn apply(d: &mut Dispatcher) {
++    if older_than([1, 17, 0]) {
++        replaceitem(d);
++    }
++    if older_than([1, 19, 0]) {
++        locate(d);
++    }
++    for (path, _) in CAME.iter().filter(|came| older_than(came.1)) {
++        remove(d, path);
++    }
++}
++
++fn remove(d: &mut Dispatcher, path: &str) {
++    let mut words = path.split(' ').peekable();
++    let mut node = 0;
++    while let Some(word) = words.next() {
++        let named = |&&child: &&usize| d.nodes[child].name() == word;
++        let Some(child) = d.nodes[node].children.iter().find(named).copied() else {
++            return;
++        };
++        if words.peek().is_none() {
++            d.nodes[node].children.retain(|&other| other != child);
++        }
++        node = child;
++    }
++}
++
++/// `replaceitem (block <pos>|entity <targets>) <slot> <item> [<count>]`, `/item replace` since.
++fn replaceitem(d: &mut Dispatcher) {
++    let command = d.literal(0, "replaceitem");
++    d.requires(command, GAMEMASTERS);
++    for (kind, name, ty) in [
++        ("block", "targetPos", ArgType::BlockPos),
++        ("entity", "target", ENTITIES),
++    ] {
++        let kind = d.literal(command, kind);
++        let target = d.argument(kind, name, ty);
++        let slot = d.argument(target, "slots", ArgType::SlotSource);
++        let item = d.argument(slot, "item", ArgType::Item);
++        d.executes(item, "item");
++        let count = d.argument(item, "count", ArgType::Integer { min: 1, max: 64 });
++        d.executes(count, "item");
++    }
++}
++
++/// `locate <structure>` and `locatebiome <biome>`.
++fn locate(d: &mut Dispatcher) {
++    remove(d, "locate");
++    let command = d.literal(0, "locate");
++    d.requires(command, GAMEMASTERS);
++    for (name, _) in LOCATED {
++        let structure = d.literal(command, name);
++        d.executes(structure, "locate.structure");
++    }
++    let command = d.literal(0, "locatebiome");
++    d.requires(command, GAMEMASTERS);
++    let biome = d.argument(command, "biome", ArgType::Res("minecraft:worldgen/biome"));
++    d.executes(biome, "locate.biome");
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A path that names nothing would leave its command in the older editions.
++    #[test]
++    fn every_path_is_in_todays_tree() {
++        // `/perf` is only a dedicated server's, `/unpublish` only the player's own world's.
++        let trees = [false, true].map(|dedicated| crate::vanilla::build_for(false, dedicated));
++        let has = |tree: &Dispatcher, path: &str| {
++            path.split(' ').try_fold(0, |node, word| {
++                let children = &tree.nodes[node].children;
++                children
++                    .iter()
++                    .copied()
++                    .find(|&child| tree.nodes[child].name() == word)
++            })
++        };
++        let lost = CAME
++            .iter()
++            .filter(|came| trees.iter().all(|tree| has(tree, came.0).is_none()));
++        assert_eq!(lost.collect::<Vec<_>>(), Vec::<&(&str, [u32; 3])>::new());
++    }
++
++    #[test]
++    fn the_old_forms_take_the_place_of_the_new() {
++        let mut tree = crate::vanilla::build_with(false);
++        locate(&mut tree);
++        replaceitem(&mut tree);
++        remove(&mut tree, "execute if biome");
++        let locate = tree.find("locate").unwrap();
++        assert_eq!(tree.nodes[locate].children.len(), LOCATED.len());
++        assert!(tree.find("locatebiome").is_some() && tree.find("replaceitem").is_some());
++        assert!(tree.find("execute").is_some());
++    }
++}
+diff --git a/crates/horizon-command/src/vanilla.rs b/crates/horizon-command/src/vanilla.rs
+index fc32531..03e79df 100644
+--- a/crates/horizon-command/src/vanilla.rs
++++ b/crates/horizon-command/src/vanilla.rs
+@@ -5,7 +5,10 @@ use super::{
+     Dispatcher,
+     args::{ArgType, Resource, integer},
+ };
+-use horizon_client_core::gamerules::{MINECART_IMPROVEMENTS, RuleRegistry, Value, rule_registry};
++use horizon_client_core::gamerules::{
++    MINECART_IMPROVEMENTS, Rule, RuleRegistry, Value, rule_registry,
++};
++use horizon_client_core::old_rules;
+ 
+ /// Permission levels (Commands.LEVEL_*).
+ pub const ALL: u8 = 0;
+@@ -54,6 +57,7 @@ fn build_for_features(
+     if dedicated {
+         dedicated_selection(&mut d);
+     }
++    super::old_tree::apply(&mut d);
+     apply_vanilla_order(&mut d);
+     d
+ }
+@@ -317,12 +321,22 @@ fn registered_with_features(
+     // gamerule <rule> [<value>] (short and namespaced names)
+     let gr = d.literal(root, "gamerule");
+     d.requires(gr, GAMEMASTERS);
+-    for rule in registry.available_rules(minecart_improvements) {
+-        for name in std::iter::once(rule.name.as_str()).chain(rule.name.strip_prefix("minecraft:"))
+-        {
++    let has = |rule: &&Rule| old_rules::has(&rule.name);
++    for rule in registry.available_rules(minecart_improvements).filter(has) {
++        // Before 1.21.11 a rule had one name, without a namespace.
++        let old = old_rules::old_name(&rule.name);
++        let names: Vec<&str> = match old {
++            Some((name, _)) => vec![name],
++            None => {
++                let short = rule.name.strip_prefix("minecraft:");
++                std::iter::once(rule.name.as_str()).chain(short).collect()
++            }
++        };
++        let default = old.map_or(rule.default, |(_, how)| how.old(rule.default));
++        for name in names {
+             let r = d.literal(gr, name);
+             d.executes(r, "gamerule");
+-            let ty = match rule.default {
++            let ty = match default {
+                 Value::Bool(_) => ArgType::Bool,
+                 Value::Int(_) => ArgType::Integer {
+                     min: rule.min,
+diff --git a/crates/horizon-gameplay/src/commands/gamerule.rs b/crates/horizon-gameplay/src/commands/gamerule.rs
+index 4b43bc2..2d2508b 100644
+--- a/crates/horizon-gameplay/src/commands/gamerule.rs
++++ b/crates/horizon-gameplay/src/commands/gamerule.rs
+@@ -3,6 +3,7 @@ use super::host::{CommandHost, R};
+ use horizon_client::{
+     command::{Arg, Context},
+     gamerules::{Rule, Value},
++    old_rules::{self, How},
+     text::Text,
+ };
+ 
+@@ -21,12 +22,18 @@ pub fn gamerule(host: &mut dyn GameRuleHost, ctx: &Context) -> R<i32> {
+     let Some(name) = ctx.literals.get(1).cloned() else {
+         return Ok(0);
+     };
+-    let Some(rule) = host.find_rule(&name) else {
++    // An older edition's rule goes by its old name, and may say the opposite of today's.
++    let old = old_rules::by_old_name(&name);
++    let how = old.as_ref().map_or(How::Same, |(_, how)| *how);
++    let Some(rule) = host.find_rule(old.as_ref().map_or(&name, |(rule, _)| rule)) else {
+         return Ok(0);
+     };
+     // GameRule.id(): only the default namespace is omitted in messages.
+-    let rule_id = rule.name.strip_prefix("minecraft:").unwrap_or(&rule.name);
+-    let current = host.rule_value(&rule.name).unwrap_or(rule.default);
++    let rule_id = match old {
++        Some(_) => &name,
++        None => rule.name.strip_prefix("minecraft:").unwrap_or(&rule.name),
++    };
++    let current = how.old(host.rule_value(&rule.name).unwrap_or(rule.default));
+     let value = match ctx.get("value") {
+         Some(Arg::Bool(b)) => Value::Bool(*b),
+         Some(Arg::Int(i)) => Value::Int(*i),
+@@ -41,7 +48,7 @@ pub fn gamerule(host: &mut dyn GameRuleHost, ctx: &Context) -> R<i32> {
+     if current == value {
+         return Err(host.error("commands.gamerule.not_set", &[&rule_id, &value]));
+     }
+-    host.set_rule_as_acting_player(&rule, value);
++    host.set_rule_as_acting_player(&rule, how.new(value));
+     host.feedback(Text::tr("commands.gamerule.set", &[&rule_id, &value]));
+     Ok(match value {
+         Value::Bool(b) => i32::from(b),

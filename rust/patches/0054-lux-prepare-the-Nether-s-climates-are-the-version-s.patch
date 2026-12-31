@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 23:17:07 +0000
+Subject: [PATCH 54/54] lux-prepare: the Nether's climates are the version's
+
+---
+ crates/lux-versions/src/world.rs | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/crates/lux-versions/src/world.rs b/crates/lux-versions/src/world.rs
+index 13e80be..4c8b80a 100644
+--- a/crates/lux-versions/src/world.rs
++++ b/crates/lux-versions/src/world.rs
+@@ -10,9 +10,24 @@ pub fn write(edition: &Edition, output: &Output) -> Result<(), String> {
+     }
+     change(&parse(edition.world, "world.json")?, output)?;
+     change(&parse(edition.world_before, "world.json")?, output)?;
++    nether(output)?;
+     tags(output)
+ }
+ 
++/// The climates of the Nether the engine starts from: only those of biomes the version has.
++fn nether(output: &Output) -> Result<(), String> {
++    let name = "worldgen/biome_parameters/nether.json";
++    let known = output.read_json("worldgen/biomes.json")?;
++    let mut report = output.read_json(name)?;
++    let climates = report["biomes"].as_array_mut();
++    let climates = climates.ok_or(format!("{name}: no biomes"))?;
++    climates.retain(|climate| {
++        let biome = climate["biome"].as_str();
++        biome.is_some_and(|biome| known.get(biome).is_some())
++    });
++    output.write_json(name, &report)
++}
++
+ fn change(changes: &Value, output: &Output) -> Result<(), String> {
+     for (bundle, change) in changes.as_object().into_iter().flatten() {
+         let folder = change["folder"].as_str().ok_or("world.json: no folder")?;

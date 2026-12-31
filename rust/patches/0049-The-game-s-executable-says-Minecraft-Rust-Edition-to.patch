@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 04:05:32 +0000
-Subject: [PATCH 49/53] The game's executable says Minecraft Rust Edition to
+Subject: [PATCH 49/54] The game's executable says Minecraft Rust Edition to
  the task bar
 
 ---

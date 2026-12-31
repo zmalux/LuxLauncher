@@ -677,10 +677,13 @@ def main():
     game("look 30 10")
     time.sleep(2)
     game.picture("nether")
+    if game("status", quiet=True).get("dimension") != "minecraft:the_nether":
+        game.fail("the Nether does not open")
     if numbers < (1, 16):
         for block in ["soul_sand", "gravel", "nether_quartz_ore", "basalt", "crimson_nylium", "nether_gold_ore", "ancient_debris"]:
             game(f"find-block {block} 48")
         game.command("locate Fortress")
+        game.command("locate fortress")
         game.command("locate Bastion_Remnant")
         game("entities 96")
         game.command("summon zombified_piglin ~ ~ ~3")

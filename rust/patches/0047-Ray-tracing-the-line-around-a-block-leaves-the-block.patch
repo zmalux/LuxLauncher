@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 00:13:29 +0000
+Subject: [PATCH 47/47] Ray tracing: the line around a block leaves the block's
+ depth as it is
+
+---
+ crates/horizon-client-render/src/gfx.rs              | 12 ++++++++++--
+ .../horizon-client/assets/lux/ray_tracing/solid.wgsl |  6 ++----
+ 2 files changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/crates/horizon-client-render/src/gfx.rs b/crates/horizon-client-render/src/gfx.rs
+index c802c38..1d3c021 100644
+--- a/crates/horizon-client-render/src/gfx.rs
++++ b/crates/horizon-client-render/src/gfx.rs
+@@ -6559,13 +6559,16 @@ impl Renderer {
+     #[horizon_mod_api_macros::replaceable]
+     fn draw_outline(&self, pass: &mut wgpu::RenderPass<'_>, edges: u32, high_contrast: bool) {
+         pass.set_vertex_buffer(0, self.outline.slice(..));
++        // LuxLauncher: a pack that traces lights each pixel by the block its depth finds, so the
++        // thin line leaves the block's depth as it is, or it shines in the shade.
++        let traced = self.executor.is_some_and(|c| c.ray_scene);
+         // Both strokes are LINES: a pack's rendertype_lines draws them.
+         if let Some(lines) = &self.core_lines {
+             if high_contrast {
+                 lines.draw(pass, true, 0..edges);
+             }
+             let first = if high_contrast { edges } else { 0 };
+-            lines.draw(pass, false, first..first + edges);
++            lines.draw(pass, traced, first..first + edges);
+             pass.set_bind_group(0, &self.group, &[]);
+             return;
+         }
+@@ -6573,7 +6576,12 @@ impl Renderer {
+             pass.set_pipeline(&self.lines_secondary);
+             pass.draw(0..4, 0..edges);
+         }
+-        pass.set_pipeline(&self.lines);
++        let lines = if traced {
++            &self.lines_secondary
++        } else {
++            &self.lines
++        };
++        pass.set_pipeline(lines);
+         let first = if high_contrast { edges } else { 0 };
+         pass.draw(0..4, first..first + edges);
+     }
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl b/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
+index ef50207..77f7a92 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
+@@ -21,10 +21,8 @@ fn solid_depth(texel: vec2<i32>) -> f32 {
+ fn solid_normal(texel: vec2<i32>) -> vec4<f32> {
+     let kept = bitcast<vec4<f32>>(textureLoad(scene_surface, texel, 0));
+     let depth = solid_depth(texel);
+-    // A mob in front has a depth of its own, and what a graphics card rounds is less than this. The line around the
+-    // block that is looked at lies 1/256 nearer than the block, whose light it takes.
+-    let nearer = depth / max(kept.w, 1e-9) - 1.0;
+-    let present = kept.w > 0.0 && depth > 0.0 && (abs(nearer) <= 2e-3 || abs(nearer - 1.0 / 255.0) <= 4e-4);
++    // A mob in front has a depth of its own, and what a graphics card rounds is less than this.
++    let present = kept.w > 0.0 && depth > 0.0 && abs(depth / kept.w - 1.0) <= 2e-3;
+     let e = unpack2x16snorm(bitcast<u32>(kept.x));
+     var n = vec3<f32>(e.x, 1.0 - abs(e.x) - abs(e.y), e.y);
+     if n.y < 0.0 {

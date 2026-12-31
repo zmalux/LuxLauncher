@@ -322,8 +322,8 @@ def held(game, x, z, version, brief):
 def own_shadow(game):
     """The player's shadow on the ground, seen from the player's eyes with the sun behind."""
     game.command("gamemode creative")
-    game("time 1500", quiet=True)
-    game("look 90 38")
+    game("time 3000", quiet=True)
+    game("look 90 45")
     time.sleep(20)
     game.picture("own-shadow-rays", 1100)
     game.command("gamemode spectator")
@@ -342,6 +342,7 @@ def shade(game, x, z):
     time.sleep(20)
     game.picture("shade-rays", 1100)
     game("key f1 tap", quiet=True)
+    game.go(x + 97.5, 161, z + 40.5)
     own_shadow(game)
 
 

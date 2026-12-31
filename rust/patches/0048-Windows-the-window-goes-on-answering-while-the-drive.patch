@@ -1,0 +1,176 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 03:52:52 +0000
+Subject: [PATCH 48/49] Windows: the window goes on answering while the driver
+ holds the picture back on Alt+Tab, and short stops are told in the log
+
+---
+ crates/horizon-client-render/src/gfx.rs       | 25 +++++++++++++++++++
+ crates/horizon-client/src/game.rs             |  5 ++++
+ crates/horizon-threads/src/stall.rs           | 13 +++++++---
+ crates/horizon-threads/src/system_menu.rs     |  7 +++++-
+ .../wgpu-hal/src/vulkan/swapchain/native.rs   |  7 ++++++
+ 5 files changed, 52 insertions(+), 5 deletions(-)
+
+diff --git a/crates/horizon-client-render/src/gfx.rs b/crates/horizon-client-render/src/gfx.rs
+index 1d3c021..45229f4 100644
+--- a/crates/horizon-client-render/src/gfx.rs
++++ b/crates/horizon-client-render/src/gfx.rs
+@@ -2761,6 +2761,8 @@ pub struct Renderer {
+     /// first gets the swapchain a fresh configuration; later ones reattach
+     /// the window, as a lost surface does.
+     acquire_validation_failures: u32,
++    /// LuxLauncher: since when the swapchain gives no image, and when it was last made again for it.
++    no_image: Option<(std::time::Instant, std::time::Instant)>,
+     /// A surface from `recreate_surface` whose configuration failed. wgpu
+     /// panics when such a surface is acquired from (it never had one that
+     /// worked), so frames configure it again first and skip until it takes.
+@@ -2931,6 +2933,10 @@ static ADAPTER_NOTED: std::sync::Condvar = std::sync::Condvar::new();
+ /// How long [`await_adapter`] waits for the renderer it expects: opening a device takes
+ /// seconds on some drivers, and a boot renderer that fails ends the game anyway.
+ const ADAPTER_WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
++
++/// How long the swapchain may give no image before the log tells of it, and before it is made again.
++const NO_IMAGE_TOLD: std::time::Duration = std::time::Duration::from_millis(300);
++const NO_IMAGE_REMADE: std::time::Duration = std::time::Duration::from_millis(500);
+ /// A window renderer opens beside the resource load about to start (the loading screen's):
+ /// a load whose block textures don't fit the eight arrays every GPU binds waits for its
+ /// adapter ([`await_adapter`]) instead of giving textures up that sixteen arrays would hold
+@@ -6323,6 +6329,7 @@ impl Renderer {
+             not_drawn: None,
+             refusal: None,
+             acquire_validation_failures: 0,
++            no_image: None,
+             surface_unconfigured: false,
+             configure_failed: false,
+             drawn_sections: 0,
+@@ -8605,6 +8612,16 @@ impl Renderer {
+             Some(wgpu::CurrentSurfaceTexture::Success(f)) => (Some(f), false),
+             Some(wgpu::CurrentSurfaceTexture::Suboptimal(f)) => (Some(f), true),
+             Some(wgpu::CurrentSurfaceTexture::Timeout) => {
++                // A swapchain the driver gives no image of for long is made again. A wait near the
++                // whole second is for a slow graphics card's own frame, which only needs time.
++                if cfg!(windows) && acquire.elapsed() < NO_IMAGE_TOLD {
++                    let now = std::time::Instant::now();
++                    let (_, made) = self.no_image.get_or_insert((now, now));
++                    if made.elapsed() >= NO_IMAGE_REMADE {
++                        *made = now;
++                        self.configure_surface();
++                    }
++                }
+                 return self.refuse(NotDrawn::AcquireTimeout);
+             }
+             Some(wgpu::CurrentSurfaceTexture::Occluded) => {
+@@ -8636,6 +8653,14 @@ impl Renderer {
+             }
+         };
+         if surface_frame.is_some() {
++            if let Some((since, _)) = self.no_image.take()
++                && since.elapsed() >= NO_IMAGE_TOLD
++            {
++                log::warn!(
++                    "LuxLauncher: the screen gave no image for {:.1} s",
++                    since.elapsed().as_secs_f32()
++                );
++            }
+             self.acquire_validation_failures = 0;
+             self.frame_gen.paused = false;
+         }
+diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
+index 7bccd1c..b6ae2f9 100644
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -10910,6 +10910,11 @@ impl Game<'_> {
+                 WindowEvent::Focused(focused) => {
+                     self.focused = focused;
+                     self.focus_lost = (!focused).then(Instant::now);
++                    // LuxLauncher: a stop told of in the log (`stall`) is read next to these.
++                    log::info!(
++                        "LuxLauncher: the window {} the focus",
++                        if focused { "has" } else { "lost" }
++                    );
+                     if focused {
+                         self.regrab_on_refocus();
+                     } else {
+diff --git a/crates/horizon-threads/src/stall.rs b/crates/horizon-threads/src/stall.rs
+index 35bd82a..5bc2ec0 100644
+--- a/crates/horizon-threads/src/stall.rs
++++ b/crates/horizon-threads/src/stall.rs
+@@ -27,7 +27,10 @@ static NOW: AtomicUsize = AtomicUsize::new(0);
+ /// Milliseconds since [`start`] at the last [`doing`].
+ static SINCE: AtomicU64 = AtomicU64::new(0);
+ static STARTED: OnceLock<Instant> = OnceLock::new();
+-const LONG: u64 = 3_000;
++/// Shorter than what any Windows calls "not responding" (`HungAppTimeout`, 5 s unless a tweak lowers it to 1).
++const LONG: u64 = 500;
++/// The most stalls told in one run: a slow computer must not fill its log.
++const TOLD: u32 = 80;
+ 
+ fn millis() -> u64 {
+     STARTED
+@@ -58,8 +61,9 @@ pub fn start() {
+ 
+ fn watch() {
+     let mut told = None;
+-    loop {
+-        std::thread::sleep(Duration::from_secs(1));
++    let mut left = TOLD;
++    while left > 0 || told.is_some() {
++        std::thread::sleep(Duration::from_millis(100));
+         let since = SINCE.load(Ordering::Acquire);
+         if let Some((from, what)) = told
+             && from != since
+@@ -72,8 +76,9 @@ fn watch() {
+         }
+         let what = DOING[NOW.load(Ordering::Relaxed).min(DOING.len() - 1)];
+         if told.is_none() && millis().saturating_sub(since) > LONG {
+-            log::warn!("LuxLauncher: the window has not answered for 3 s, {what}");
++            log::warn!("LuxLauncher: the window has not answered for half a second, {what}");
+             told = Some((since, what));
++            left = left.saturating_sub(1);
+         }
+     }
+ }
+diff --git a/crates/horizon-threads/src/system_menu.rs b/crates/horizon-threads/src/system_menu.rs
+index ec724fe..bda3ea2 100644
+--- a/crates/horizon-threads/src/system_menu.rs
++++ b/crates/horizon-threads/src/system_menu.rs
+@@ -5,7 +5,9 @@
+ 
+ use windows_sys::Win32::Foundation::HWND;
+ use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+-use windows_sys::Win32::UI::WindowsAndMessaging::{SC_KEYMENU, WM_SYSCOMMAND};
++use windows_sys::Win32::UI::WindowsAndMessaging::{
++    DisableProcessWindowsGhosting, SC_KEYMENU, WM_SYSCOMMAND,
++};
+ 
+ const SUBCLASS_ID: usize = 0x485a_4b4d;
+ 
+@@ -15,6 +17,9 @@ pub fn suppress(hwnd: isize) {
+     // that lives as long as the process, and the id and data are unused.
+     unsafe {
+         SetWindowSubclass(hwnd as HWND, Some(procedure), SUBCLASS_ID, 0);
++        // LuxLauncher: a short stop, as when the driver holds the picture back on Alt+Tab, must not
++        // have Windows cover the game in white and offer to end it.
++        DisableProcessWindowsGhosting();
+     }
+ }
+ 
+diff --git a/third_party/wgpu-hal/src/vulkan/swapchain/native.rs b/third_party/wgpu-hal/src/vulkan/swapchain/native.rs
+index 5c5b733..77dd4a5 100644
+--- a/third_party/wgpu-hal/src/vulkan/swapchain/native.rs
++++ b/third_party/wgpu-hal/src/vulkan/swapchain/native.rs
+@@ -539,6 +539,13 @@ impl Swapchain for NativeSwapchain {
+ 
+         let acquire_fence = self.fence.unwrap_or_else(vk::Fence::null);
+ 
++        // LuxLauncher: on Windows the driver may hold every image back while another window comes
++        // in front. The window's thread asks again soon instead of a second later, so that the
++        // window goes on answering.
++        if cfg!(windows) {
++            timeout_ns = timeout_ns.min(100_000_000);
++        }
++
+         // will block if no image is available
+         let (index, suboptimal) = match unsafe {
+             profiling::scope!("vkAcquireNextImageKHR");

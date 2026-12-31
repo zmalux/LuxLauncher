@@ -1,6 +1,6 @@
 # Novidades
 
-## 3.0.0
+## 3.0.1
 
 - **O launcher agora é feito em Rust.** Ele abre muito mais rápido e usa bem menos memória. Suas contas, instalações, mods e mundos continuam onde estavam.
 - **O que mudou em cada versão do Minecraft abre dentro do launcher**, com busca, snapshots e um botão para criar a instalação daquela versão.
@@ -10,6 +10,7 @@
 - **Animação do LuxLauncher ao abrir o jogo em Rust.** O logo e o título voltaram a ser os do Minecraft, e a tela inicial mostra a versão certa. O jogo é feito a partir do [Horizon](https://github.com/horizon-rust/horizon), com o crédito na tela inicial e em Créditos.
 - **Ray tracing em todas as versões em Rust**, com um botão nas Configurações de vídeo: sombras, reflexos, água, nuvens, minérios e luz na mão, em 16x. Só em placas com ray tracing, como as RTX e as AMD compatíveis.
 - **Opção de mostrar o FPS** no canto da tela, sem abrir o F3.
+- **Trocar de janela com o jogo em Rust aberto** não mostra mais o aviso de que ele não responde.
 - Se você já jogava uma versão antiga em Rust, os mundos dela eram da 26.4.1. Eles continuam guardados na pasta da instalação, em `saves-26.4.1`.
 
 ## 2.2.0

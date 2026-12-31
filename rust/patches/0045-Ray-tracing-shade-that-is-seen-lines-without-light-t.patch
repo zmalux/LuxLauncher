@@ -1,0 +1,638 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Wed, 30 Dec 2026 23:50:24 +0000
+Subject: [PATCH 45/46] Ray tracing: shade that is seen, lines without light,
+ the player's own shadow in first person; frames handed over on a thread of
+ their own on Windows; no exclusive fullscreen, and a word in the log when the
+ window stops
+
+---
+ Cargo.lock                                    |  1 +
+ crates/horizon-client-render/src/gfx.rs       | 13 ++-
+ .../horizon-client-render/src/gfx/submit.rs   | 35 ++++++--
+ .../assets/lux/ray_tracing/common.wgsl        |  7 +-
+ .../lux/ray_tracing/horizon-shaders.toml      |  2 +-
+ .../assets/lux/ray_tracing/post/bounce.wgsl   |  2 +-
+ .../assets/lux/ray_tracing/post/compose.wgsl  |  2 +
+ .../assets/lux/ray_tracing/solid.wgsl         |  6 +-
+ .../assets/lux/ray_tracing/tonemap.wgsl       |  4 +-
+ .../src/game/interface/entity_draw.rs         | 14 +++-
+ .../src/game/interface/options.rs             |  6 ++
+ .../src/game/interface/perspective.rs         |  8 +-
+ .../src/game/runtime/window_handler.rs        | 15 +++-
+ crates/horizon-threads/Cargo.toml             |  1 +
+ crates/horizon-threads/src/lib.rs             |  1 +
+ crates/horizon-threads/src/stall.rs           | 79 +++++++++++++++++++
+ third_party/wgpu-hal/src/vulkan/adapter.rs    | 30 ++++---
+ third_party/wgpu-hal/src/vulkan/instance.rs   |  7 +-
+ .../wgpu-hal/src/vulkan/swapchain/native.rs   | 16 +++-
+ 19 files changed, 209 insertions(+), 40 deletions(-)
+ create mode 100644 crates/horizon-threads/src/stall.rs
+
+diff --git a/Cargo.lock b/Cargo.lock
+index fce2361..734cda5 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3670,6 +3670,7 @@ dependencies = [
+  "horizon-guest-stack",
+  "libc",
+  "libmimalloc-sys",
++ "log",
+  "memmap2",
+  "mimalloc",
+  "object 0.39.1",
+diff --git a/crates/horizon-client-render/src/gfx.rs b/crates/horizon-client-render/src/gfx.rs
+index 9d49f8a..c802c38 100644
+--- a/crates/horizon-client-render/src/gfx.rs
++++ b/crates/horizon-client-render/src/gfx.rs
+@@ -22,6 +22,7 @@ use display_watch::{macos_hdr, os_reported};
+ #[cfg(any(test, feature = "test-support"))]
+ use glam::Vec4;
+ use glam::{DVec3, Mat4, Vec3};
++use horizon_threads::stall::{Doing, doing};
+ use pack_atlas::TerrainInput;
+ use shadow_lists::ShadowRanges;
+ use std::{
+@@ -8584,8 +8585,10 @@ impl Renderer {
+         let acquired = if fg {
+             None
+         } else {
++            doing(Doing::Acquire);
+             self.surface.as_ref().map(|s| s.get_current_texture())
+         };
++        doing(Doing::Game);
+         self.last_wait = landed + queued + acquire.elapsed();
+         // Inside the acquire's time already.
+         self.queue.take_waited();
+@@ -14299,10 +14302,12 @@ impl Renderer {
+             startup_step(format_args!("submitting the first frame"));
+             self.first_frame = FirstFrame::Drawn;
+         }
++        doing(Doing::Submit);
+         let submission = crate::spans::time("submit", || {
+             self.queue
+                 .submit(copies.into_iter().chain(head).chain([commands]))
+         });
++        doing(Doing::Game);
+         if exporting && export_result.is_ok() {
+             export_result = self
+                 .frame_export
+@@ -14408,7 +14413,9 @@ impl Renderer {
+                 startup_step(format_args!("presenting the first frame"));
+                 device::log_presenting(&self.info, self.config.present_mode);
+             }
+-            self.queue.present(surface_frame);
++            doing(Doing::Present);
++            crate::spans::time("r_present", || self.queue.present(surface_frame));
++            doing(Doing::Game);
+             if self.hdr.is_some()
+                 && let Some(marker) = self.hdr_marker.take()
+             {
+@@ -14427,7 +14434,9 @@ impl Renderer {
+                 self.in_flight.push_back(submission);
+             }
+             if !self.paced_elsewhere {
+-                self.wait_in_flight();
++                doing(Doing::Wait);
++                crate::spans::time("r_wait", || self.wait_in_flight());
++                doing(Doing::Game);
+             }
+         }
+         self.last_wait += present.elapsed();
+diff --git a/crates/horizon-client-render/src/gfx/submit.rs b/crates/horizon-client-render/src/gfx/submit.rs
+index 71d39a0..f47682d 100644
+--- a/crates/horizon-client-render/src/gfx/submit.rs
++++ b/crates/horizon-client-render/src/gfx/submit.rs
+@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
+ /// Whether frames go to the submit thread, unless `HORIZON_SUBMIT_THREAD` says (`0` off, `1` on):
+ /// on Linux, where it was measured faster (+32% FPS in a CPU-bound view on Vulkan, #5779). On
+ /// macOS's Metal it stalled: offscreen at render distance 12, a tenth to a half of the frame rate
+-/// with 20-180 ms p99 frames, against the same binary without it. Windows is not measured yet.
++/// with 20-180 ms p99 frames, against the same binary without it. LuxLauncher: on Windows too,
++/// with the frame shown by the window's own thread ([`PRESENTS_IN_PLACE`]).
+ pub fn wanted() -> bool {
+     wanted_for(wgpu::Backend::Vulkan)
+ }
+@@ -33,10 +34,18 @@ fn wanted_for_setting(backend: wgpu::Backend, setting: Option<&str>) -> bool {
+     match setting {
+         Some("0") => false,
+         Some("1") => true,
+-        _ => cfg!(target_os = "linux") && backend != wgpu::Backend::Gl,
++        _ => {
++            cfg!(target_os = "linux") && backend != wgpu::Backend::Gl
++                || cfg!(windows) && backend == wgpu::Backend::Vulkan
++        }
+     }
+ }
+ 
++/// On Windows a driver may ask something of the window while it shows a frame, which the window's
++/// thread can't answer while it waits for the submit thread: that one hands the image back, and
++/// [`Queue::wait`] presents it.
++const PRESENTS_IN_PLACE: bool = cfg!(windows);
++
+ /// Work to start right after a frame's submission (a readback's `map_async`).
+ pub type AfterSubmit = Box<dyn FnOnce() + Send>;
+ 
+@@ -62,9 +71,12 @@ struct Thread {
+     handle: Option<std::thread::JoinHandle<()>>,
+ }
+ 
++/// A frame's submission, and its image where the window's thread presents it.
++type Done = (Option<wgpu::SubmissionIndex>, Option<wgpu::SurfaceTexture>);
++
+ /// What the submit thread sent back, once it is taken in by [`Queue::wait`].
+ struct Landing {
+-    done: mpsc::Receiver<Option<wgpu::SubmissionIndex>>,
++    done: mpsc::Receiver<Done>,
+     landed: Option<wgpu::SubmissionIndex>,
+ }
+ 
+@@ -147,10 +159,11 @@ impl Queue {
+                     if let Some(after) = job.after {
+                         after();
+                     }
+-                    if let Some(surface) = job.surface {
++                    let mut surface = job.surface;
++                    if !PRESENTS_IN_PLACE && let Some(surface) = surface.take() {
+                         queue.present(surface);
+                     }
+-                    if done_tx.send(submission).is_err() {
++                    if done_tx.send((submission, surface)).is_err() {
+                         break;
+                     }
+                 }
+@@ -232,14 +245,20 @@ impl Queue {
+             // A thread that died (a wgpu panic on it) panics here, as it would have in place.
+             // Clear `pending` first, so the `Drop` that follows this panic does not wait
+             // (and panic) a second time.
+-            let submission = match l.done.recv() {
+-                Ok(submission) => submission,
++            let (submission, surface) = match l.done.recv() {
++                Ok(done) => done,
+                 Err(error) => {
+                     self.pending.store(false, Ordering::Release);
+                     panic!("Horizon renderer: the submit thread stopped: {error}");
+                 }
+             };
+             l.landed = submission;
++            if let Some(surface) = surface {
++                use horizon_threads::stall::{Doing, doing};
++                doing(Doing::Present);
++                self.queue.present(surface);
++                doing(Doing::Game);
++            }
+             let nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
+             self.waited.fetch_add(nanos, Ordering::Relaxed);
+         }
+@@ -317,7 +336,7 @@ mod tests {
+         assert!(wanted_for_setting(wgpu::Backend::Gl, Some("1")));
+         assert_eq!(
+             wanted_for_setting(wgpu::Backend::Vulkan, None),
+-            cfg!(target_os = "linux")
++            cfg!(any(target_os = "linux", windows))
+         );
+     }
+ 
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/common.wgsl b/crates/horizon-client/assets/lux/ray_tracing/common.wgsl
+index 901dbb6..5cb4996 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/common.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/common.wgsl
+@@ -86,13 +86,16 @@ fn sky_light(direction: vec3<f32>) -> vec3<f32> {
+     return color * mix(1.0, 0.62, smoothstep(0.0, -0.4, direction.y));
+ }
+ 
++// How much more of the sky's light gets into shade than its colour says: shade in the open is to be seen well.
++const SHADE: f32 = 1.9;
++
+ // The sky's light on a face that nothing covers.
+ fn open_sky(normal: vec3<f32>) -> vec3<f32> {
+     let above = sky_light(vec3<f32>(0.0, 1.0, 0.0));
+     let beside = sky_light(normalize(vec3<f32>(normal.x + 0.001, 0.25, normal.z)));
+     let light = mix(beside, above * 0.55 + beside * 0.45, 0.5 + 0.5 * normal.y) * (0.75 + 0.25 * normal.y);
+     // Eyes take some of the blue out of shade.
+-    return mix(light, vec3<f32>(dot(light, frame.luminance)) * vec3<f32>(1.04, 1.0, 0.98), 0.35);
++    return mix(light, vec3<f32>(dot(light, frame.luminance)) * vec3<f32>(1.04, 1.0, 0.98), 0.35) * SHADE;
+ }
+ 
+ // Light of a level the world keeps, 0..1.
+@@ -135,7 +138,7 @@ fn through_air(color: vec3<f32>, position: vec3<f32>) -> vec3<f32> {
+     let engine = vanilla_fog(position);
+     if frame.eye_in == 1u {
+         let sky = squared(frame.eye_light_smooth.y);
+-        let around = vec3<f32>(0.012, 0.10, 0.15) * (dot(open_sky(vec3<f32>(0.0, 1.0, 0.0)), frame.luminance) * sky * 2.4 + 0.05);
++        let around = vec3<f32>(0.012, 0.10, 0.15) * (dot(open_sky(vec3<f32>(0.0, 1.0, 0.0)), frame.luminance) / SHADE * sky * 2.4 + 0.05);
+         let left = exp(-distance * vec3<f32>(0.16, 0.052, 0.036));
+         return mix(color * left + around * (1.0 - left), around, squared(engine));
+     }
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+index d52b2ee..5532f8d 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
++++ b/crates/horizon-client/assets/lux/ray_tracing/horizon-shaders.toml
+@@ -1,7 +1,7 @@
+ schema = 1
+ id = "luxlauncher_ray_tracing"
+ name = "LuxLauncher Ray Tracing"
+-version = "3.2.0"
++version = "3.3.0"
+ api = "0.2"
+ description = "Ray traced sun, moon and torches, light through coloured glass, mirrors, clear water and glowing blocks. For NVIDIA RTX and AMD with ray tracing."
+ authors = ["LuxLauncher"]
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/post/bounce.wgsl b/crates/horizon-client/assets/lux/ray_tracing/post/bounce.wgsl
+index 9ac8b65..809333c 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/post/bounce.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/post/bounce.wgsl
+@@ -22,7 +22,7 @@ fn post(input: PostInput) -> vec4<f32> {
+     if hit.distance < 0.0 {
+         let open = surface.light.y;
+         var sky = sky_light(direction);
+-        sky = mix(sky, vec3<f32>(dot(sky, frame.luminance)) * vec3<f32>(1.04, 1.0, 0.98), 0.35);
++        sky = mix(sky, vec3<f32>(dot(sky, frame.luminance)) * vec3<f32>(1.04, 1.0, 0.98), 0.35) * SHADE;
+         // A long way inside, what a ray misses is not the sky.
+         return vec4<f32>(mix(deep_light(), sky, smoothstep(0.02, 0.3, open)), 1.0);
+     }
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl b/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl
+index 554dc49..bcea217 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/post/compose.wgsl
+@@ -63,6 +63,8 @@ fn post(input: PostInput) -> vec4<f32> {
+         // What leans up sees more of the sky, and what lies deep less of everything.
+         let around = solid.open * (1.0 + 0.85 * (solid.detail.y - normal.y));
+         var light = (bounced(input.uv, normal, distance) * 0.9 + deep_light() * 0.5) * around + straight.rgb;
++        // Light that came around more corners than a ray follows.
++        light += open_sky(normal) * squared(solid.light.y) * 0.10 * solid.open;
+         // What gives light without being a block of its own, like lava, still counts a little.
+         light += block_level(solid.light.x) * 0.14;
+         var lit = solid.albedo * (mix(plain, light, near) + solid.glow);
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl b/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
+index 54819fb..ef50207 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/solid.wgsl
+@@ -21,8 +21,10 @@ fn solid_depth(texel: vec2<i32>) -> f32 {
+ fn solid_normal(texel: vec2<i32>) -> vec4<f32> {
+     let kept = bitcast<vec4<f32>>(textureLoad(scene_surface, texel, 0));
+     let depth = solid_depth(texel);
+-    // A mob in front has a depth of its own, and what a graphics card rounds is less than this.
+-    let present = kept.w > 0.0 && depth > 0.0 && abs(kept.w - depth) <= kept.w * 2e-3;
++    // A mob in front has a depth of its own, and what a graphics card rounds is less than this. The line around the
++    // block that is looked at lies 1/256 nearer than the block, whose light it takes.
++    let nearer = depth / max(kept.w, 1e-9) - 1.0;
++    let present = kept.w > 0.0 && depth > 0.0 && (abs(nearer) <= 2e-3 || abs(nearer - 1.0 / 255.0) <= 4e-4);
+     let e = unpack2x16snorm(bitcast<u32>(kept.x));
+     var n = vec3<f32>(e.x, 1.0 - abs(e.x) - abs(e.y), e.y);
+     if n.y < 0.0 {
+diff --git a/crates/horizon-client/assets/lux/ray_tracing/tonemap.wgsl b/crates/horizon-client/assets/lux/ray_tracing/tonemap.wgsl
+index 963b11a..797bfc8 100644
+--- a/crates/horizon-client/assets/lux/ray_tracing/tonemap.wgsl
++++ b/crates/horizon-client/assets/lux/ray_tracing/tonemap.wgsl
+@@ -2,14 +2,14 @@
+ override exposure: f32 = 1.0;
+ 
+ fn film(x: vec3<f32>) -> vec3<f32> {
+-    return clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
++    return clamp(x * (2.51 * x + 0.09) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+ }
+ 
+ fn tonemap(input: TonemapInput) -> vec3<f32> {
+     // Eyes open up in the dark, and not all the way.
+     let outside = squared(frame.eye_light_smooth.y) * f32(frame.has_skylight);
+     let bright = outside * mix(0.12, 1.0, daylight()) * (1.0 - 0.45 * frame.rain);
+-    let eyes = mix(1.0, 0.4, bright);
++    let eyes = mix(1.0, 0.37, bright);
+     var color = input.color * eyes * exposure;
+     let gray = dot(color, frame.luminance);
+     color = max(mix(vec3<f32>(gray), color, 1.17), vec3<f32>(0.0));
+diff --git a/crates/horizon-client/src/game/interface/entity_draw.rs b/crates/horizon-client/src/game/interface/entity_draw.rs
+index fd4c125..f0acddb 100644
+--- a/crates/horizon-client/src/game/interface/entity_draw.rs
++++ b/crates/horizon-client/src/game/interface/entity_draw.rs
+@@ -251,11 +251,17 @@ impl Game<'_> {
+         self.mark_motion(player_start, Self::MOTION_OWN_PLAYER);
+         self.player_model_geometry(camera, player_alpha, first_person.as_ref(), out);
+         self.own_player_flame_geometry(camera, self.fire_yaw(), fire_view, out);
+-        // A native pack's shadow pass alone gets the first-person model (no per-entity draws).
++        // A native pack's shadow pass alone gets the first-person model (no per-entity draws),
++        // and so does the ray scene's entity layer.
+         if self.pack_ids.is_none() && shadow_only {
+-            self.shadow_only_vertices
+-                .borrow_mut()
+-                .extend(out.drain(player_start..));
++            if self.occlusion.shadow_casters.1 {
++                let mut kept = self.shadow_only_vertices.borrow_mut();
++                kept.extend_from_slice(&out[player_start..]);
++            }
++            if self.rays_take_own_model() {
++                return self.ray_only(out, player_start);
++            }
++            out.truncate(player_start);
+         }
+         self.lit_entity(player_start..out.len());
+     }
+diff --git a/crates/horizon-client/src/game/interface/options.rs b/crates/horizon-client/src/game/interface/options.rs
+index 38ef9e0..8c9c619 100644
+--- a/crates/horizon-client/src/game/interface/options.rs
++++ b/crates/horizon-client/src/game/interface/options.rs
+@@ -1066,6 +1066,12 @@ impl Game<'_> {
+             return;
+         }
+         let limit = if limit <= 0 { 10 } else { limit };
++        // A frame on the submit thread is shown before this thread sleeps, not after.
++        if limit < 260
++            && let Some(renderer) = self.renderer.as_mut()
++        {
++            renderer.wait_submissions();
++        }
+         match self.settings.horizon.pacing {
+             horizon_client::graphics::Pacing::Precise => {
+                 horizon_client::window::end_frame(&mut self.limiter, limit, &mut self.frame_clock)
+diff --git a/crates/horizon-client/src/game/interface/perspective.rs b/crates/horizon-client/src/game/interface/perspective.rs
+index d8a0eea..87b2a2d 100644
+--- a/crates/horizon-client/src/game/interface/perspective.rs
++++ b/crates/horizon-client/src/game/interface/perspective.rs
+@@ -874,6 +874,11 @@ impl Game<'_> {
+     pub(super) fn own_body_in_view(&self) -> bool {
+         body_visible_in_view(self.view.detached, self.sleeping.is_some())
+     }
++    /// Whether the player's own model, which the camera in its head doesn't see, goes to the ray
++    /// scene's entity layer: for its shadow and its reflection in first person.
++    pub(super) fn rays_take_own_model(&self) -> bool {
++        self.native_shaders.ray_reach.is_some() && !self.own_body_in_view() && !self.spectator()
++    }
+     /// Whether the player's own model shows in the world view (its body or,
+     /// while invisible, only its armour and held items).
+     pub(super) fn player_model_shown(&self) -> bool {
+@@ -882,7 +887,8 @@ impl Game<'_> {
+                 self.occlusion.shadow_casters.1,
+                 self.pack_ids.is_some(),
+                 self.spectator(),
+-            ))
++            )
++            || self.rays_take_own_model())
+             && self
+                 .player
+                 .as_ref()
+diff --git a/crates/horizon-client/src/game/runtime/window_handler.rs b/crates/horizon-client/src/game/runtime/window_handler.rs
+index 3921775..49a7eb7 100644
+--- a/crates/horizon-client/src/game/runtime/window_handler.rs
++++ b/crates/horizon-client/src/game/runtime/window_handler.rs
+@@ -564,6 +564,11 @@ impl Game<'_> {
+     /// winit's `about_to_wait`: what happens between frames (stop requests, the closing
+     /// save, world entry, the control socket, pads), then the next frame.
+     pub(super) fn idle(&mut self, event_loop: &dyn EventLoopCtl) {
++        // A window that says nothing for seconds is told of in the log, with what held it.
++        if self.window.is_some() && !self.options.offscreen {
++            horizon_threads::stall::start();
++        }
++        horizon_threads::stall::doing(horizon_threads::stall::Doing::Game);
+         // A pointer a mod's screen moved (`set_pointer`) moves before the next frame.
+         self.apply_pointer_request(event_loop);
+         // This frame's draw has not answered yet; pacing falls back to asking (see
+@@ -754,10 +759,12 @@ impl ApplicationHandler for Game<'_> {
+             return;
+         }
+         debug_keys::warm_debug_cpu();
+-        self.hidden_cursor = Some(event_loop.create_custom_cursor(
+-            winit::window::CustomCursor::from_rgba(vec![0, 0, 0, 0], 1, 1, 0, 0)
+-                .expect("the transparent cursor is a valid one-pixel image"),
+-        ));
++        self.hidden_cursor = Some(
++            event_loop.create_custom_cursor(
++                winit::window::CustomCursor::from_rgba(vec![0, 0, 0, 0], 1, 1, 0, 0)
++                    .expect("the transparent cursor is a valid one-pixel image"),
++            ),
++        );
+         // The Window constructor: created fullscreen when options.txt or --fullscreen says so.
+         let fullscreen = self.settings.fullscreen || self.options.fullscreen;
+         let size = self.options.window_size.map(f64::from);
+diff --git a/crates/horizon-threads/Cargo.toml b/crates/horizon-threads/Cargo.toml
+index 6cc3306..b7d05f5 100644
+--- a/crates/horizon-threads/Cargo.toml
++++ b/crates/horizon-threads/Cargo.toml
+@@ -9,6 +9,7 @@ description = "Scheduling hints for the game's threads and its allocator, and th
+ [dependencies]
+ horizon-guest-stack = { path = "../horizon-guest-stack" }
+ mimalloc = { version = "0.1.52", default-features = false }
++log = "0.4"
+ libmimalloc-sys = { version = "0.1.49", default-features = false, features = ["extended"] }
+ 
+ [target.'cfg(any(target_vendor = "apple", target_os = "linux", target_os = "freebsd", target_os = "android"))'.dependencies]
+diff --git a/crates/horizon-threads/src/lib.rs b/crates/horizon-threads/src/lib.rs
+index 26409fb..24e169c 100644
+--- a/crates/horizon-threads/src/lib.rs
++++ b/crates/horizon-threads/src/lib.rs
+@@ -33,6 +33,7 @@ pub mod sampler;
+ pub mod server_core;
+ pub mod sizing;
+ pub mod stack_dump;
++pub mod stall;
+ #[cfg(any(target_os = "linux", target_os = "android"))]
+ #[path = "profile/symbols.rs"]
+ mod symbols;
+diff --git a/crates/horizon-threads/src/stall.rs b/crates/horizon-threads/src/stall.rs
+new file mode 100644
+index 0000000..35bd82a
+--- /dev/null
++++ b/crates/horizon-threads/src/stall.rs
+@@ -0,0 +1,79 @@
++//! LuxLauncher: a line in the log when the window's thread stops for seconds, which Windows shows as
++//! "not responding": what it was doing, and for how long.
++
++use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
++use std::sync::{Once, OnceLock};
++use std::time::{Duration, Instant};
++
++const DOING: [&str; 5] = [
++    "between frames",
++    "taking the next image from the driver",
++    "handing the frame to the driver",
++    "showing the frame",
++    "waiting for the graphics card",
++];
++
++/// What the window's thread is about to do.
++#[derive(Clone, Copy)]
++pub enum Doing {
++    Game,
++    Acquire,
++    Submit,
++    Present,
++    Wait,
++}
++
++static NOW: AtomicUsize = AtomicUsize::new(0);
++/// Milliseconds since [`start`] at the last [`doing`].
++static SINCE: AtomicU64 = AtomicU64::new(0);
++static STARTED: OnceLock<Instant> = OnceLock::new();
++const LONG: u64 = 3_000;
++
++fn millis() -> u64 {
++    STARTED
++        .get_or_init(Instant::now)
++        .elapsed()
++        .as_millis()
++        .try_into()
++        .unwrap_or(u64::MAX)
++}
++
++/// Called by the window's thread alone, several times a frame.
++pub fn doing(what: Doing) {
++    NOW.store(what as usize, Ordering::Relaxed);
++    SINCE.store(millis(), Ordering::Release);
++}
++
++/// Watches the calling thread's [`doing`] from a thread of its own, from the first call on.
++pub fn start() {
++    static ONCE: Once = Once::new();
++    ONCE.call_once(|| {
++        doing(Doing::Game);
++        let _ = std::thread::Builder::new()
++            .name("Window watch".into())
++            .stack_size(128 * 1024)
++            .spawn(watch);
++    });
++}
++
++fn watch() {
++    let mut told = None;
++    loop {
++        std::thread::sleep(Duration::from_secs(1));
++        let since = SINCE.load(Ordering::Acquire);
++        if let Some((from, what)) = told
++            && from != since
++        {
++            log::warn!(
++                "LuxLauncher: the window answers again; it was {what} for {:.1} s",
++                since.saturating_sub(from) as f64 / 1000.0
++            );
++            told = None;
++        }
++        let what = DOING[NOW.load(Ordering::Relaxed).min(DOING.len() - 1)];
++        if told.is_none() && millis().saturating_sub(since) > LONG {
++            log::warn!("LuxLauncher: the window has not answered for 3 s, {what}");
++            told = Some((since, what));
++        }
++    }
++}
+diff --git a/third_party/wgpu-hal/src/vulkan/adapter.rs b/third_party/wgpu-hal/src/vulkan/adapter.rs
+index fbb6596..b4fef35 100644
+--- a/third_party/wgpu-hal/src/vulkan/adapter.rs
++++ b/third_party/wgpu-hal/src/vulkan/adapter.rs
+@@ -4,7 +4,7 @@ use core::{ffi::CStr, marker::PhantomData};
+ use ash::{ext, google, khr, vk};
+ use wgpu_sync::Mutex;
+ 
+-use crate::{vulkan::semaphore_list::SemaphoreList, AllocationSizes};
++use crate::{AllocationSizes, vulkan::semaphore_list::SemaphoreList};
+ 
+ use super::semaphore_list::SemaphoreListMode;
+ 
+@@ -34,7 +34,7 @@ const RAY_TRACING_PIPELINE_FEATURES: wgt::Features =
+ mod ray_tracing_invocation_reorder {
+     use ash::vk;
+     use core::{
+-        ffi::{c_void, CStr},
++        ffi::{CStr, c_void},
+         ptr,
+     };
+ 
+@@ -2811,11 +2811,19 @@ impl super::Adapter {
+     }
+ 
+     pub fn required_device_extensions(&self, features: wgt::Features) -> Vec<&'static CStr> {
+-        let (supported_extensions, unsupported_extensions) = self
+-            .phd_capabilities
+-            .get_required_extensions(features)
+-            .iter()
+-            .partition::<Vec<&CStr>, _>(|&&extension| {
++        let mut wanted = self.phd_capabilities.get_required_extensions(features);
++        // LuxLauncher: keeps the driver from taking a window the size of the screen for itself
++        // (`swapchain/native.rs`).
++        if cfg!(windows)
++            && self
++                .instance
++                .extensions
++                .contains(&khr::get_surface_capabilities2::NAME)
++        {
++            wanted.push(ext::full_screen_exclusive::NAME);
++        }
++        let (supported_extensions, unsupported_extensions) =
++            wanted.iter().partition::<Vec<&CStr>, _>(|&&extension| {
+                 self.phd_capabilities.supports_extension(extension)
+             });
+ 
+@@ -3347,9 +3355,11 @@ impl super::Adapter {
+         let mut enabled_phd_features = self.physical_device_features(&enabled_extensions, features);
+ 
+         let default_family_index = 0;
+-        let mut family_infos = vec![vk::DeviceQueueCreateInfo::default()
+-            .queue_family_index(default_family_index)
+-            .queue_priorities(&[1.0])];
++        let mut family_infos = vec![
++            vk::DeviceQueueCreateInfo::default()
++                .queue_family_index(default_family_index)
++                .queue_priorities(&[1.0]),
++        ];
+ 
+         let mut pre_info = vk::DeviceCreateInfo::default();
+ 
+diff --git a/third_party/wgpu-hal/src/vulkan/instance.rs b/third_party/wgpu-hal/src/vulkan/instance.rs
+index 777dfdd..93ed1a3 100644
+--- a/third_party/wgpu-hal/src/vulkan/instance.rs
++++ b/third_party/wgpu-hal/src/vulkan/instance.rs
+@@ -1,6 +1,6 @@
+ use alloc::{borrow::ToOwned as _, boxed::Box, ffi::CString, string::String, sync::Arc, vec::Vec};
+ use core::{
+-    ffi::{c_void, CStr},
++    ffi::{CStr, c_void},
+     marker::PhantomData,
+     slice,
+     str::FromStr,
+@@ -376,6 +376,11 @@ impl super::Instance {
+         // so that we don't have to conditionally use the functions provided by the 1.1 instance
+         extensions.push(khr::get_physical_device_properties2::NAME);
+ 
++        // LuxLauncher: VK_EXT_full_screen_exclusive needs it (`native.rs`).
++        if cfg!(windows) {
++            extensions.push(khr::get_surface_capabilities2::NAME);
++        }
++
+         // Only keep available extensions.
+         extensions.retain(|&ext| {
+             if instance_extensions
+diff --git a/third_party/wgpu-hal/src/vulkan/swapchain/native.rs b/third_party/wgpu-hal/src/vulkan/swapchain/native.rs
+index 8db321b..5c5b733 100644
+--- a/third_party/wgpu-hal/src/vulkan/swapchain/native.rs
++++ b/third_party/wgpu-hal/src/vulkan/swapchain/native.rs
+@@ -7,12 +7,11 @@ use ash::{google, khr, vk};
+ use wgpu_sync::{Mutex, MutexGuard};
+ 
+ use crate::vulkan::{
+-    conv, map_host_device_oom_and_lost_err,
++    DeviceShared, InstanceShared, PnextChain, conv, map_host_device_oom_and_lost_err,
+     semaphore_list::SemaphoreType,
+     swapchain::{
+         Surface, SurfaceTextureMetadata, Swapchain, SwapchainSubmissionSemaphoreGuard, WindowHandle,
+     },
+-    DeviceShared, InstanceShared, PnextChain,
+ };
+ 
+ pub(crate) struct NativeSurface {
+@@ -256,6 +255,19 @@ impl Surface for NativeSurface {
+             info = info.push_next(&mut format_list_info);
+         }
+ 
++        // LuxLauncher: a borderless window the size of the screen stays an ordinary window.
++        // Otherwise NVIDIA's driver gives it the whole screen, and takes it back inside
++        // vkQueuePresentKHR when the player presses Alt+Tab, where the window's own thread waits.
++        let mut shared_screen = vk::SurfaceFullScreenExclusiveInfoEXT::default()
++            .full_screen_exclusive(vk::FullScreenExclusiveEXT::DISALLOWED);
++        if device
++            .shared
++            .enabled_extensions
++            .contains(&ash::ext::full_screen_exclusive::NAME)
++        {
++            info = info.push_next(&mut shared_screen);
++        }
++
+         let create_chain = self.next_swapchain_create_chain.lock().take();
+         if let Some(chain) = create_chain {
+             // SAFETY: The contract on `Surface::set_next_swapchain_create_chain()` keeps

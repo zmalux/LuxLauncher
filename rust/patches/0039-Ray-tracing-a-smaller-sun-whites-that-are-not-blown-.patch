@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 19:06:34 +0000
-Subject: [PATCH 39/44] Ray tracing: a smaller sun, whites that are not blown
+Subject: [PATCH 39/46] Ray tracing: a smaller sun, whites that are not blown
  out, and blue soul fire
 
 ---

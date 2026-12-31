@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:06:51 +0000
-Subject: [PATCH 34/44] Ray tracing pack 3: mirrors, light through coloured
+Subject: [PATCH 34/46] Ray tracing pack 3: mirrors, light through coloured
  glass, clear water, blocky clouds and glowing blocks
 
 ---

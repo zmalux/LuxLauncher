@@ -13,7 +13,7 @@ use super::files::{self, Content, OFF};
 use super::http::{self, Hash, Item};
 use super::installation::{self, Installation, Loader};
 use super::job::{Job, Result};
-use super::{loaders, paths};
+use super::{loaders, paths, rust_game};
 
 type Zip = ZipArchive<BufReader<File>>;
 
@@ -60,7 +60,7 @@ pub fn install_file(archive: &Path, name: Option<&str>, job: &Job) -> Result<Ins
     } else {
         return Err(unknown.into());
     };
-    let profile = if pack.loader == Loader::Vanilla { pack.minecraft.clone() } else { loaders::install(pack.loader, &pack.minecraft, pack.edition.as_deref(), job)? };
+    let profile = if matches!(pack.loader, Loader::Vanilla | Loader::Rust) { pack.minecraft.clone() } else { loaders::install(pack.loader, &pack.minecraft, pack.edition.as_deref(), job)? };
     let staging = paths::Staging::new()?;
     let items: Vec<Item> = pack
         .files
@@ -88,6 +88,9 @@ fn read(zip: &mut Zip, name: &str) -> Result<Option<Value>> {
     Ok(Some(serde_json::from_slice(data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&data))?))
 }
 
+/// What a pack for Minecraft in Rust asks for, and the edition of its files that this launcher reads.
+const RUST: (&str, &str) = ("luxlauncher-rust", "1");
+
 const NEEDS: [(&str, Loader); 4] = [("fabric-loader", Loader::Fabric), ("quilt-loader", Loader::Quilt), ("forge", Loader::Forge), ("neoforge", Loader::NeoForge)];
 
 fn read_modrinth(index: &Value) -> Result<Pack> {
@@ -102,6 +105,18 @@ fn read_modrinth(index: &Value) -> Result<Pack> {
         if let Some(edition) = needs[name].as_str() {
             (pack.loader, pack.edition) = (loader, Some(edition.into()));
         }
+    }
+    if let Some(edition) = needs[RUST.0].as_str() {
+        if pack.loader != Loader::Vanilla {
+            return Err("O modpack pede o Minecraft em Rust e um loader de Java ao mesmo tempo.".into());
+        }
+        if edition != RUST.1 {
+            return Err("Este modpack precisa de um LuxLauncher mais novo.".into());
+        }
+        if !rust_game::supports(&pack.minecraft) {
+            return Err(format!("O Minecraft {} ainda não existe em Rust.", pack.minecraft).into());
+        }
+        pack.loader = Loader::Rust;
     }
     for file in index["files"].as_array().into_iter().flatten().filter(|x| x["env"]["client"] != "unsupported") {
         let url = file["downloads"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|x| is_allowed(x)).ok_or("O modpack aponta para um endereço de download não permitido.")?;
@@ -236,6 +251,8 @@ fn index(item: &Installation, name: &str, version: &str, summary: &str, linked: 
     if let Some((key, _)) = NEEDS.iter().find(|x| x.1 == item.loader) {
         let edition = installation::edition(&item.profile, &item.minecraft).ok_or_else(|| format!("Não foi possível descobrir a versão do {} desta instalação.", item.loader.name()))?;
         needs[*key] = edition.into();
+    } else if item.loader == Loader::Rust {
+        needs[RUST.0] = RUST.1.into();
     }
     // The format only takes these three words, and what is in the pack must reach the player.
     let side = |x: &str| if x == "required" { "required" } else { "optional" };
@@ -264,6 +281,16 @@ mod tests {
         let pack = read_modrinth(&index).unwrap();
         assert_eq!((pack.minecraft.as_str(), pack.loader, pack.edition.as_deref()), ("1.20.1", Loader::Fabric, Some("0.16.0")));
         assert_eq!(pack.files, [PackFile { path: "mods/a.jar".into(), url: file.url, hash: Hash::Sha512("aa".into()), size: 2 }]);
+    }
+
+    #[test]
+    fn packs_for_the_versions_in_rust() {
+        let pack = |minecraft: &str, edition: &str| read_modrinth(&json!({"dependencies": {"minecraft": minecraft, "luxlauncher-rust": edition}, "files": []}));
+        assert_eq!(pack("26.4.1", "1").unwrap().loader, Loader::Rust);
+        let item = Installation { profile: "1.20.1".into(), minecraft: "1.20.1".into(), loader: Loader::Rust, ..Default::default() };
+        assert_eq!(read_modrinth(&index(&item, "Meu", "1.0", "", &[]).unwrap()).unwrap().loader, Loader::Rust);
+        assert!(pack("26.4.1", "2").is_err() && pack("1.8.9", "1").is_err());
+        assert!(read_modrinth(&json!({"dependencies": {"minecraft": "26.4.1", "luxlauncher-rust": "1", "fabric-loader": "0.16.0"}})).is_err());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 03:52:52 +0000
-Subject: [PATCH 48/49] Windows: the window goes on answering while the driver
+Subject: [PATCH 48/50] Windows: the window goes on answering while the driver
  holds the picture back on Alt+Tab, and short stops are told in the log
 
 ---

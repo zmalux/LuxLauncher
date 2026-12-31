@@ -1,0 +1,160 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:39:02 +0000
+Subject: [PATCH 50/50] 1.16 to 1.16.4
+
+---
+ crates/horizon-protocol/src/adapter.rs        | 17 +++++++++--
+ .../src/adapter/vintage/mod.rs                |  2 +-
+ crates/horizon-world/src/level/place.rs       |  8 ++++++
+ crates/lux-versions/src/lib.rs                | 28 +++++++++++++------
+ 4 files changed, 43 insertions(+), 12 deletions(-)
+
+diff --git a/crates/horizon-protocol/src/adapter.rs b/crates/horizon-protocol/src/adapter.rs
+index 02617d2..1fc69d9 100644
+--- a/crates/horizon-protocol/src/adapter.rs
++++ b/crates/horizon-protocol/src/adapter.rs
+@@ -103,6 +103,9 @@ pub enum ServerVersion {
+     V1_17,
+     /// 1.16.4 and 1.16.5: one protocol.
+     V1_16_5,
++    /// Its packets are 1.16.5's, under a number of its own, as 1.16.2's are.
++    V1_16_3,
++    V1_16_2,
+ }
+ 
+ impl ServerVersion {
+@@ -113,7 +116,7 @@ impl ServerVersion {
+     }
+ 
+     /// Newest first.
+-    pub const ALL: [Self; 26] = [
++    pub const ALL: [Self; 28] = [
+         Self::Current,
+         Self::V26_4,
+         Self::V26_3,
+@@ -140,6 +143,8 @@ impl ServerVersion {
+         Self::V1_17_1,
+         Self::V1_17,
+         Self::V1_16_5,
++        Self::V1_16_3,
++        Self::V1_16_2,
+     ];
+ 
+     /// Whether this server or client lays its packets out as the pinned version does (26.4 and 26.4.1 differ
+@@ -189,6 +194,8 @@ impl ServerVersion {
+             Self::V1_17_1 => 756,
+             Self::V1_17 => 755,
+             Self::V1_16_5 => 754,
++            Self::V1_16_3 => 753,
++            Self::V1_16_2 => 751,
+         }
+     }
+ 
+@@ -221,6 +228,8 @@ impl ServerVersion {
+             Self::V1_17_1 => "1.17.1",
+             Self::V1_17 => "1.17",
+             Self::V1_16_5 => "1.16.5",
++            Self::V1_16_3 => "1.16.3",
++            Self::V1_16_2 => "1.16.2",
+         }
+     }
+ 
+@@ -754,7 +763,11 @@ mod tests {
+             ServerVersion::from_protocol(754),
+             Some(ServerVersion::V1_16_5)
+         );
+-        assert_eq!(ServerVersion::from_protocol(753), None);
++        assert_eq!(
++            ServerVersion::from_protocol(751),
++            Some(ServerVersion::V1_16_2)
++        );
++        assert_eq!(ServerVersion::from_protocol(752), None);
+         assert!(!ServerVersion::V1_20_2.is_vintage());
+         assert!(ServerVersion::V1_20_1.is_vintage());
+         assert!(ServerVersion::V26_1.at_most(ServerVersion::V26_2));
+diff --git a/crates/horizon-protocol/src/adapter/vintage/mod.rs b/crates/horizon-protocol/src/adapter/vintage/mod.rs
+index 311c012..d434c20 100644
+--- a/crates/horizon-protocol/src/adapter/vintage/mod.rs
++++ b/crates/horizon-protocol/src/adapter/vintage/mod.rs
+@@ -57,7 +57,7 @@ pub struct Tables {
+ 
+ fn tables(protocol: i32) -> Option<&'static Tables> {
+     Some(match protocol {
+-        754 => &tables::V754,
++        751 | 753 | 754 => &tables::V754,
+         755 => &tables::V755,
+         756 => &tables::V756,
+         757 => &tables::V757,
+diff --git a/crates/horizon-world/src/level/place.rs b/crates/horizon-world/src/level/place.rs
+index 6aabe20..1580cc2 100644
+--- a/crates/horizon-world/src/level/place.rs
++++ b/crates/horizon-world/src/level/place.rs
+@@ -620,6 +620,10 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
+                 } else {
+                     default
+                 };
++                // LuxLauncher: until 1.16.2 a chain only hung down.
++                if class == Class::Chain && horizon_core::lux::older_than([1, 16, 2]) {
++                    return Some(Some(wl(default)));
++                }
+                 Some(wl(state))
+             }
+             Class::CalibratedSculkSensor => {
+@@ -1185,6 +1189,10 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
+                     if axis_of(direction) == Axis::Y {
+                         let state = table.set_bool(default, p.hanging, direction == Direction::Up);
+                         if self.can_survive(state, pos) {
++                            // LuxLauncher: water around a lantern came with 1.16.2.
++                            if horizon_core::lux::older_than([1, 16, 2]) {
++                                return Some(Some(state));
++                            }
+                             return Some(Some(wl(state)));
+                         }
+                     }
+diff --git a/crates/lux-versions/src/lib.rs b/crates/lux-versions/src/lib.rs
+index 917b1b7..2f1dd4a 100644
+--- a/crates/lux-versions/src/lib.rs
++++ b/crates/lux-versions/src/lib.rs
+@@ -48,15 +48,12 @@ struct Edition {
+ }
+ 
+ const EDITIONS: &[Edition] = &[
+-    Edition {
+-        version: "1.16.5",
+-        lux: include_str!("../data/1.16/lux.json"),
+-        world: include_str!("../data/1.16/world.json"),
+-        climate: false,
+-        content: &[include_str!("../data/1.16/content.json")],
+-        textures: &[include_str!("../data/1.16/textures.json")],
+-        creative: include_str!("../data/1.16/creative.json"),
+-    },
++    nether_update("1.16"),
++    nether_update("1.16.1"),
++    nether_update("1.16.2"),
++    nether_update("1.16.3"),
++    nether_update("1.16.4"),
++    nether_update("1.16.5"),
+     caves_and_cliffs("1.17"),
+     caves_and_cliffs("1.17.1"),
+     new_heights("1.18"),
+@@ -94,6 +91,19 @@ const EDITIONS: &[Edition] = &[
+     before_the_fix("26.4"),
+ ];
+ 
++/// 1.16 and its fixes. What 1.16.2 brought (the piglin brute), their own files say.
++const fn nether_update(version: &'static str) -> Edition {
++    Edition {
++        version,
++        lux: include_str!("../data/1.16/lux.json"),
++        world: include_str!("../data/1.16/world.json"),
++        climate: false,
++        content: &[include_str!("../data/1.16/content.json")],
++        textures: &[include_str!("../data/1.16/textures.json")],
++        creative: include_str!("../data/1.16/creative.json"),
++    }
++}
++
+ /// 1.17 and its fixes, which changed nothing that is told apart here.
+ const fn caves_and_cliffs(version: &'static str) -> Edition {
+     Edition {

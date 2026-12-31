@@ -130,7 +130,7 @@ jobs:
           cat > notes.md <<EOF
           O jogo que o [LuxLauncher](https://github.com/$GH_REPO/releases/latest) instala sozinho em "Em Rust". Não precisa baixar nada daqui.
 
-          É uma versão **modificada** do [Horizon](https://github.com/horizon-rust/horizon), o Minecraft 26.4.1 em Rust feito pela equipe do Horizon e seus colaboradores. Esta joga cada versão da 1.16.5 até a 26.4.1, com o mundo, os itens e as regras de cada uma, entra nos servidores dessas versões e tem a entrada do LuxLauncher. Não é o Horizon oficial, e o projeto Horizon não dá suporte a ela.
+          É uma versão **modificada** do [Horizon](https://github.com/horizon-rust/horizon), o Minecraft 26.4.1 em Rust feito pela equipe do Horizon e seus colaboradores. Esta joga cada versão da 1.14 até a 26.4.1, com o mundo, os itens e as regras de cada uma, entra nos servidores dessas versões e tem a entrada do LuxLauncher. Não é o Horizon oficial, e o projeto Horizon não dá suporte a ela.
 
           - SHA-256 de \`luxlauncher-rust-windows-x64.zip\`: \`$(sha256sum luxlauncher-rust-windows-x64.zip | cut -d' ' -f1)\`
           - Licença: GNU LGPL 3.0 ou posterior, com partes em MIT. Os textos, os avisos de terceiros e o código-fonte completo desta versão estão abaixo.

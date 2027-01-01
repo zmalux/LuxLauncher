@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 23:17:07 +0000
-Subject: [PATCH 54/55] lux-prepare: the Nether's climates are the version's
+Subject: [PATCH 54/57] lux-prepare: the Nether's climates are the version's
 
 ---
  crates/lux-versions/src/world.rs | 15 +++++++++++++++

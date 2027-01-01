@@ -1,0 +1,2240 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 02:20:49 +0000
+Subject: [PATCH 56/57] 1.13 to 1.13.2
+
+---
+ .../src/game/mobs/creatures/mod.rs            |   19 +
+ .../src/game/mobs/custom_spawners.rs          |   11 +
+ crates/horizon-client/src/merchant.rs         |   10 +
+ .../horizon-client/src/mobs/villager_jobs.rs  |   24 +-
+ crates/horizon-world/src/worldgen/lux.rs      |   11 +-
+ .../horizon-world/src/worldgen/lux/layers.rs  |  106 +-
+ .../horizon-world/src/worldgen/structure.rs   |    1 +
+ .../src/worldgen/structure/old_village.rs     | 1219 +++++++++++++++++
+ .../src/worldgen/structure/saved_legacy.rs    |    4 +
+ .../src/worldgen/structure/start.rs           |    9 +
+ crates/lux-versions/data/1.13/content.json    |    1 +
+ crates/lux-versions/data/1.13/creative.json   |   94 ++
+ crates/lux-versions/data/1.13/lux.json        |    1 +
+ crates/lux-versions/data/1.13/textures.json   |   58 +
+ crates/lux-versions/data/1.13/world.json      |    1 +
+ crates/lux-versions/src/assets.rs             |    6 +
+ crates/lux-versions/src/lib.rs                |   27 +-
+ crates/lux-versions/src/old.rs                |   17 +-
+ crates/lux-versions/src/world.rs              |   31 +-
+ tools/lux/trades_old.py                       |   88 ++
+ tools/lux/world_1_13.py                       |   78 ++
+ 21 files changed, 1783 insertions(+), 33 deletions(-)
+ create mode 100644 crates/horizon-world/src/worldgen/structure/old_village.rs
+ create mode 100644 crates/lux-versions/data/1.13/content.json
+ create mode 100644 crates/lux-versions/data/1.13/creative.json
+ create mode 100644 crates/lux-versions/data/1.13/lux.json
+ create mode 100644 crates/lux-versions/data/1.13/textures.json
+ create mode 100644 crates/lux-versions/data/1.13/world.json
+ create mode 100644 tools/lux/trades_old.py
+ create mode 100644 tools/lux/world_1_13.py
+
+diff --git a/crates/horizon-client/src/game/mobs/creatures/mod.rs b/crates/horizon-client/src/game/mobs/creatures/mod.rs
+index 6207106..fc9a10f 100644
+--- a/crates/horizon-client/src/game/mobs/creatures/mod.rs
++++ b/crates/horizon-client/src/game/mobs/creatures/mod.rs
+@@ -1037,6 +1037,22 @@ impl Game<'_> {
+         }
+     }
+     /// Finalize a converted frog or witch before it joins the level.
++    /// Before 1.14 an ocelot that trusted was the player's cat from then on: black, red or siamese.
++    fn ocelot_to_cat(&mut self, index: usize, owner: [i32; 4]) {
++        let mut ocelot = self.mobs[index].clone();
++        let coat = ocelot.random.next_int_bound(3).unwrap_or(0) as usize;
++        let coat = ["black", "red", "siamese"][coat];
++        let params = horizon_client::mobs::conversion::Params::KEEP_ALL;
++        self.convert_to(&ocelot, "minecraft:cat", params, false, |_, cat| {
++            use horizon_client::mobs::tame;
++            let variant = tame::CAT_VARIANTS.iter().position(|name| *name == coat);
++            cat.extra.variant = variant.unwrap_or(0) as u8;
++            tame::set_tame(cat, true);
++            cat.extra.owner = Some(owner);
++            cat.extra.sitting = true;
++            cat.persistent = true;
++        });
++    }
+     fn finalize_converted(&mut self, mob: &mut Mob) {
+         // A mod that stops a conversion's finalization leaves the mob as converted.
+         self.finalize_with(mob, SpawnReason::Conversion, None);
+@@ -9268,6 +9284,9 @@ impl Game<'_> {
+         if let Some(trusts) = ocelot_trust {
+             // `spawnTrustingParticles` on the clients: entity event 41 (hearts) or 40 (smoke).
+             self.mob_event_particles(self.mobs[index].id, if trusts { 41 } else { 40 });
++            if trusts && horizon_core::lux::older_than([1, 14, 0]) {
++                self.ocelot_to_cat(index, acting);
++            }
+         }
+         if let Some(fresh) = stew_particles {
+             // `SpellParticleOption.create(EFFECT, -1, 1)` is the plain white
+diff --git a/crates/horizon-client/src/game/mobs/custom_spawners.rs b/crates/horizon-client/src/game/mobs/custom_spawners.rs
+index c2adbf8..b0fb42d 100644
+--- a/crates/horizon-client/src/game/mobs/custom_spawners.rs
++++ b/crates/horizon-client/src/game/mobs/custom_spawners.rs
+@@ -46,6 +46,17 @@ impl Game<'_> {
+             .cloned()
+         {
+             at += 1;
++            // Cats lived in villages, pillagers roamed and traders wandered from 1.14 on.
++            if horizon_core::lux::older_than([1, 14, 0])
++                && matches!(
++                    entry,
++                    SpawnerEntry::Builtin(
++                        SpawnerKind::WanderingTrader | SpawnerKind::Patrol | SpawnerKind::Cat,
++                    )
++                )
++            {
++                continue;
++            }
+             match entry {
+                 SpawnerEntry::Builtin(
+                     SpawnerKind::WanderingTrader | SpawnerKind::Patrol | SpawnerKind::Cat,
+diff --git a/crates/horizon-client/src/merchant.rs b/crates/horizon-client/src/merchant.rs
+index e986612..f9bbc41 100644
+--- a/crates/horizon-client/src/merchant.rs
++++ b/crates/horizon-client/src/merchant.rs
+@@ -305,6 +305,16 @@ impl Session {
+             let mut pop = 3 + self.random.next_int_bound(4).unwrap_or(0);
+             self.xp += offer.xp;
+             self.last_traded = true;
++            // Before 1.14 no work at a job site brought sold out offers back: a new offer's first
++            // trade did, and one in five of the others.
++            if horizon_core::lux::older_than([1, 14, 0])
++                && (offer.uses == 1 || self.random.next_int_bound(5) == Ok(0))
++            {
++                for o in self.offers.iter_mut().filter(|o| o.uses >= o.max_uses) {
++                    let more = |r: &mut _| RandomSource::next_int_bound(r, 6).unwrap_or(0);
++                    o.max_uses += 2 + more(&mut self.random) + more(&mut self.random);
++                }
++            }
+             if can_level_up(self.level) && self.xp >= max_xp(self.level) {
+                 self.level += 1;
+                 if let Some(env) = env {
+diff --git a/crates/horizon-client/src/mobs/villager_jobs.rs b/crates/horizon-client/src/mobs/villager_jobs.rs
+index 0ccf483..79b024d 100644
+--- a/crates/horizon-client/src/mobs/villager_jobs.rs
++++ b/crates/horizon-client/src/mobs/villager_jobs.rs
+@@ -36,12 +36,14 @@ pub(super) fn vanilla_state_poi(
+     if name == "minecraft:bell" {
+         return Some(PoiType::Meeting);
+     }
++    // Before 1.14 a villager had its profession from birth, and no block was for one.
++    let jobs = !horizon_core::lux::older_than([1, 14, 0]);
+     let state = w.registry.state(state)?;
+     let part = state.properties.get("part").map(String::as_str);
+     if let Some(home) = runtime_bed_poi(name, part) {
+         return Some(home);
+     }
+-    horizon_world::poi::vanilla_poi(state).filter(|p| p.is_job())
++    horizon_world::poi::vanilla_poi(state).filter(|p| jobs && p.is_job())
+ }
+ pub(super) fn runtime_bed_poi(name: &str, part: Option<&str>) -> Option<PoiType> {
+     // PoiTypes.BEDS contains the colored Blocks.BED collection, not STRAW_BED.
+@@ -326,6 +328,9 @@ pub fn apply_yield_job_site(
+ }
+ 
+ pub(super) fn reset_profession(m: &mut Mob, cx: &mut Bx) -> bool {
++    if horizon_core::lux::older_than([1, 14, 0]) {
++        return profession_from_birth(m, cx);
++    }
+     if mem(m).job_site.present() {
+         return false;
+     }
+@@ -342,6 +347,23 @@ pub(super) fn reset_profession(m: &mut Mob, cx: &mut Bx) -> bool {
+     }
+ }
+ 
++/// Before 1.14: one of six professions, and one of its careers, for a villager that has none.
++fn profession_from_birth(m: &mut Mob, cx: &mut Bx) -> bool {
++    use horizon_world::worldgen::structure::old_village::CAREERS;
++    if m.extra.profession.index() != Some(crate::mobs::villager::NONE) {
++        return false;
++    }
++    let mut one = |of: usize| m.random.next_int_bound(of as i32).unwrap_or(0) as usize;
++    let careers = CAREERS[one(CAREERS.len())];
++    let career = format!("minecraft:{}", careers[one(careers.len())]);
++    let Some(index) = cx.w.professions.resolve(&career) else {
++        return false;
++    };
++    crate::mobs::villager::set_profession(m, cx.w.professions, index);
++    cx.refresh = true;
++    true
++}
++
+ pub(super) fn assign_profession(m: &mut Mob, cx: &mut Bx, r: &mut bool) -> bool {
+     if cx.w.professions.state_index(&m.extra.profession).is_none() {
+         return false;
+diff --git a/crates/horizon-world/src/worldgen/lux.rs b/crates/horizon-world/src/worldgen/lux.rs
+index 6c5aa55..ec2190a 100644
+--- a/crates/horizon-world/src/worldgen/lux.rs
++++ b/crates/horizon-world/src/worldgen/lux.rs
+@@ -23,8 +23,15 @@ pub fn owns(id: &str) -> bool {
+     id.starts_with("lux:")
+ }
+ 
+-static NAMES: LazyLock<Vec<String>> =
+-    LazyLock::new(|| biomes::ALL.iter().map(|b| b.name.to_owned()).collect());
++static NAMES: LazyLock<Vec<String>> = LazyLock::new(|| {
++    // Never drawn before 1.14, when there was none; the numbers stay as they are.
++    let bamboo = !horizon_core::lux::older_than([1, 14, 0]);
++    let names = biomes::ALL.iter().map(|b| match b.name {
++        name if name.contains("bamboo") && !bamboo => "minecraft:jungle".to_owned(),
++        name => name.to_owned(),
++    });
++    names.collect()
++});
+ 
+ struct Layered {
+     large_biomes: bool,
+diff --git a/crates/horizon-world/src/worldgen/lux/layers.rs b/crates/horizon-world/src/worldgen/lux/layers.rs
+index f13dcee..910e231 100644
+--- a/crates/horizon-world/src/worldgen/lux/layers.rs
++++ b/crates/horizon-world/src/worldgen/lux/layers.rs
+@@ -186,9 +186,9 @@ impl Layers {
+             }
+         };
+         match layer.kind {
+-            Kind::Continent => each(&mut |x, z| {
+-                i32::from((x == 0 && z == 0) || next(layer.cell(x, z), 10) == 0)
+-            }),
++            Kind::Continent => {
++                each(&mut |x, z| i32::from((x == 0 && z == 0) || next(layer.cell(x, z), 10) == 0))
++            }
+             Kind::ZoomFuzzy | Kind::Zoom => {
+                 let (px, pz) = (x >> 1, z >> 1);
+                 let pw = ((x + w as i32 - 1) >> 1) - px + 2;
+@@ -206,7 +206,11 @@ impl Layers {
+                 each(&mut |x, z| {
+                     let v = p.at(x, z);
+                     let alone = v == OCEAN && sides(&p, x, z).iter().all(|&s| s == OCEAN);
+-                    if alone && next(layer.cell(x, z), 2) == 0 { 1 } else { v }
++                    if alone && next(layer.cell(x, z), 2) == 0 {
++                        1
++                    } else {
++                        v
++                    }
+                 });
+             }
+             Kind::Snow => {
+@@ -264,8 +268,7 @@ impl Layers {
+                 let p = around();
+                 each(&mut |x, z| {
+                     let v = p.at(x, z);
+-                    if is_shallow_ocean(v) && sides(&p, x, z).iter().all(|&s| is_shallow_ocean(s))
+-                    {
++                    if is_shallow_ocean(v) && sides(&p, x, z).iter().all(|&s| is_shallow_ocean(s)) {
+                         deep(v)
+                     } else {
+                         v
+@@ -284,9 +287,11 @@ impl Layers {
+                 });
+             }
+             Kind::Bamboo => {
++                // None of it before 1.14.
++                let grows = !horizon_core::lux::older_than([1, 14, 0]);
+                 let p = same();
+                 each(&mut |x, z| match p.at(x, z) {
+-                    JUNGLE if next(layer.cell(x, z), 10) == 0 => BAMBOO_JUNGLE,
++                    JUNGLE if grows && next(layer.cell(x, z), 10) == 0 => BAMBOO_JUNGLE,
+                     v => v,
+                 });
+             }
+@@ -297,9 +302,7 @@ impl Layers {
+             Kind::Hills => {
+                 let p = around();
+                 let river = self.grid(layer.second, x, z, w, h);
+-                each(&mut |x, z| {
+-                    hills(layer, p.at(x, z), river.at(x, z), sides(&p, x, z), x, z)
+-                });
++                each(&mut |x, z| hills(layer, p.at(x, z), river.at(x, z), sides(&p, x, z), x, z));
+             }
+             Kind::Sunflower => {
+                 let p = same();
+@@ -317,7 +320,11 @@ impl Layers {
+                 let reduce = |v: i32| if v >= 2 { 2 + (v & 1) } else { v };
+                 each(&mut |x, z| {
+                     let v = reduce(p.at(x, z));
+-                    if sides(&p, x, z).iter().all(|&s| reduce(s) == v) { -1 } else { RIVER }
++                    if sides(&p, x, z).iter().all(|&s| reduce(s) == v) {
++                        -1
++                    } else {
++                        RIVER
++                    }
+                 });
+             }
+             Kind::Smooth => {
+@@ -327,7 +334,11 @@ impl Layers {
+                     match (west == east, north == south) {
+                         (true, true) if west == north => west,
+                         (true, true) => {
+-                            if layer.cell(x, z) >> 24 & 1 == 1 { north } else { west }
++                            if layer.cell(x, z) >> 24 & 1 == 1 {
++                                north
++                            } else {
++                                west
++                            }
+                         }
+                         (true, false) => west,
+                         (false, true) => north,
+@@ -380,14 +391,20 @@ impl Layers {
+                     };
+                     let near_land = || {
+                         (-8..=8).step_by(4).any(|dx| {
+-                            (-8..=8).step_by(4).any(|dz| !is_ocean(p.at(x + dx, z + dz)))
++                            (-8..=8)
++                                .step_by(4)
++                                .any(|dz| !is_ocean(p.at(x + dx, z + dz)))
+                         })
+                     };
+                     if milder != water && near_land() {
+                         return milder;
+                     }
+                     // The map has no deep warm ocean: only the biome exists.
+-                    if land == DEEP_OCEAN && water != WARM_OCEAN { deep(water) } else { water }
++                    if land == DEEP_OCEAN && water != WARM_OCEAN {
++                        deep(water)
++                    } else {
++                        water
++                    }
+                 });
+             }
+         }
+@@ -397,10 +414,20 @@ impl Layers {
+ 
+ /// North, east, west and south.
+ fn sides(p: &Grid, x: i32, z: i32) -> [i32; 4] {
+-    [p.at(x, z - 1), p.at(x + 1, z), p.at(x - 1, z), p.at(x, z + 1)]
++    [
++        p.at(x, z - 1),
++        p.at(x + 1, z),
++        p.at(x - 1, z),
++        p.at(x, z + 1),
++    ]
+ }
+ fn corners(p: &Grid, x: i32, z: i32) -> [i32; 4] {
+-    [p.at(x - 1, z - 1), p.at(x + 1, z - 1), p.at(x - 1, z + 1), p.at(x + 1, z + 1)]
++    [
++        p.at(x - 1, z - 1),
++        p.at(x + 1, z - 1),
++        p.at(x - 1, z + 1),
++        p.at(x + 1, z + 1),
++    ]
+ }
+ 
+ fn zoom(layer: &Layer, p: &Grid, x: i32, z: i32, fuzzy: bool) -> i32 {
+@@ -440,7 +467,11 @@ fn land(layer: &Layer, p: &Grid, x: i32, z: i32) -> i32 {
+     let [nw, ne, sw, se] = corners(p, x, z);
+     if v != OCEAN {
+         let coast = v != FOREST && [nw, ne, sw, se].contains(&OCEAN);
+-        return if coast && next(layer.cell(x, z), 5) == 0 { OCEAN } else { v };
++        return if coast && next(layer.cell(x, z), 5) == 0 {
++            OCEAN
++        } else {
++            v
++        };
+     }
+     if [nw, ne, sw, se] == [OCEAN; 4] {
+         return v;
+@@ -457,7 +488,11 @@ fn land(layer: &Layer, p: &Grid, x: i32, z: i32) -> i32 {
+             seed = step(seed, layer.salt);
+         }
+     }
+-    if picked == FOREST || next(seed, 3) == 0 { picked } else { OCEAN }
++    if picked == FOREST || next(seed, 3) == 0 {
++        picked
++    } else {
++        OCEAN
++    }
+ }
+ 
+ fn climate_biome(layer: &Layer, value: i32, x: i32, z: i32) -> i32 {
+@@ -486,7 +521,10 @@ fn biome_edge(v: i32, sides: [i32; 4]) -> i32 {
+         GIANT_TREE_TAIGA => TAIGA,
+         DESERT if sides.contains(&SNOWY_TUNDRA) => return WOODED_MOUNTAINS,
+         SWAMP => {
+-            return if [DESERT, SNOWY_TAIGA, SNOWY_TUNDRA].iter().any(|b| sides.contains(b)) {
++            return if [DESERT, SNOWY_TAIGA, SNOWY_TUNDRA]
++                .iter()
++                .any(|b| sides.contains(b))
++            {
+                 PLAINS
+             } else if [JUNGLE, BAMBOO_JUNGLE].iter().any(|b| sides.contains(b)) {
+                 JUNGLE_EDGE
+@@ -496,7 +534,11 @@ fn biome_edge(v: i32, sides: [i32; 4]) -> i32 {
+         }
+         _ => return v,
+     };
+-    if sides.iter().all(|&s| similar(s, v)) { v } else { edge }
++    if sides.iter().all(|&s| similar(s, v)) {
++        v
++    } else {
++        edge
++    }
+ }
+ 
+ fn hills(layer: &Layer, v: i32, river: i32, sides: [i32; 4], x: i32, z: i32) -> i32 {
+@@ -530,14 +572,22 @@ fn hills(layer: &Layer, v: i32, river: i32, sides: [i32; 4], x: i32, z: i32) ->
+         SAVANNA => SAVANNA_PLATEAU,
+         v if similar(v, WOODED_BADLANDS_PLATEAU) => BADLANDS,
+         v if is_deep_ocean(v) && draw(3) == 0 => {
+-            if draw(2) == 0 { PLAINS } else { FOREST }
++            if draw(2) == 0 {
++                PLAINS
++            } else {
++                FOREST
++            }
+         }
+         v => v,
+     };
+     if turn == 0 && hill != v {
+         hill = mutated(hill).unwrap_or(v);
+     }
+-    if hill != v && sides.iter().filter(|&&s| similar(s, v)).count() >= 3 { hill } else { v }
++    if hill != v && sides.iter().filter(|&&s| similar(s, v)).count() >= 3 {
++        hill
++    } else {
++        v
++    }
+ }
+ 
+ fn shore(v: i32, sides: [i32; 4]) -> i32 {
+@@ -558,10 +608,18 @@ fn shore(v: i32, sides: [i32; 4]) -> i32 {
+         MOUNTAINS | WOODED_MOUNTAINS if by_sea => STONE_SHORE,
+         MOUNTAINS | WOODED_MOUNTAINS => v,
+         v if is_snowy(v) => {
+-            if by_sea && !is_ocean(v) { SNOWY_BEACH } else { v }
++            if by_sea && !is_ocean(v) {
++                SNOWY_BEACH
++            } else {
++                v
++            }
+         }
+         BADLANDS | WOODED_BADLANDS_PLATEAU => {
+-            if by_sea || sides.iter().all(|&s| is_badlands(s)) { v } else { DESERT }
++            if by_sea || sides.iter().all(|&s| is_badlands(s)) {
++                v
++            } else {
++                DESERT
++            }
+         }
+         OCEAN | DEEP_OCEAN | RIVER | SWAMP => v,
+         _ if by_sea => BEACH,
+diff --git a/crates/horizon-world/src/worldgen/structure.rs b/crates/horizon-world/src/worldgen/structure.rs
+index cbd97ba..441e585 100644
+--- a/crates/horizon-world/src/worldgen/structure.rs
++++ b/crates/horizon-world/src/worldgen/structure.rs
+@@ -16,6 +16,7 @@ pub mod monument;
+ pub mod monument_floor;
+ pub mod nether_fossil;
+ pub mod ocean_ruin;
++pub mod old_village;
+ pub mod piece_limited;
+ pub mod processor;
+ pub mod ruined_portal;
+diff --git a/crates/horizon-world/src/worldgen/structure/old_village.rs b/crates/horizon-world/src/worldgen/structure/old_village.rs
+new file mode 100644
+index 0000000..106fff7
+--- /dev/null
++++ b/crates/horizon-world/src/worldgen/structure/old_village.rs
+@@ -0,0 +1,1219 @@
++//! The villages of the versions before 1.14: roads from a well, with houses of set plans beside them.
++//! (`VillageStructure` and `VillagePieces` of 1.13.)
++use super::legacy::{
++    LegacyPiece, PieceContext, PieceFrame, Result, direction_name, offset, piece_tag,
++    random_horizontal, spawn_nbt,
++};
++use super::stronghold::orient_box;
++use crate::heightmap::HeightmapType;
++use crate::registry::BlockStateId;
++use horizon_core::nbt::{Compound, Tag};
++use horizon_core::{bounding_box::BoundingBox, geometry::Direction, random::RandomSource};
++use std::sync::Mutex;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Kind {
++    Well,
++    Road,
++    Lamp,
++    Garden,
++    Church,
++    Library,
++    Hut,
++    Butcher,
++    BigField,
++    Field,
++    Smith,
++    LongHouse,
++}
++use Kind::*;
++/// The pieces, by the ids they were saved under.
++const IDS: [(Kind, &str); 12] = [
++    (Well, "minecraft:viw"),
++    (Road, "minecraft:visr"),
++    (Lamp, "minecraft:vil"),
++    (Garden, "minecraft:vish"),
++    (Church, "minecraft:vist"),
++    (Library, "minecraft:vibh"),
++    (Hut, "minecraft:viswh"),
++    (Butcher, "minecraft:viph"),
++    (BigField, "minecraft:vidf"),
++    (Field, "minecraft:vif"),
++    (Smith, "minecraft:vis"),
++    (LongHouse, "minecraft:vitrh"),
++];
++
++/// What a village is built of: its biome's.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Style {
++    Oak,
++    Sandstone,
++    Acacia,
++    Spruce,
++}
++const STYLES: [Style; 4] = [Style::Oak, Style::Sandstone, Style::Acacia, Style::Spruce];
++impl Style {
++    /// By the name the structure's file gives it.
++    pub fn named(name: &str) -> Self {
++        match name {
++            "sandstone" => Self::Sandstone,
++            "acacia" => Self::Acacia,
++            "spruce" => Self::Spruce,
++            _ => Self::Oak,
++        }
++    }
++}
++
++const CROPS: [(&str, i32); 4] = [
++    ("wheat", 7),
++    ("carrots", 7),
++    ("potatoes", 7),
++    ("beetroots", 3),
++];
++
++#[derive(Debug)]
++pub struct VillagePiece {
++    kind: Kind,
++    /// Its box settles on the ground when the first of its chunks is made.
++    frame: Mutex<PieceFrame>,
++    depth: i32,
++    style: Style,
++    /// A village in fifty is the zombies'.
++    zombies: bool,
++    /// A house's roof to stand on, a hut's height, and where its table stands.
++    tall: bool,
++    table: i32,
++    crops: [u8; 4],
++    state: Mutex<State>,
++}
++#[derive(Clone, Copy, Debug)]
++struct State {
++    ground: i32,
++    villagers: i32,
++    chest: bool,
++}
++
++fn int(r: &mut impl RandomSource, bound: i32) -> i32 {
++    r.next_int_bound(bound).unwrap_or(0)
++}
++fn between(r: &mut impl RandomSource, least: i32, most: i32) -> i32 {
++    least + int(r, most - least + 1)
++}
++
++struct Weight {
++    kind: Kind,
++    weight: i32,
++    limit: i32,
++    count: i32,
++}
++struct Builder {
++    pieces: Vec<VillagePiece>,
++    weights: Vec<Weight>,
++    last: Option<Kind>,
++    roads: Vec<usize>,
++    houses: Vec<usize>,
++}
++impl Builder {
++    fn free(&self, b: &BoundingBox) -> bool {
++        let mut boxes = self.pieces.iter().map(VillagePiece::bounding_box);
++        !boxes.any(|other| other.intersects(b))
++    }
++    fn piece(&self, kind: Kind, b: BoundingBox, d: Direction, depth: i32) -> VillagePiece {
++        let well = &self.pieces[0];
++        VillagePiece {
++            kind,
++            frame: Mutex::new(PieceFrame::new(b, Some(d))),
++            depth,
++            style: well.style,
++            zombies: well.zombies,
++            tall: false,
++            table: 0,
++            crops: [0; 4],
++            state: Mutex::new(State::NEW),
++        }
++    }
++    fn create(
++        &self,
++        kind: Kind,
++        r: &mut impl RandomSource,
++        foot: [i32; 3],
++        d: Direction,
++        depth: i32,
++    ) -> Option<VillagePiece> {
++        let size = match kind {
++            Garden => [5, 6, 5],
++            Church => [5, 12, 9],
++            Library => [9, 9, 6],
++            Hut => [4, 6, 5],
++            Butcher => [9, 7, 11],
++            BigField => [13, 4, 9],
++            Field => [7, 4, 9],
++            Smith => [10, 6, 7],
++            LongHouse => [9, 7, 12],
++            Lamp => [3, 4, 2],
++            Well | Road => return None,
++        };
++        let b = orient_box(foot, [0; 3], size, d);
++        if (kind != Lamp && b.min[1] <= 10) || !self.free(&b) {
++            return None;
++        }
++        let mut piece = self.piece(kind, b, d, depth);
++        match kind {
++            Garden => piece.tall = r.next_boolean(),
++            Hut => {
++                piece.tall = r.next_boolean();
++                piece.table = int(r, 3);
++            }
++            BigField | Field => {
++                let crops = if kind == BigField { 4 } else { 2 };
++                for crop in &mut piece.crops[..crops] {
++                    *crop = match int(r, 10) {
++                        0 | 1 => 1,
++                        2 | 3 => 2,
++                        4 => 3,
++                        _ => 0,
++                    };
++                }
++            }
++            _ => {}
++        }
++        Some(piece)
++    }
++    /// `VillagePieces.generateComponent`.
++    fn choose(
++        &mut self,
++        r: &mut impl RandomSource,
++        foot: [i32; 3],
++        d: Direction,
++        depth: i32,
++    ) -> Option<VillagePiece> {
++        let any = (self.weights.iter()).any(|w| w.limit > 0 && w.count < w.limit);
++        let total: i32 = self.weights.iter().map(|w| w.weight).sum();
++        if !any || total <= 0 {
++            return None;
++        }
++        for _ in 0..5 {
++            let mut selection = int(r, total);
++            for i in 0..self.weights.len() {
++                let w = &self.weights[i];
++                selection -= w.weight;
++                if selection >= 0 {
++                    continue;
++                }
++                let kind = w.kind;
++                if (w.limit != 0 && w.count >= w.limit)
++                    || (self.last == Some(kind) && self.weights.len() > 1)
++                {
++                    break;
++                }
++                if let Some(piece) = self.create(kind, r, foot, d, depth) {
++                    let w = &mut self.weights[i];
++                    w.count += 1;
++                    self.last = Some(kind);
++                    if w.limit != 0 && w.count >= w.limit {
++                        self.weights.remove(i);
++                    }
++                    return Some(piece);
++                }
++            }
++        }
++        self.create(Lamp, r, foot, d, depth)
++    }
++    fn near(&self, foot: [i32; 3]) -> bool {
++        let well = self.pieces[0].bounding_box();
++        (foot[0] - well.min[0]).abs() <= 112 && (foot[2] - well.min[2]).abs() <= 112
++    }
++    /// A house beside a road: how long it is, when there was place for one.
++    fn house(
++        &mut self,
++        r: &mut impl RandomSource,
++        foot: [i32; 3],
++        d: Direction,
++        depth: i32,
++    ) -> Option<i32> {
++        if depth > 50 || !self.near(foot) {
++            return None;
++        }
++        let piece = self.choose(r, foot, d, depth + 1)?;
++        let span = piece.bounding_box().span();
++        self.pieces.push(piece);
++        self.houses.push(self.pieces.len() - 1);
++        Some(span[0].max(span[2]))
++    }
++    fn road(&mut self, r: &mut impl RandomSource, foot: [i32; 3], d: Direction, depth: i32) {
++        if depth > 3 || !self.near(foot) {
++            return;
++        }
++        let mut length = 7 * between(r, 3, 5);
++        while length >= 7 {
++            let b = orient_box(foot, [0; 3], [3, 3, length], d);
++            if self.free(&b) {
++                if b.min[1] > 10 {
++                    let piece = self.piece(Road, b, d, depth);
++                    self.pieces.push(piece);
++                    self.roads.push(self.pieces.len() - 1);
++                }
++                return;
++            }
++            length -= 7;
++        }
++    }
++    fn add_children(&mut self, r: &mut impl RandomSource, i: usize) {
++        use Direction::{East, North, South, West};
++        let p = &self.pieces[i];
++        let (b, depth, o) = (p.bounding_box(), p.depth, p.frame().orientation);
++        if p.kind == Well {
++            let y = b.max[1] - 4;
++            self.road(r, [b.min[0] - 1, y, b.min[2] + 1], West, depth);
++            self.road(r, [b.max[0] + 1, y, b.min[2] + 1], East, depth);
++            self.road(r, [b.min[0] + 1, y, b.min[2] - 1], North, depth);
++            self.road(r, [b.min[0] + 1, y, b.max[2] + 1], South, depth);
++            return;
++        }
++        if p.kind != Road {
++            return;
++        }
++        let span = b.span();
++        let length = span[0].max(span[2]);
++        let along_z = matches!(o, Some(North | South));
++        let y = b.min[1];
++        let mut any = false;
++        for second in [false, true] {
++            let mut at = int(r, 5);
++            while at < length - 8 {
++                let (foot, d) = match (along_z, second) {
++                    (true, false) => ([b.min[0] - 1, y, b.min[2] + at], West),
++                    (true, true) => ([b.max[0] + 1, y, b.min[2] + at], East),
++                    (false, false) => ([b.min[0] + at, y, b.min[2] - 1], North),
++                    (false, true) => ([b.min[0] + at, y, b.max[2] + 1], South),
++                };
++                if let Some(long) = self.house(r, foot, d, depth) {
++                    at += long;
++                    any = true;
++                }
++                at += 2 + int(r, 5);
++            }
++        }
++        for second in [false, true] {
++            if !any || int(r, 3) == 0 {
++                continue;
++            }
++            let (foot, d) = match (o, second) {
++                (Some(South), false) => ([b.min[0] - 1, y, b.max[2] - 2], West),
++                (Some(South), true) => ([b.max[0] + 1, y, b.max[2] - 2], East),
++                (Some(West), false) => ([b.min[0], y, b.min[2] - 1], North),
++                (Some(West), true) => ([b.min[0], y, b.max[2] + 1], South),
++                (Some(East), false) => ([b.max[0] - 2, y, b.min[2] - 1], North),
++                (Some(East), true) => ([b.max[0] - 2, y, b.max[2] + 1], South),
++                (_, false) => ([b.min[0] - 1, y, b.min[2]], West),
++                (_, true) => ([b.max[0] + 1, y, b.min[2]], East),
++            };
++            self.road(r, foot, d, depth);
++        }
++    }
++}
++
++/// `VillageStructure.Start`: none when there would be too little of it.
++pub fn generate(
++    r: &mut impl RandomSource,
++    chunk: [i32; 2],
++    style: Style,
++) -> Option<Vec<VillagePiece>> {
++    let limits = [
++        (Garden, 4, 2, 4),
++        (Church, 20, 0, 1),
++        (Library, 20, 0, 2),
++        (Hut, 3, 2, 5),
++        (Butcher, 15, 0, 2),
++        (BigField, 3, 1, 4),
++        (Field, 3, 2, 4),
++        (Smith, 15, 0, 1),
++        (LongHouse, 8, 0, 3),
++    ];
++    let mut weights = Vec::new();
++    for (kind, weight, least, most) in limits {
++        let limit = between(r, least, most);
++        weights.push(Weight {
++            kind,
++            weight,
++            limit,
++            count: 0,
++        });
++    }
++    weights.retain(|w| w.limit > 0);
++    let d = random_horizontal(r);
++    let (x, z) = (chunk[0] * 16 + 2, chunk[1] * 16 + 2);
++    let b = BoundingBox::new([x, 64, z], [x + 5, 78, z + 5]);
++    let well = VillagePiece {
++        kind: Well,
++        frame: Mutex::new(PieceFrame::new(b, Some(d))),
++        depth: 0,
++        style,
++        zombies: int(r, 50) == 0,
++        tall: false,
++        table: 0,
++        crops: [0; 4],
++        state: Mutex::new(State::NEW),
++    };
++    let mut g = Builder {
++        pieces: vec![well],
++        weights,
++        last: None,
++        roads: Vec::new(),
++        houses: Vec::new(),
++    };
++    g.add_children(r, 0);
++    while !g.roads.is_empty() || !g.houses.is_empty() {
++        let pending = if g.roads.is_empty() {
++            &mut g.houses
++        } else {
++            &mut g.roads
++        };
++        let index = int(r, pending.len() as i32) as usize;
++        let next = pending.remove(index);
++        g.add_children(r, next);
++    }
++    (g.pieces.iter().filter(|p| p.kind != Road).count() > 2).then_some(g.pieces)
++}
++
++impl State {
++    const NEW: Self = Self {
++        ground: -1,
++        villagers: 0,
++        chest: false,
++    };
++}
++
++/// What the plans are drawn with, in the village's own materials.
++struct Palette {
++    air: BlockStateId,
++    cobble: BlockStateId,
++    planks: BlockStateId,
++    log: BlockStateId,
++    fence: BlockStateId,
++    plate: BlockStateId,
++    pane: BlockStateId,
++    dirt: BlockStateId,
++    water: BlockStateId,
++    slabs: BlockStateId,
++    /// Wooden stairs that go up to the north, south, west and east, and one of stone.
++    north: BlockStateId,
++    south: BlockStateId,
++    west: BlockStateId,
++    east: BlockStateId,
++    step: BlockStateId,
++    step_west: BlockStateId,
++    step_east: BlockStateId,
++}
++impl Palette {
++    fn new(c: &PieceContext<'_>, style: Style) -> Self {
++        let wood = match style {
++            Style::Acacia => "acacia",
++            Style::Spruce => "spruce",
++            _ => "oak",
++        };
++        let desert = style == Style::Sandstone;
++        // What the desert had none of stayed of oak there.
++        let wooden = |form: &str| c.state(&format!("{wood}_{form}"));
++        let stairs = |kind: &str, d: &str| c.state_with(kind, &[("facing", d)]);
++        let roof = match desert {
++            true => "sandstone_stairs".to_owned(),
++            false => format!("{wood}_stairs"),
++        };
++        let step = if desert {
++            "sandstone_stairs"
++        } else {
++            "cobblestone_stairs"
++        };
++        Self {
++            air: c.state("air"),
++            cobble: match style {
++                Style::Sandstone => c.state("sandstone"),
++                Style::Acacia => c.state_with("acacia_log", &[("axis", "y")]),
++                _ => c.state("cobblestone"),
++            },
++            planks: if desert {
++                c.state("cut_sandstone")
++            } else {
++                wooden("planks")
++            },
++            log: if desert {
++                c.state("sandstone")
++            } else {
++                c.state_with(&format!("{wood}_log"), &[("axis", "y")])
++            },
++            fence: wooden("fence"),
++            plate: wooden("pressure_plate"),
++            pane: c.state("glass_pane"),
++            dirt: c.state("dirt"),
++            water: c.state("water"),
++            slabs: c.state_with("smooth_stone_slab", &[("type", "double")]),
++            north: stairs(&roof, "north"),
++            south: stairs(&roof, "south"),
++            west: stairs(&roof, "west"),
++            east: stairs(&roof, "east"),
++            step: stairs(step, "north"),
++            step_west: stairs(step, "west"),
++            step_east: stairs(step, "east"),
++        }
++    }
++}
++
++/// Where a piece is being built.
++struct Site<'a, 'b> {
++    c: &'a mut PieceContext<'b>,
++    frame: PieceFrame,
++    piece: &'a VillagePiece,
++}
++impl Site<'_, '_> {
++    fn fill(&mut self, [x0, y0, z0, x1, y1, z1]: [i32; 6], s: BlockStateId) -> Result<()> {
++        (self.frame).generate_box(self.c, [x0, y0, z0], [x1, y1, z1], s, s, false)
++    }
++    fn put(&mut self, s: BlockStateId, at: &[[i32; 3]]) -> Result<()> {
++        for &[x, y, z] in at {
++            self.frame.place(self.c, s, x, y, z)?;
++        }
++        Ok(())
++    }
++    /// What grows over the ground goes, and what is under the walls is filled.
++    fn level(
++        &mut self,
++        xs: std::ops::RangeInclusive<i32>,
++        zs: std::ops::RangeInclusive<i32>,
++        top: i32,
++        under: BlockStateId,
++    ) -> Result<()> {
++        for z in zs {
++            for x in xs.clone() {
++                self.clear_up(x, top, z)?;
++                self.frame.fill_column_down(self.c, under, x, -1, z)?;
++            }
++        }
++        Ok(())
++    }
++    fn clear_up(&mut self, x: i32, y: i32, z: i32) -> Result<()> {
++        let mut pos = self.frame.world_pos(x, y, z);
++        if !self.c.chunk_box.is_inside(pos) {
++            return Ok(());
++        }
++        let (air, top) = (self.c.state("air"), self.c.world.max_y()?);
++        while pos[1] < top {
++            let here = self.c.world.block(pos)?;
++            if self.c.is_air(here) {
++                break;
++            }
++            self.c.world.set(pos, air, 2)?;
++            pos[1] += 1;
++        }
++        Ok(())
++    }
++    fn torch(&mut self, d: Direction, x: i32, y: i32, z: i32) -> Result<()> {
++        if self.piece.zombies {
++            return Ok(());
++        }
++        let torch = self
++            .c
++            .state_with("wall_torch", &[("facing", direction_name(d))]);
++        self.put(torch, &[[x, y, z]])
++    }
++    fn door(&mut self, x: i32, y: i32, z: i32, d: Direction) -> Result<()> {
++        if self.piece.zombies {
++            return Ok(());
++        }
++        let kind = match self.piece.style {
++            Style::Acacia => "acacia_door",
++            Style::Spruce => "spruce_door",
++            _ => "oak_door",
++        };
++        for (half, y) in [("lower", y), ("upper", y + 1)] {
++            let door = (self.c).state_with(kind, &[("facing", direction_name(d)), ("half", half)]);
++            self.put(door, &[[x, y, z]])?;
++        }
++        Ok(())
++    }
++    /// A step before the door, where the ground is lower there.
++    fn step(&mut self, x: i32, step: BlockStateId) -> Result<()> {
++        let (here, under) = (
++            self.frame.get(self.c, x, 0, -1)?,
++            self.frame.get(self.c, x, -1, -1)?,
++        );
++        if !self.c.is_air(here) || self.c.is_air(under) {
++            return Ok(());
++        }
++        self.put(step, &[[x, 0, -1]])?;
++        if self.c.name(under) == "minecraft:dirt_path" {
++            let grass = self.c.state("grass_block");
++            self.put(grass, &[[x, -1, -1]])?;
++        }
++        Ok(())
++    }
++    fn villagers(&mut self, x: i32, y: i32, z: i32, count: i32) -> Result<()> {
++        let first = self.piece.state.lock().unwrap().villagers;
++        for i in first..count {
++            let pos = self.frame.world_pos(x + i, y, z);
++            if !self.c.chunk_box.is_inside(pos) {
++                break;
++            }
++            self.piece.state.lock().unwrap().villagers += 1;
++            let any = if self.piece.zombies {
++                0
++            } else {
++                self.c.world.level_int(6)?
++            };
++            let job = match self.piece.kind {
++                Church => 2,
++                Library => 1,
++                Butcher if i == 0 => 4,
++                Smith => 3,
++                _ => any,
++            };
++            let careers = CAREERS[job as usize];
++            let career = careers[self.c.world.level_int(careers.len() as i32)? as usize];
++            let kind = if self.piece.zombies {
++                "minecraft:zombie_villager"
++            } else {
++                "minecraft:villager"
++            };
++            let mut nbt = spawn_nbt(kind, pos, true, true);
++            nbt.insert("VillagerData".into(), villager_data(career));
++            self.c.world.entity(nbt)?;
++        }
++        Ok(())
++    }
++    fn crops(&mut self, crop: u8, xs: [i32; 2]) -> Result<()> {
++        let (name, ripe) = CROPS[usize::from(crop) % CROPS.len()];
++        for z in 1..=7 {
++            for x in xs {
++                let age = ripe / 3 + self.c.random.int(ripe - ripe / 3 + 1);
++                let state = self.c.state_with(name, &[("age", &age.to_string())]);
++                self.put(state, &[[x, 1, z]])?;
++            }
++        }
++        Ok(())
++    }
++}
++
++/// The trades of each profession, which its villagers had one of.
++pub const CAREERS: [&[&str]; 6] = [
++    &["farmer", "fisherman", "shepherd", "fletcher"],
++    &["librarian", "cartographer"],
++    &["cleric"],
++    &["armorer", "weaponsmith", "toolsmith"],
++    &["butcher", "leatherworker"],
++    &["nitwit"],
++];
++fn villager_data(career: &str) -> Tag {
++    Tag::compound([
++        (
++            "profession",
++            Tag::String(format!("minecraft:{career}").as_str().into()),
++        ),
++        ("type", Tag::String("minecraft:plains".into())),
++        ("level", Tag::Int(1)),
++    ])
++}
++
++impl VillagePiece {
++    fn frame(&self) -> PieceFrame {
++        *self.frame.lock().unwrap()
++    }
++    /// How high over the ground its top is.
++    fn rise(&self) -> i32 {
++        match self.kind {
++            Well => 3,
++            Church => 11,
++            Library => 8,
++            Butcher | LongHouse => 6,
++            Garden | Hut | Smith => 5,
++            BigField | Field | Lamp => 3,
++            Road => 0,
++        }
++    }
++    /// `Village.getAverageGroundLevel`, over what of it is in the chunk.
++    fn settle(&self, c: &mut PieceContext<'_>) -> Result<bool> {
++        if self.kind == Road || self.state.lock().unwrap().ground >= 0 {
++            return Ok(true);
++        }
++        let b = self.frame().bounding_box;
++        let least = c.world.sea_level()?;
++        let (mut total, mut count) = (0, 0);
++        for z in b.min[2]..=b.max[2] {
++            for x in b.min[0]..=b.max[0] {
++                if c.chunk_box.is_inside([x, 64, z]) {
++                    let top = (c.world).height(HeightmapType::MotionBlockingNoLeaves, x, z)?;
++                    total += top.max(least);
++                    count += 1;
++                }
++            }
++        }
++        if count == 0 {
++            return Ok(false);
++        }
++        let ground = total / count;
++        self.state.lock().unwrap().ground = ground;
++        let mut frame = self.frame.lock().unwrap();
++        frame.bounding_box = b.moved([0, ground - b.max[1] + self.rise(), 0]);
++        Ok(true)
++    }
++
++    fn well(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        for x in 1..=4 {
++            for y in 0..=12 {
++                for z in 1..=4 {
++                    let wall = [x == 1, x == 4, y == 0, y == 12, z == 1, z == 4].contains(&true);
++                    s.put(if wall { p.cobble } else { p.water }, &[[x, y, z]])?;
++                }
++            }
++        }
++        s.put(p.air, &[[2, 12, 2], [3, 12, 2], [2, 12, 3], [3, 12, 3]])?;
++        for (x, z) in [(1, 1), (4, 1), (1, 4), (4, 4)] {
++            s.put(p.fence, &[[x, 13, z], [x, 14, z]])?;
++        }
++        s.fill([1, 15, 1, 4, 15, 4], p.cobble)?;
++        for z in 0..=5 {
++            for x in 0..=5 {
++                if x == 0 || x == 5 || z == 0 || z == 5 {
++                    s.put(p.cobble, &[[x, 11, z]])?;
++                    s.clear_up(x, 12, z)?;
++                }
++            }
++        }
++        Ok(())
++    }
++
++    fn road(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        let b = s.frame.bounding_box;
++        let desert = self.style == Style::Sandstone;
++        let path = s.c.state("dirt_path");
++        let gravel = s.c.state(if desert { "sandstone" } else { "gravel" });
++        let sea = s.c.world.sea_level()?;
++        for x in b.min[0]..=b.max[0] {
++            for z in b.min[2]..=b.max[2] {
++                if !s.c.chunk_box.is_inside([x, 64, z]) {
++                    continue;
++                }
++                let top = (s.c.world).height(HeightmapType::MotionBlockingNoLeaves, x, z)?;
++                let mut pos = [x, (top - 1).max(sea - 1), z];
++                while pos[1] >= sea - 1 {
++                    let here = s.c.world.block(pos)?;
++                    let over = s.c.world.block(offset(pos, Direction::Up, 1))?;
++                    if s.c.name(here) == "minecraft:grass_block" && s.c.is_air(over) {
++                        s.c.world.set(pos, path, 2)?;
++                        break;
++                    }
++                    if s.c.is_liquid(here) {
++                        s.c.world.set(pos, p.planks, 2)?;
++                        break;
++                    }
++                    if matches!(
++                        s.c.name(here),
++                        "minecraft:sand"
++                            | "minecraft:red_sand"
++                            | "minecraft:sandstone"
++                            | "minecraft:red_sandstone"
++                    ) {
++                        s.c.world.set(pos, gravel, 2)?;
++                        s.c.world
++                            .set(offset(pos, Direction::Down, 1), p.cobble, 2)?;
++                        break;
++                    }
++                    pos[1] -= 1;
++                }
++            }
++        }
++        Ok(())
++    }
++
++    fn lamp(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        s.fill([0, 0, 0, 2, 3, 1], p.air)?;
++        s.put(p.fence, &[[1, 0, 0], [1, 1, 0], [1, 2, 0]])?;
++        let wool = s.c.state("black_wool");
++        s.put(wool, &[[1, 3, 0]])?;
++        s.torch(Direction::East, 2, 3, 0)?;
++        s.torch(Direction::North, 1, 3, 1)?;
++        s.torch(Direction::West, 0, 3, 0)?;
++        s.torch(Direction::South, 1, 3, -1)
++    }
++
++    fn garden(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        s.fill([0, 0, 0, 4, 0, 4], p.cobble)?;
++        s.fill([0, 4, 0, 4, 4, 4], p.log)?;
++        s.fill([1, 4, 1, 3, 4, 3], p.planks)?;
++        for (x, z) in [(0, 0), (4, 0), (0, 4), (4, 4)] {
++            s.fill([x, 1, z, x, 3, z], p.cobble)?;
++        }
++        s.fill([0, 1, 1, 0, 3, 3], p.planks)?;
++        s.fill([4, 1, 1, 4, 3, 3], p.planks)?;
++        s.fill([1, 1, 4, 3, 3, 4], p.planks)?;
++        s.put(p.pane, &[[0, 2, 2], [2, 2, 4], [4, 2, 2]])?;
++        let front = [
++            [1, 1, 0],
++            [1, 2, 0],
++            [1, 3, 0],
++            [2, 3, 0],
++            [3, 3, 0],
++            [3, 2, 0],
++            [3, 1, 0],
++        ];
++        s.put(p.planks, &front)?;
++        s.step(2, p.step)?;
++        s.fill([1, 1, 1, 3, 3, 3], p.air)?;
++        if self.tall {
++            for at in 0..=4 {
++                s.put(p.fence, &[[at, 5, 0], [at, 5, 4], [0, 5, at], [4, 5, at]])?;
++            }
++            let ladder = s.c.state_with("ladder", &[("facing", "south")]);
++            s.fill([3, 1, 3, 3, 4, 3], ladder)?;
++        }
++        s.torch(Direction::North, 2, 3, 1)?;
++        s.level(0..=4, 0..=4, 6, p.cobble)?;
++        s.villagers(1, 1, 2, 1)
++    }
++
++    fn church(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        s.fill([1, 1, 1, 3, 3, 7], p.air)?;
++        s.fill([1, 5, 1, 3, 9, 3], p.air)?;
++        for walls in [
++            [1, 0, 0, 3, 0, 8],
++            [1, 1, 0, 3, 10, 0],
++            [0, 1, 1, 0, 10, 3],
++            [4, 1, 1, 4, 10, 3],
++            [0, 0, 4, 0, 4, 7],
++            [4, 0, 4, 4, 4, 7],
++            [1, 1, 8, 3, 4, 8],
++            [1, 5, 4, 3, 10, 4],
++            [1, 5, 5, 3, 5, 7],
++            [0, 9, 0, 4, 9, 4],
++            [0, 4, 0, 4, 4, 4],
++        ] {
++            s.fill(walls, p.cobble)?;
++        }
++        let more = [[0, 11, 2], [4, 11, 2], [2, 11, 0], [2, 11, 4]];
++        s.put(p.cobble, &more)?;
++        s.put(
++            p.cobble,
++            &[[1, 1, 6], [1, 1, 7], [2, 1, 7], [3, 1, 6], [3, 1, 7]],
++        )?;
++        s.put(p.step, &[[1, 1, 5], [2, 1, 6], [3, 1, 5]])?;
++        s.put(p.step_west, &[[1, 2, 7]])?;
++        s.put(p.step_east, &[[3, 2, 7]])?;
++        for y in [2, 3, 6, 7] {
++            s.put(p.pane, &[[0, y, 2], [4, y, 2]])?;
++        }
++        s.put(p.pane, &[[2, 6, 0], [2, 7, 0], [2, 6, 4], [2, 7, 4]])?;
++        s.put(p.pane, &[[0, 3, 6], [4, 3, 6], [2, 3, 8]])?;
++        s.torch(Direction::South, 2, 4, 7)?;
++        s.torch(Direction::East, 1, 4, 6)?;
++        s.torch(Direction::West, 3, 4, 6)?;
++        s.torch(Direction::North, 2, 4, 5)?;
++        let ladder = s.c.state_with("ladder", &[("facing", "west")]);
++        s.fill([3, 1, 3, 3, 9, 3], ladder)?;
++        s.put(p.air, &[[2, 1, 0], [2, 2, 0]])?;
++        s.door(2, 1, 0, Direction::North)?;
++        s.step(2, p.step)?;
++        s.level(0..=4, 0..=8, 12, p.cobble)?;
++        s.villagers(2, 1, 2, 1)
++    }
++
++    fn library(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        s.fill([1, 1, 1, 7, 5, 4], p.air)?;
++        s.fill([0, 0, 0, 8, 0, 5], p.cobble)?;
++        s.fill([0, 5, 0, 8, 5, 5], p.cobble)?;
++        s.fill([0, 6, 1, 8, 6, 4], p.cobble)?;
++        s.fill([0, 7, 2, 8, 7, 3], p.cobble)?;
++        for i in -1..=2 {
++            s.fill([0, 6 + i, i, 8, 6 + i, i], p.north)?;
++            s.fill([0, 6 + i, 5 - i, 8, 6 + i, 5 - i], p.south)?;
++        }
++        for walls in [
++            [0, 1, 0, 0, 1, 5],
++            [1, 1, 5, 8, 1, 5],
++            [8, 1, 0, 8, 1, 4],
++            [2, 1, 0, 7, 1, 0],
++            [0, 2, 0, 0, 4, 0],
++            [0, 2, 5, 0, 4, 5],
++            [8, 2, 5, 8, 4, 5],
++            [8, 2, 0, 8, 4, 0],
++        ] {
++            s.fill(walls, p.cobble)?;
++        }
++        for walls in [
++            [0, 2, 1, 0, 4, 4],
++            [1, 2, 5, 7, 4, 5],
++            [8, 2, 1, 8, 4, 4],
++            [1, 2, 0, 7, 4, 0],
++        ] {
++            s.fill(walls, p.planks)?;
++        }
++        s.fill([4, 2, 0, 6, 3, 0], p.pane)?;
++        s.fill([0, 2, 2, 0, 3, 3], p.pane)?;
++        s.fill([8, 2, 2, 8, 3, 3], p.pane)?;
++        s.put(p.pane, &[[2, 2, 5], [3, 2, 5], [5, 2, 5], [6, 2, 5]])?;
++        s.fill([1, 4, 1, 7, 4, 1], p.planks)?;
++        s.fill([1, 4, 4, 7, 4, 4], p.planks)?;
++        let books = s.c.state("bookshelf");
++        s.fill([1, 3, 4, 7, 3, 4], books)?;
++        s.put(p.planks, &[[7, 1, 4]])?;
++        s.put(p.east, &[[7, 1, 3]])?;
++        s.fill([3, 1, 4, 6, 1, 4], p.north)?;
++        s.put(p.fence, &[[6, 1, 3], [4, 1, 3]])?;
++        s.put(p.plate, &[[6, 2, 3], [4, 2, 3]])?;
++        let table = s.c.state("crafting_table");
++        s.put(table, &[[7, 1, 1]])?;
++        s.put(p.air, &[[1, 1, 0], [1, 2, 0]])?;
++        s.door(1, 1, 0, Direction::North)?;
++        s.step(1, p.step)?;
++        s.level(0..=8, 0..=5, 9, p.cobble)?;
++        s.villagers(2, 1, 2, 1)
++    }
++
++    fn hut(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        s.fill([1, 1, 1, 3, 5, 4], p.air)?;
++        s.fill([0, 0, 0, 3, 0, 4], p.cobble)?;
++        s.fill([1, 0, 1, 2, 0, 3], p.dirt)?;
++        let roof = if self.tall { 4 } else { 5 };
++        s.fill([1, roof, 1, 2, roof, 3], p.log)?;
++        s.fill([1, 4, 0, 2, 4, 0], p.log)?;
++        s.fill([1, 4, 4, 2, 4, 4], p.log)?;
++        s.fill([0, 4, 1, 0, 4, 3], p.log)?;
++        s.fill([3, 4, 1, 3, 4, 3], p.log)?;
++        for (x, z) in [(0, 0), (3, 0), (0, 4), (3, 4)] {
++            s.fill([x, 1, z, x, 3, z], p.log)?;
++        }
++        s.fill([0, 1, 1, 0, 3, 3], p.planks)?;
++        s.fill([3, 1, 1, 3, 3, 3], p.planks)?;
++        s.fill([1, 1, 0, 2, 3, 0], p.planks)?;
++        s.fill([1, 1, 4, 2, 3, 4], p.planks)?;
++        s.put(p.pane, &[[0, 2, 2], [3, 2, 2]])?;
++        if self.table > 0 {
++            s.put(p.fence, &[[self.table, 1, 3]])?;
++            s.put(p.plate, &[[self.table, 2, 3]])?;
++        }
++        s.put(p.air, &[[1, 1, 0], [1, 2, 0]])?;
++        s.door(1, 1, 0, Direction::North)?;
++        s.step(1, p.step)?;
++        s.level(0..=3, 0..=4, 6, p.cobble)?;
++        s.villagers(1, 1, 2, 1)
++    }
++
++    fn butcher(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        s.fill([1, 1, 1, 7, 4, 4], p.air)?;
++        s.fill([2, 1, 6, 8, 4, 10], p.air)?;
++        s.fill([2, 0, 6, 8, 0, 10], p.dirt)?;
++        s.put(p.cobble, &[[6, 0, 6]])?;
++        s.fill([2, 1, 6, 2, 1, 10], p.fence)?;
++        s.fill([8, 1, 6, 8, 1, 10], p.fence)?;
++        s.fill([3, 1, 10, 7, 1, 10], p.fence)?;
++        s.fill([1, 0, 1, 7, 0, 4], p.planks)?;
++        s.fill([0, 0, 0, 0, 3, 5], p.cobble)?;
++        s.fill([8, 0, 0, 8, 3, 5], p.cobble)?;
++        s.fill([1, 0, 0, 7, 1, 0], p.cobble)?;
++        s.fill([1, 0, 5, 7, 1, 5], p.cobble)?;
++        s.fill([1, 2, 0, 7, 3, 0], p.planks)?;
++        s.fill([1, 2, 5, 7, 3, 5], p.planks)?;
++        s.fill([0, 4, 1, 8, 4, 1], p.planks)?;
++        s.fill([0, 4, 4, 8, 4, 4], p.planks)?;
++        s.fill([0, 5, 2, 8, 5, 3], p.planks)?;
++        s.put(p.planks, &[[0, 4, 2], [0, 4, 3], [8, 4, 2], [8, 4, 3]])?;
++        for i in -1..=2 {
++            s.fill([0, 4 + i, i, 8, 4 + i, i], p.north)?;
++            s.fill([0, 4 + i, 5 - i, 8, 4 + i, 5 - i], p.south)?;
++        }
++        s.put(p.log, &[[0, 2, 1], [0, 2, 4], [8, 2, 1], [8, 2, 4]])?;
++        s.put(p.pane, &[[0, 2, 2], [0, 2, 3], [8, 2, 2], [8, 2, 3]])?;
++        s.put(p.pane, &[[2, 2, 5], [3, 2, 5], [5, 2, 0], [6, 2, 5]])?;
++        s.put(p.fence, &[[2, 1, 3]])?;
++        s.put(p.plate, &[[2, 2, 3]])?;
++        s.put(p.planks, &[[1, 1, 4]])?;
++        s.put(p.north, &[[2, 1, 4]])?;
++        s.put(p.west, &[[1, 1, 3]])?;
++        s.fill([5, 0, 1, 7, 0, 3], p.slabs)?;
++        s.put(p.slabs, &[[6, 1, 1], [6, 1, 2]])?;
++        s.put(p.air, &[[2, 1, 0], [2, 2, 0]])?;
++        s.torch(Direction::North, 2, 3, 1)?;
++        s.door(2, 1, 0, Direction::North)?;
++        s.step(2, p.north)?;
++        s.put(p.air, &[[6, 1, 5], [6, 2, 5]])?;
++        s.torch(Direction::South, 6, 3, 4)?;
++        s.door(6, 1, 5, Direction::South)?;
++        s.level(0..=8, 0..=4, 7, p.cobble)?;
++        s.villagers(4, 1, 2, 2)
++    }
++
++    fn field(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        let parts = if self.kind == BigField { 2 } else { 1 };
++        let width = parts * 6;
++        s.fill([0, 1, 0, width, 4, 8], p.air)?;
++        let soil = s.c.state("farmland");
++        for part in 0..parts {
++            let x = part * 6;
++            s.fill([x + 1, 0, 1, x + 2, 0, 7], soil)?;
++            s.fill([x + 4, 0, 1, x + 5, 0, 7], soil)?;
++        }
++        for x in (0..=width).step_by(6) {
++            s.fill([x, 0, 0, x, 0, 8], p.log)?;
++        }
++        s.fill([1, 0, 0, width - 1, 0, 0], p.log)?;
++        s.fill([1, 0, 8, width - 1, 0, 8], p.log)?;
++        for part in 0..parts {
++            let x = part * 6;
++            s.fill([x + 3, 0, 1, x + 3, 0, 7], p.water)?;
++            s.crops(self.crops[part as usize * 2], [x + 1, x + 2])?;
++            s.crops(self.crops[part as usize * 2 + 1], [x + 4, x + 5])?;
++        }
++        s.level(0..=width, 0..=8, 4, p.dirt)
++    }
++
++    fn smith(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        s.fill([0, 1, 0, 9, 4, 6], p.air)?;
++        s.fill([0, 0, 0, 9, 0, 6], p.cobble)?;
++        s.fill([0, 4, 0, 9, 4, 6], p.cobble)?;
++        let slab = s.c.state("smooth_stone_slab");
++        s.fill([0, 5, 0, 9, 5, 6], slab)?;
++        s.fill([1, 5, 1, 8, 5, 5], p.air)?;
++        s.fill([1, 1, 0, 2, 3, 0], p.planks)?;
++        s.fill([0, 1, 0, 0, 4, 0], p.log)?;
++        s.fill([3, 1, 0, 3, 4, 0], p.log)?;
++        s.fill([0, 1, 6, 0, 4, 6], p.log)?;
++        s.put(p.planks, &[[3, 3, 1]])?;
++        s.fill([3, 1, 2, 3, 3, 2], p.planks)?;
++        s.fill([4, 1, 3, 5, 3, 3], p.planks)?;
++        s.fill([0, 1, 1, 0, 3, 5], p.planks)?;
++        s.fill([1, 1, 6, 5, 3, 6], p.planks)?;
++        s.fill([5, 1, 0, 5, 3, 0], p.fence)?;
++        s.fill([9, 1, 0, 9, 3, 0], p.fence)?;
++        s.fill([6, 1, 4, 9, 4, 6], p.cobble)?;
++        let lava = s.c.state("lava");
++        s.put(lava, &[[7, 1, 5], [8, 1, 5]])?;
++        let bars = s.c.state("iron_bars");
++        s.put(bars, &[[9, 2, 5], [9, 2, 4]])?;
++        s.fill([7, 2, 4, 8, 2, 5], p.air)?;
++        s.put(p.cobble, &[[6, 1, 3]])?;
++        let furnace = s.c.state("furnace");
++        s.put(furnace, &[[6, 2, 3], [6, 3, 3]])?;
++        s.put(p.slabs, &[[8, 1, 1]])?;
++        s.put(p.pane, &[[0, 2, 2], [0, 2, 4], [2, 2, 6], [4, 2, 6]])?;
++        s.put(p.fence, &[[2, 1, 4]])?;
++        s.put(p.plate, &[[2, 2, 4]])?;
++        s.put(p.planks, &[[1, 1, 5]])?;
++        s.put(p.north, &[[2, 1, 5]])?;
++        s.put(p.west, &[[1, 1, 4]])?;
++        if !self.state.lock().unwrap().chest && s.frame.is_placing(s.c, 5, 1, 5) {
++            self.state.lock().unwrap().chest = true;
++            let table = "minecraft:chests/village_blacksmith";
++            s.frame.create_chest(s.c, 5, 1, 5, table)?;
++        }
++        for x in 6..=8 {
++            s.step(x, p.step)?;
++        }
++        s.level(0..=9, 0..=6, 6, p.cobble)?;
++        s.villagers(7, 1, 1, 1)
++    }
++
++    fn long_house(&self, s: &mut Site<'_, '_>, p: &Palette) -> Result<()> {
++        s.fill([1, 1, 1, 7, 4, 4], p.air)?;
++        s.fill([2, 1, 6, 8, 4, 10], p.air)?;
++        s.fill([2, 0, 5, 8, 0, 10], p.planks)?;
++        s.fill([1, 0, 1, 7, 0, 4], p.planks)?;
++        for walls in [
++            [0, 0, 0, 0, 3, 5],
++            [8, 0, 0, 8, 3, 10],
++            [1, 0, 0, 7, 2, 0],
++            [1, 0, 5, 2, 1, 5],
++            [2, 0, 6, 2, 3, 10],
++            [3, 0, 10, 7, 3, 10],
++        ] {
++            s.fill(walls, p.cobble)?;
++        }
++        for walls in [
++            [1, 2, 0, 7, 3, 0],
++            [1, 2, 5, 2, 3, 5],
++            [0, 4, 1, 8, 4, 1],
++            [0, 4, 4, 3, 4, 4],
++            [0, 5, 2, 8, 5, 3],
++        ] {
++            s.fill(walls, p.planks)?;
++        }
++        s.put(
++            p.planks,
++            &[[0, 4, 2], [0, 4, 3], [8, 4, 2], [8, 4, 3], [8, 4, 4]],
++        )?;
++        for i in -1..=2 {
++            for x in 0..=8 {
++                s.put(p.north, &[[x, 4 + i, i]])?;
++                if (i > -1 || x <= 1) && (i > 0 || x <= 3) && (i > 1 || x <= 4 || x >= 6) {
++                    s.put(p.south, &[[x, 4 + i, 5 - i]])?;
++                }
++            }
++        }
++        for beams in [
++            [3, 4, 5, 3, 4, 10],
++            [7, 4, 2, 7, 4, 10],
++            [4, 5, 4, 4, 5, 10],
++            [6, 5, 4, 6, 5, 10],
++            [5, 6, 3, 5, 6, 10],
++        ] {
++            s.fill(beams, p.planks)?;
++        }
++        for x in (1..=4).rev() {
++            s.put(p.planks, &[[x, 2 + x, 7 - x]])?;
++            s.fill([x, 2 + x, 8 - x, x, 2 + x, 10], p.east)?;
++        }
++        s.put(p.planks, &[[6, 6, 3], [7, 5, 4]])?;
++        s.put(p.west, &[[6, 6, 4]])?;
++        for x in 6..=8 {
++            s.fill([x, 12 - x, 5, x, 12 - x, 10], p.west)?;
++        }
++        s.put(p.log, &[[0, 2, 1], [0, 2, 4], [4, 2, 0], [6, 2, 0]])?;
++        s.put(p.pane, &[[0, 2, 2], [0, 2, 3], [5, 2, 0]])?;
++        s.put(p.log, &[[8, 2, 1], [8, 2, 4], [8, 2, 6], [8, 2, 9]])?;
++        s.put(p.pane, &[[8, 2, 2], [8, 2, 3], [8, 2, 7], [8, 2, 8]])?;
++        s.put(p.planks, &[[8, 2, 5]])?;
++        s.put(p.log, &[[2, 2, 6], [2, 2, 9]])?;
++        s.put(p.pane, &[[2, 2, 7], [2, 2, 8]])?;
++        s.put(p.log, &[[4, 4, 10], [6, 4, 10]])?;
++        s.put(p.pane, &[[5, 4, 10]])?;
++        s.put(p.planks, &[[5, 5, 10]])?;
++        s.put(p.air, &[[2, 1, 0], [2, 2, 0]])?;
++        s.torch(Direction::North, 2, 3, 1)?;
++        s.door(2, 1, 0, Direction::North)?;
++        s.fill([1, 0, -1, 3, 2, -1], p.air)?;
++        s.step(2, p.north)?;
++        s.level(0..=8, 0..=4, 7, p.cobble)?;
++        s.level(2..=8, 5..=10, 7, p.cobble)?;
++        s.villagers(4, 1, 2, 2)
++    }
++
++    pub(crate) fn from_saved(id: &str, tag: &Tag, frame: PieceFrame, depth: i32) -> Option<Self> {
++        let (kind, _) = IDS
++            .iter()
++            .find(|(_, name)| name.ends_with(&format!(":{id}")))?;
++        let int = |key| super::saved_legacy::int(tag, key);
++        let flag = |key| super::saved_legacy::flag(tag, key);
++        Some(Self {
++            kind: *kind,
++            frame: Mutex::new(frame),
++            depth,
++            style: STYLES[int("Type").rem_euclid(4) as usize],
++            zombies: flag("Zombie"),
++            tall: flag("Terrace") || flag("C"),
++            table: int("T"),
++            crops: ["CA", "CB", "CC", "CD"].map(|key| int(key).rem_euclid(4) as u8),
++            state: Mutex::new(State {
++                ground: int("HPos"),
++                villagers: int("VCount"),
++                chest: flag("Chest"),
++            }),
++        })
++    }
++}
++
++impl LegacyPiece for VillagePiece {
++    fn bounding_box(&self) -> BoundingBox {
++        self.frame().bounding_box
++    }
++    fn settles(&self) -> bool {
++        self.kind != Road
++    }
++    fn type_name(&self) -> &'static str {
++        let id = IDS.iter().find(|(kind, _)| *kind == self.kind);
++        id.map_or("", |(_, id)| id)
++    }
++    fn save(&self) -> Option<Compound> {
++        let frame = self.frame();
++        let state = *self.state.lock().unwrap();
++        let mut tag = piece_tag(
++            self.type_name(),
++            frame.bounding_box,
++            frame.orientation,
++            self.depth,
++        );
++        let style = STYLES.iter().position(|style| *style == self.style);
++        let crops = self.crops.map(i32::from);
++        for (key, value) in [
++            ("HPos", state.ground),
++            ("VCount", state.villagers),
++            ("Type", style.unwrap_or(0) as i32),
++            ("T", self.table),
++            ("CA", crops[0]),
++            ("CB", crops[1]),
++            ("CC", crops[2]),
++            ("CD", crops[3]),
++        ] {
++            tag.insert(key.into(), Tag::Int(value));
++        }
++        for (key, value) in [
++            ("Zombie", self.zombies),
++            ("Terrace", self.tall),
++            ("Chest", state.chest),
++        ] {
++            tag.insert(key.into(), Tag::Byte(i8::from(value)));
++        }
++        Some(tag)
++    }
++    fn post_process(&self, c: &mut PieceContext<'_>) -> Result<()> {
++        if !self.settle(c)? {
++            return Ok(());
++        }
++        let p = Palette::new(c, self.style);
++        let frame = self.frame();
++        let s = &mut Site {
++            c,
++            frame,
++            piece: self,
++        };
++        match self.kind {
++            Well => self.well(s, &p),
++            Road => self.road(s, &p),
++            Lamp => self.lamp(s, &p),
++            Garden => self.garden(s, &p),
++            Church => self.church(s, &p),
++            Library => self.library(s, &p),
++            Hut => self.hut(s, &p),
++            Butcher => self.butcher(s, &p),
++            BigField | Field => self.field(s, &p),
++            Smith => self.smith(s, &p),
++            LongHouse => self.long_house(s, &p),
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use horizon_core::random::LegacyRandom;
++
++    #[test]
++    fn a_village_has_a_well_roads_and_houses_that_do_not_touch() {
++        let (mut made, mut most) = (0, 0);
++        for seed in 0..40 {
++            let mut random = LegacyRandom::new(seed);
++            let Some(pieces) = generate(&mut random, [3, -7], Style::Spruce) else {
++                continue;
++            };
++            made += 1;
++            most = most.max(pieces.len());
++            assert_eq!(pieces[0].kind, Well);
++            assert!(pieces.iter().any(|p| p.kind == Road));
++            for (i, a) in pieces.iter().enumerate() {
++                let boxes = pieces[i + 1..].iter().map(VillagePiece::bounding_box);
++                assert!(boxes.into_iter().all(|b| !b.intersects(&a.bounding_box())));
++            }
++        }
++        assert!(made > 30, "{made} of 40 seeds");
++        assert!((15..200).contains(&most), "{most} pieces");
++    }
++
++    #[test]
++    fn a_saved_piece_is_read_as_it_was() {
++        let mut random = LegacyRandom::new(5);
++        let pieces = generate(&mut random, [0, 0], Style::Acacia).unwrap();
++        for piece in &pieces {
++            let tag = Tag::Compound(piece.save().unwrap());
++            let (frame, depth) = super::super::saved_legacy::read_frame(&tag).unwrap();
++            let id = piece.type_name().strip_prefix("minecraft:").unwrap();
++            let read = VillagePiece::from_saved(id, &tag, frame, depth).unwrap();
++            assert_eq!(format!("{read:?}"), format!("{piece:?}"));
++        }
++    }
++}
+diff --git a/crates/horizon-world/src/worldgen/structure/saved_legacy.rs b/crates/horizon-world/src/worldgen/structure/saved_legacy.rs
+index 2f71f50..03480d0 100644
+--- a/crates/horizon-world/src/worldgen/structure/saved_legacy.rs
++++ b/crates/horizon-world/src/worldgen/structure/saved_legacy.rs
+@@ -86,6 +86,10 @@ pub(crate) fn read(id: &str, tag: &Tag, def: &StructureDef) -> Option<Box<dyn Le
+         }
+         "tejp" => Some(Box::new(JungleTemplePiece::from_saved(tag, frame)) as Box<dyn LegacyPiece>),
+         "btp" => Some(Box::new(BuriedTreasurePiece::from_saved(frame)) as Box<dyn LegacyPiece>),
++        _ if id.starts_with("vi") => {
++            super::old_village::VillagePiece::from_saved(id, tag, frame, depth)
++                .map(|p| Box::new(p) as Box<dyn LegacyPiece>)
++        }
+         _ if id.starts_with("ne") => FortressPiece::from_saved(id, tag, frame, depth)
+             .map(|p| Box::new(p) as Box<dyn LegacyPiece>),
+         _ if id.starts_with("sh") => StrongholdPiece::from_saved(id, tag, frame, depth)
+diff --git a/crates/horizon-world/src/worldgen/structure/start.rs b/crates/horizon-world/src/worldgen/structure/start.rs
+index 4adfc81..bbe88e2 100644
+--- a/crates/horizon-world/src/worldgen/structure/start.rs
++++ b/crates/horizon-world/src/worldgen/structure/start.rs
+@@ -98,6 +98,8 @@ pub enum StructureKind {
+     },
+     Stronghold,
+     Fortress,
++    /// A village of the versions before 1.14.
++    OldVillage(super::old_village::Style),
+     NetherFossil(HeightProvider),
+     EndCity,
+     /// `horizon:formations`: Formations' SimpleStructure.
+@@ -476,6 +478,9 @@ impl StructureRegistry {
+                 },
+                 "minecraft:stronghold" => StructureKind::Stronghold,
+                 "minecraft:fortress" => StructureKind::Fortress,
++                "lux:old_village" => StructureKind::OldVillage(super::old_village::Style::named(
++                    v["style"].as_str().unwrap_or_default(),
++                )),
+                 "minecraft:end_city" => StructureKind::EndCity,
+                 "minecraft:nether_fossil" => StructureKind::NetherFossil(
+                     HeightProvider::from_json(&v["height"].to_string())?,
+@@ -1924,6 +1929,10 @@ fn generate(
+             let pieces = super::fortress::generate(&mut random, [chunk.x, chunk.z]);
+             ([chunk.x * 16, 64, chunk.z * 16], legacy(pieces))
+         }
++        StructureKind::OldVillage(style) => {
++            let pieces = super::old_village::generate(&mut random, [chunk.x, chunk.z], *style)?;
++            ([chunk.x * 16, 64, chunk.z * 16], legacy(pieces))
++        }
+         StructureKind::NetherFossil(height) => {
+             let x = chunk.x * 16 + random.next_int_bound(16).unwrap_or(0);
+             let z = chunk.z * 16 + random.next_int_bound(16).unwrap_or(0);
+diff --git a/crates/lux-versions/data/1.13/content.json b/crates/lux-versions/data/1.13/content.json
+new file mode 100644
+index 0000000..4ac2ff6
+--- /dev/null
++++ b/crates/lux-versions/data/1.13/content.json
+@@ -0,0 +1 @@
++{"renamed":{"oak_sign":"sign","oak_wall_sign":"wall_sign","red_dye":"rose_red","green_dye":"cactus_green","yellow_dye":"dandelion_yellow","smooth_stone_slab":"stone_slab","stone_slab":"none_of_stone"},"trades":{"farmer/1/old_0":{"wants":{"id":"minecraft:wheat","count":{"type":"minecraft:uniform","min":18,"max":22}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"farmer/1/old_1":{"wants":{"id":"minecraft:potato","count":{"type":"minecraft:uniform","min":15,"max":19}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"farmer/1/old_2":{"wants":{"id":"minecraft:carrot","count":{"type":"minecraft:uniform","min":15,"max":19}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"farmer/1/old_3":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:bread"},"max_uses":7,"reputation_discount":0.0,"xp":10,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":2,"max":4}}]},"farmer/2/old_0":{"wants":{"id":"minecraft:pumpkin","count":{"type":"minecraft:uniform","min":8,"max":13}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":60},"farmer/2/old_1":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:pumpkin_pie"},"max_uses":7,"reputation_discount":0.0,"xp":60,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":2,"max":3}}]},"farmer/3/old_0":{"wants":{"id":"minecraft:melon","count":{"type":"minecraft:uniform","min":7,"max":12}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":80},"farmer/3/old_1":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:apple"},"max_uses":7,"reputation_discount":0.0,"xp":80,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":5,"max":7}}]},"farmer/4/old_0":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:cookie"},"max_uses":7,"reputation_discount":0.0,"xp":100,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":6,"max":10}}]},"farmer/4/old_1":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:cake"},"max_uses":7,"reputation_discount":0.0,"xp":100},"fisherman/1/old_0":{"wants":{"id":"minecraft:string","count":{"type":"minecraft:uniform","min":15,"max":20}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"fisherman/1/old_1":{"wants":{"id":"minecraft:coal","count":{"type":"minecraft:uniform","min":16,"max":24}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"fisherman/1/old_2":{"wants":{"id":"minecraft:cod","count":6},"gives":{"id":"minecraft:cooked_cod","count":6},"max_uses":7,"reputation_discount":0.0,"xp":10,"additional_wants":{"id":"minecraft:emerald"}},"fisherman/1/old_3":{"wants":{"id":"minecraft:salmon","count":6},"gives":{"id":"minecraft:cooked_salmon","count":6},"max_uses":7,"reputation_discount":0.0,"xp":10,"additional_wants":{"id":"minecraft:emerald"}},"fisherman/2/old_0":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":7,"max":8}},"gives":{"id":"minecraft:fishing_rod"},"max_uses":7,"reputation_discount":0.0,"xp":60,"given_item_modifier":[{"type":"minecraft:enchant_with_levels","options":"#minecraft:on_traded_equipment","levels":{"type":"minecraft:uniform","min":5,"max":19}}]},"shepherd/1/old_0":{"wants":{"id":"minecraft:white_wool","count":{"type":"minecraft:uniform","min":16,"max":22}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"shepherd/1/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":3,"max":4}},"gives":{"id":"minecraft:shears"},"max_uses":7,"reputation_discount":0.0,"xp":10},"shepherd/2/old_0":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:white_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:orange_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_2":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:magenta_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_3":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:light_blue_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_4":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:yellow_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_5":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:lime_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_6":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:pink_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_7":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:gray_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_8":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:light_gray_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_9":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:cyan_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_10":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:purple_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_11":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:blue_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_12":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:brown_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_13":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:green_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_14":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:red_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"shepherd/2/old_15":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":1,"max":2}},"gives":{"id":"minecraft:black_wool"},"max_uses":7,"reputation_discount":0.0,"xp":60},"fletcher/1/old_0":{"wants":{"id":"minecraft:string","count":{"type":"minecraft:uniform","min":15,"max":20}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"fletcher/1/old_1":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:arrow"},"max_uses":7,"reputation_discount":0.0,"xp":10,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":8,"max":12}}]},"fletcher/2/old_0":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":2,"max":3}},"gives":{"id":"minecraft:bow"},"max_uses":7,"reputation_discount":0.0,"xp":60},"fletcher/2/old_1":{"wants":{"id":"minecraft:gravel","count":10},"gives":{"id":"minecraft:flint"},"max_uses":7,"reputation_discount":0.0,"xp":60,"additional_wants":{"id":"minecraft:emerald"},"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":6,"max":10}}]},"librarian/1/old_0":{"wants":{"id":"minecraft:paper","count":{"type":"minecraft:uniform","min":24,"max":36}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"librarian/1/emerald_and_book_enchanted_book":{"max_uses":7,"reputation_discount":0.0,"xp":0},"librarian/2/old_0":{"wants":{"id":"minecraft:book","count":{"type":"minecraft:uniform","min":8,"max":10}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":60},"librarian/2/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":10,"max":12}},"gives":{"id":"minecraft:compass"},"max_uses":7,"reputation_discount":0.0,"xp":60},"librarian/2/old_2":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":3,"max":4}},"gives":{"id":"minecraft:bookshelf"},"max_uses":7,"reputation_discount":0.0,"xp":60},"librarian/3/old_0":{"wants":{"id":"minecraft:written_book","count":2},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":80},"librarian/3/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":10,"max":12}},"gives":{"id":"minecraft:clock"},"max_uses":7,"reputation_discount":0.0,"xp":80},"librarian/3/old_2":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:glass"},"max_uses":7,"reputation_discount":0.0,"xp":80,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":3,"max":5}}]},"librarian/5/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":20,"max":22}},"gives":{"id":"minecraft:name_tag"},"max_uses":7,"reputation_discount":0.0,"xp":0},"cartographer/1/old_0":{"wants":{"id":"minecraft:paper","count":{"type":"minecraft:uniform","min":24,"max":36}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"cartographer/2/old_0":{"wants":{"id":"minecraft:compass","count":1},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":60},"cartographer/3/old_0":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":7,"max":11}},"gives":{"id":"minecraft:map"},"max_uses":7,"reputation_discount":0.0,"xp":80},"cartographer/3/emerald_and_compass_ocean_monument_map":{"max_uses":7,"reputation_discount":0.0,"xp":100,"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":12,"max":20}}},"cartographer/5/emerald_and_compass_woodland_mansion_map":{"max_uses":7,"reputation_discount":0.0,"xp":100,"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":16,"max":28}}},"cleric/1/old_0":{"wants":{"id":"minecraft:rotten_flesh","count":{"type":"minecraft:uniform","min":36,"max":40}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"cleric/1/old_1":{"wants":{"id":"minecraft:gold_ingot","count":{"type":"minecraft:uniform","min":8,"max":10}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"cleric/2/old_0":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:redstone"},"max_uses":7,"reputation_discount":0.0,"xp":60,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":1,"max":4}}]},"cleric/2/old_1":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:lapis_lazuli"},"max_uses":7,"reputation_discount":0.0,"xp":60,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":1,"max":2}}]},"cleric/3/old_0":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":4,"max":7}},"gives":{"id":"minecraft:ender_pearl"},"max_uses":7,"reputation_discount":0.0,"xp":80},"cleric/3/old_1":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:glowstone"},"max_uses":7,"reputation_discount":0.0,"xp":80,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":1,"max":3}}]},"cleric/4/old_0":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":3,"max":11}},"gives":{"id":"minecraft:experience_bottle"},"max_uses":7,"reputation_discount":0.0,"xp":100},"armorer/1/old_0":{"wants":{"id":"minecraft:coal","count":{"type":"minecraft:uniform","min":16,"max":24}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"armorer/1/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":4,"max":6}},"gives":{"id":"minecraft:iron_helmet"},"max_uses":7,"reputation_discount":0.0,"xp":10},"armorer/2/old_0":{"wants":{"id":"minecraft:iron_ingot","count":{"type":"minecraft:uniform","min":7,"max":9}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":60},"armorer/2/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":10,"max":14}},"gives":{"id":"minecraft:iron_chestplate"},"max_uses":7,"reputation_discount":0.0,"xp":60},"armorer/3/old_0":{"wants":{"id":"minecraft:diamond","count":{"type":"minecraft:uniform","min":3,"max":4}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":80},"armorer/3/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":16,"max":19}},"gives":{"id":"minecraft:diamond_chestplate"},"max_uses":7,"reputation_discount":0.0,"xp":80,"given_item_modifier":[{"type":"minecraft:enchant_with_levels","options":"#minecraft:on_traded_equipment","levels":{"type":"minecraft:uniform","min":5,"max":19}}]},"armorer/4/old_0":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":5,"max":7}},"gives":{"id":"minecraft:chainmail_boots"},"max_uses":7,"reputation_discount":0.0,"xp":100},"armorer/4/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":9,"max":11}},"gives":{"id":"minecraft:chainmail_leggings"},"max_uses":7,"reputation_discount":0.0,"xp":100},"armorer/4/old_2":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":5,"max":7}},"gives":{"id":"minecraft:chainmail_helmet"},"max_uses":7,"reputation_discount":0.0,"xp":100},"armorer/4/old_3":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":11,"max":15}},"gives":{"id":"minecraft:chainmail_chestplate"},"max_uses":7,"reputation_discount":0.0,"xp":100},"weaponsmith/1/old_0":{"wants":{"id":"minecraft:coal","count":{"type":"minecraft:uniform","min":16,"max":24}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"weaponsmith/1/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":6,"max":8}},"gives":{"id":"minecraft:iron_axe"},"max_uses":7,"reputation_discount":0.0,"xp":10},"weaponsmith/2/old_0":{"wants":{"id":"minecraft:iron_ingot","count":{"type":"minecraft:uniform","min":7,"max":9}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":60},"weaponsmith/2/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":9,"max":10}},"gives":{"id":"minecraft:iron_sword"},"max_uses":7,"reputation_discount":0.0,"xp":60,"given_item_modifier":[{"type":"minecraft:enchant_with_levels","options":"#minecraft:on_traded_equipment","levels":{"type":"minecraft:uniform","min":5,"max":19}}]},"weaponsmith/3/old_0":{"wants":{"id":"minecraft:diamond","count":{"type":"minecraft:uniform","min":3,"max":4}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":80},"weaponsmith/3/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":12,"max":15}},"gives":{"id":"minecraft:diamond_sword"},"max_uses":7,"reputation_discount":0.0,"xp":80,"given_item_modifier":[{"type":"minecraft:enchant_with_levels","options":"#minecraft:on_traded_equipment","levels":{"type":"minecraft:uniform","min":5,"max":19}}]},"weaponsmith/3/old_2":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":9,"max":12}},"gives":{"id":"minecraft:diamond_axe"},"max_uses":7,"reputation_discount":0.0,"xp":80,"given_item_modifier":[{"type":"minecraft:enchant_with_levels","options":"#minecraft:on_traded_equipment","levels":{"type":"minecraft:uniform","min":5,"max":19}}]},"toolsmith/1/old_0":{"wants":{"id":"minecraft:coal","count":{"type":"minecraft:uniform","min":16,"max":24}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"toolsmith/1/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":5,"max":7}},"gives":{"id":"minecraft:iron_shovel"},"max_uses":7,"reputation_discount":0.0,"xp":10,"given_item_modifier":[{"type":"minecraft:enchant_with_levels","options":"#minecraft:on_traded_equipment","levels":{"type":"minecraft:uniform","min":5,"max":19}}]},"toolsmith/2/old_0":{"wants":{"id":"minecraft:iron_ingot","count":{"type":"minecraft:uniform","min":7,"max":9}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":60},"toolsmith/2/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":9,"max":11}},"gives":{"id":"minecraft:iron_pickaxe"},"max_uses":7,"reputation_discount":0.0,"xp":60,"given_item_modifier":[{"type":"minecraft:enchant_with_levels","options":"#minecraft:on_traded_equipment","levels":{"type":"minecraft:uniform","min":5,"max":19}}]},"toolsmith/3/old_0":{"wants":{"id":"minecraft:diamond","count":{"type":"minecraft:uniform","min":3,"max":4}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":80},"toolsmith/3/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":12,"max":15}},"gives":{"id":"minecraft:diamond_pickaxe"},"max_uses":7,"reputation_discount":0.0,"xp":80,"given_item_modifier":[{"type":"minecraft:enchant_with_levels","options":"#minecraft:on_traded_equipment","levels":{"type":"minecraft:uniform","min":5,"max":19}}]},"butcher/1/old_0":{"wants":{"id":"minecraft:porkchop","count":{"type":"minecraft:uniform","min":14,"max":18}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"butcher/1/old_1":{"wants":{"id":"minecraft:chicken","count":{"type":"minecraft:uniform","min":14,"max":18}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"butcher/2/old_0":{"wants":{"id":"minecraft:coal","count":{"type":"minecraft:uniform","min":16,"max":24}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":60},"butcher/2/old_1":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:cooked_porkchop"},"max_uses":7,"reputation_discount":0.0,"xp":60,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":5,"max":7}}]},"butcher/2/old_2":{"wants":{"id":"minecraft:emerald","count":1},"gives":{"id":"minecraft:cooked_chicken"},"max_uses":7,"reputation_discount":0.0,"xp":60,"given_item_modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","min":6,"max":8}}]},"leatherworker/1/old_0":{"wants":{"id":"minecraft:leather","count":{"type":"minecraft:uniform","min":9,"max":12}},"gives":{"id":"minecraft:emerald"},"max_uses":7,"reputation_discount":0.0,"xp":10},"leatherworker/1/old_1":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":2,"max":4}},"gives":{"id":"minecraft:leather_leggings"},"max_uses":7,"reputation_discount":0.0,"xp":10},"leatherworker/2/old_0":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":7,"max":12}},"gives":{"id":"minecraft:leather_chestplate"},"max_uses":7,"reputation_discount":0.0,"xp":60,"given_item_modifier":[{"type":"minecraft:enchant_with_levels","options":"#minecraft:on_traded_equipment","levels":{"type":"minecraft:uniform","min":5,"max":19}}]},"leatherworker/3/old_0":{"wants":{"id":"minecraft:emerald","count":{"type":"minecraft:uniform","min":8,"max":10}},"gives":{"id":"minecraft:saddle"},"max_uses":7,"reputation_discount":0.0,"xp":80}},"trade_lists":{"farmer/level_1":["farmer/1/old_0","farmer/1/old_1","farmer/1/old_2","farmer/1/old_3"],"farmer/level_2":["farmer/2/old_0","farmer/2/old_1"],"farmer/level_3":["farmer/3/old_0","farmer/3/old_1"],"farmer/level_4":["farmer/4/old_0","farmer/4/old_1"],"farmer/level_5":[],"fisherman/level_1":["fisherman/1/old_0","fisherman/1/old_1","fisherman/1/old_2","fisherman/1/old_3"],"fisherman/level_2":["fisherman/2/old_0"],"fisherman/level_3":[],"fisherman/level_4":[],"fisherman/level_5":[],"shepherd/level_1":["shepherd/1/old_0","shepherd/1/old_1"],"shepherd/level_2":["shepherd/2/old_0","shepherd/2/old_1","shepherd/2/old_2","shepherd/2/old_3","shepherd/2/old_4","shepherd/2/old_5","shepherd/2/old_6","shepherd/2/old_7","shepherd/2/old_8","shepherd/2/old_9","shepherd/2/old_10","shepherd/2/old_11","shepherd/2/old_12","shepherd/2/old_13","shepherd/2/old_14","shepherd/2/old_15"],"shepherd/level_3":[],"shepherd/level_4":[],"shepherd/level_5":[],"fletcher/level_1":["fletcher/1/old_0","fletcher/1/old_1"],"fletcher/level_2":["fletcher/2/old_0","fletcher/2/old_1"],"fletcher/level_3":[],"fletcher/level_4":[],"fletcher/level_5":[],"librarian/level_1":["librarian/1/old_0","librarian/1/emerald_and_book_enchanted_book"],"librarian/level_2":["librarian/2/old_0","librarian/2/old_1","librarian/2/old_2"],"librarian/level_3":["librarian/3/old_0","librarian/3/old_1","librarian/3/old_2"],"librarian/level_4":["librarian/1/emerald_and_book_enchanted_book"],"librarian/level_5":["librarian/1/emerald_and_book_enchanted_book","librarian/5/old_1"],"cartographer/level_1":["cartographer/1/old_0"],"cartographer/level_2":["cartographer/2/old_0"],"cartographer/level_3":["cartographer/3/old_0"],"cartographer/level_4":["cartographer/3/emerald_and_compass_ocean_monument_map","cartographer/5/emerald_and_compass_woodland_mansion_map"],"cartographer/level_5":[],"cleric/level_1":["cleric/1/old_0","cleric/1/old_1"],"cleric/level_2":["cleric/2/old_0","cleric/2/old_1"],"cleric/level_3":["cleric/3/old_0","cleric/3/old_1"],"cleric/level_4":["cleric/4/old_0"],"cleric/level_5":[],"armorer/level_1":["armorer/1/old_0","armorer/1/old_1"],"armorer/level_2":["armorer/2/old_0","armorer/2/old_1"],"armorer/level_3":["armorer/3/old_0","armorer/3/old_1"],"armorer/level_4":["armorer/4/old_0","armorer/4/old_1","armorer/4/old_2","armorer/4/old_3"],"armorer/level_5":[],"weaponsmith/level_1":["weaponsmith/1/old_0","weaponsmith/1/old_1"],"weaponsmith/level_2":["weaponsmith/2/old_0","weaponsmith/2/old_1"],"weaponsmith/level_3":["weaponsmith/3/old_0","weaponsmith/3/old_1","weaponsmith/3/old_2"],"weaponsmith/level_4":[],"weaponsmith/level_5":[],"toolsmith/level_1":["toolsmith/1/old_0","toolsmith/1/old_1"],"toolsmith/level_2":["toolsmith/2/old_0","toolsmith/2/old_1"],"toolsmith/level_3":["toolsmith/3/old_0","toolsmith/3/old_1"],"toolsmith/level_4":[],"toolsmith/level_5":[],"butcher/level_1":["butcher/1/old_0","butcher/1/old_1"],"butcher/level_2":["butcher/2/old_0","butcher/2/old_1","butcher/2/old_2"],"butcher/level_3":[],"butcher/level_4":[],"butcher/level_5":[],"leatherworker/level_1":["leatherworker/1/old_0","leatherworker/1/old_1"],"leatherworker/level_2":["leatherworker/2/old_0"],"leatherworker/level_3":["leatherworker/3/old_0"],"leatherworker/level_4":[],"leatherworker/level_5":[]},"trade_amounts":{"farmer/level_1":4,"farmer/level_2":2,"farmer/level_3":2,"farmer/level_4":2,"farmer/level_5":1,"fisherman/level_1":4,"fisherman/level_2":1,"fisherman/level_3":1,"fisherman/level_4":1,"fisherman/level_5":1,"shepherd/level_1":2,"shepherd/level_2":16,"shepherd/level_3":1,"shepherd/level_4":1,"shepherd/level_5":1,"fletcher/level_1":2,"fletcher/level_2":2,"fletcher/level_3":1,"fletcher/level_4":1,"fletcher/level_5":1,"librarian/level_1":2,"librarian/level_2":3,"librarian/level_3":3,"librarian/level_4":1,"librarian/level_5":2,"cartographer/level_1":1,"cartographer/level_2":1,"cartographer/level_3":1,"cartographer/level_4":2,"cartographer/level_5":1,"cleric/level_1":2,"cleric/level_2":2,"cleric/level_3":2,"cleric/level_4":1,"cleric/level_5":1,"armorer/level_1":2,"armorer/level_2":2,"armorer/level_3":2,"armorer/level_4":4,"armorer/level_5":1,"weaponsmith/level_1":2,"weaponsmith/level_2":2,"weaponsmith/level_3":3,"weaponsmith/level_4":1,"weaponsmith/level_5":1,"toolsmith/level_1":2,"toolsmith/level_2":2,"toolsmith/level_3":2,"toolsmith/level_4":1,"toolsmith/level_5":1,"butcher/level_1":2,"butcher/level_2":3,"butcher/level_3":1,"butcher/level_4":1,"butcher/level_5":1,"leatherworker/level_1":2,"leatherworker/level_2":1,"leatherworker/level_3":1,"leatherworker/level_4":1,"leatherworker/level_5":1},"paintings":["kebab","aztec","alban","aztec2","bomb","plant","wasteland","pool","courbet","sea","sunset","creebet","wanderer","graham","match","bust","stage","void","skull_and_roses","wither","fighters","pointer","pigscene","burning_skull","skeleton","donkey_kong"],"data":{"loot_table/blocks/iron_ore":{"pools":[{"condition":{"type":"minecraft:survives_explosion"},"entries":[{"type":"minecraft:item","name":"minecraft:iron_ore"}],"rolls":1}]},"loot_table/blocks/gold_ore":{"pools":[{"condition":{"type":"minecraft:survives_explosion"},"entries":[{"type":"minecraft:item","name":"minecraft:gold_ore"}],"rolls":1}]},"loot_table/blocks/lapis_ore":{"pools":[{"entries":[{"type":"minecraft:alternatives","children":[{"type":"minecraft:item","condition":"minecraft:tool/can_silk_touch","name":"minecraft:lapis_ore"},{"type":"minecraft:item","modifier":[{"type":"minecraft:set_count","count":{"type":"minecraft:uniform","max":8,"min":4}},{"type":"minecraft:apply_bonus","enchantment":"minecraft:fortune","formula":"minecraft:ore_drops"},{"type":"minecraft:explosion_decay"}],"name":"minecraft:lapis_lazuli"}]}],"rolls":1}]},"loot_table/blocks/oak_leaves":{"pools":[{"entries":[{"type":"minecraft:alternatives","children":[{"type":"minecraft:item","condition":{"type":"minecraft:any_of","terms":["minecraft:tool/can_shear","minecraft:tool/can_silk_touch"]},"name":"minecraft:oak_leaves"},{"type":"minecraft:item","condition":{"type":"minecraft:all_of","terms":[{"type":"minecraft:survives_explosion"},{"type":"minecraft:table_bonus","chances":[0.05,0.0625,0.083333336,0.1],"enchantment":"minecraft:fortune"}]},"name":"minecraft:oak_sapling"}]}],"rolls":1},{"condition":{"type":"minecraft:inverted","term":{"type":"minecraft:any_of","terms":["minecraft:tool/can_shear","minecraft:tool/can_silk_touch"]}},"entries":[{"type":"minecraft:item","condition":{"type":"minecraft:all_of","terms":[{"type":"minecraft:survives_explosion"},{"type":"minecraft:table_bonus","chances":[0.005,0.0055555557,0.00625,0.008333334,0.025],"enchantment":"minecraft:fortune"}]},"name":"minecraft:apple"}],"rolls":1}]},"loot_table/blocks/spruce_leaves":{"pools":[{"entries":[{"type":"minecraft:alternatives","children":[{"type":"minecraft:item","condition":{"type":"minecraft:any_of","terms":["minecraft:tool/can_shear","minecraft:tool/can_silk_touch"]},"name":"minecraft:spruce_leaves"},{"type":"minecraft:item","condition":{"type":"minecraft:all_of","terms":[{"type":"minecraft:survives_explosion"},{"type":"minecraft:table_bonus","chances":[0.05,0.0625,0.083333336,0.1],"enchantment":"minecraft:fortune"}]},"name":"minecraft:spruce_sapling"}]}],"rolls":1}]},"loot_table/blocks/birch_leaves":{"pools":[{"entries":[{"type":"minecraft:alternatives","children":[{"type":"minecraft:item","condition":{"type":"minecraft:any_of","terms":["minecraft:tool/can_shear","minecraft:tool/can_silk_touch"]},"name":"minecraft:birch_leaves"},{"type":"minecraft:item","condition":{"type":"minecraft:all_of","terms":[{"type":"minecraft:survives_explosion"},{"type":"minecraft:table_bonus","chances":[0.05,0.0625,0.083333336,0.1],"enchantment":"minecraft:fortune"}]},"name":"minecraft:birch_sapling"}]}],"rolls":1}]},"loot_table/blocks/jungle_leaves":{"pools":[{"entries":[{"type":"minecraft:alternatives","children":[{"type":"minecraft:item","condition":{"type":"minecraft:any_of","terms":["minecraft:tool/can_shear","minecraft:tool/can_silk_touch"]},"name":"minecraft:jungle_leaves"},{"type":"minecraft:item","condition":{"type":"minecraft:all_of","terms":[{"type":"minecraft:survives_explosion"},{"type":"minecraft:table_bonus","chances":[0.025,0.027777778,0.03125,0.041666668,0.1],"enchantment":"minecraft:fortune"}]},"name":"minecraft:jungle_sapling"}]}],"rolls":1}]},"loot_table/blocks/acacia_leaves":{"pools":[{"entries":[{"type":"minecraft:alternatives","children":[{"type":"minecraft:item","condition":{"type":"minecraft:any_of","terms":["minecraft:tool/can_shear","minecraft:tool/can_silk_touch"]},"name":"minecraft:acacia_leaves"},{"type":"minecraft:item","condition":{"type":"minecraft:all_of","terms":[{"type":"minecraft:survives_explosion"},{"type":"minecraft:table_bonus","chances":[0.05,0.0625,0.083333336,0.1],"enchantment":"minecraft:fortune"}]},"name":"minecraft:acacia_sapling"}]}],"rolls":1}]},"loot_table/blocks/dark_oak_leaves":{"pools":[{"entries":[{"type":"minecraft:alternatives","children":[{"type":"minecraft:item","condition":{"type":"minecraft:any_of","terms":["minecraft:tool/can_shear","minecraft:tool/can_silk_touch"]},"name":"minecraft:dark_oak_leaves"},{"type":"minecraft:item","condition":{"type":"minecraft:all_of","terms":[{"type":"minecraft:survives_explosion"},{"type":"minecraft:table_bonus","chances":[0.05,0.0625,0.083333336,0.1],"enchantment":"minecraft:fortune"}]},"name":"minecraft:dark_oak_sapling"}]}],"rolls":1},{"condition":{"type":"minecraft:inverted","term":{"type":"minecraft:any_of","terms":["minecraft:tool/can_shear","minecraft:tool/can_silk_touch"]}},"entries":[{"type":"minecraft:item","condition":{"type":"minecraft:all_of","terms":[{"type":"minecraft:survives_explosion"},{"type":"minecraft:table_bonus","chances":[0.005,0.0055555557,0.00625,0.008333334,0.025],"enchantment":"minecraft:fortune"}]},"name":"minecraft:apple"}],"rolls":1}]}}}
+diff --git a/crates/lux-versions/data/1.13/creative.json b/crates/lux-versions/data/1.13/creative.json
+new file mode 100644
+index 0000000..6259680
+--- /dev/null
++++ b/crates/lux-versions/data/1.13/creative.json
+@@ -0,0 +1,94 @@
++{
++ "tabs": [
++  {
++   "letter": "b",
++   "id": "building_blocks",
++   "row": "TOP",
++   "column": 0,
++   "icon": "bricks"
++  },
++  {
++   "letter": "d",
++   "id": "decorations",
++   "row": "TOP",
++   "column": 1,
++   "icon": "peony"
++  },
++  {
++   "letter": "r",
++   "id": "redstone",
++   "row": "TOP",
++   "column": 2,
++   "icon": "redstone"
++  },
++  {
++   "letter": "t",
++   "id": "transportation",
++   "row": "TOP",
++   "column": 3,
++   "icon": "powered_rail"
++  },
++  {
++   "letter": "",
++   "id": "hotbar",
++   "row": "TOP",
++   "column": 5,
++   "icon": "bookshelf"
++  },
++  {
++   "letter": "",
++   "id": "search",
++   "row": "TOP",
++   "column": 6,
++   "icon": "compass"
++  },
++  {
++   "letter": "m",
++   "id": "misc",
++   "row": "BOTTOM",
++   "column": 0,
++   "icon": "lava_bucket"
++  },
++  {
++   "letter": "f",
++   "id": "food",
++   "row": "BOTTOM",
++   "column": 1,
++   "icon": "apple"
++  },
++  {
++   "letter": "k",
++   "id": "tools",
++   "row": "BOTTOM",
++   "column": 2,
++   "icon": "iron_axe"
++  },
++  {
++   "letter": "c",
++   "id": "combat",
++   "row": "BOTTOM",
++   "column": 3,
++   "icon": "golden_sword"
++  },
++  {
++   "letter": "w",
++   "id": "brewing",
++   "row": "BOTTOM",
++   "column": 4,
++   "icon": "potion"
++  },
++  {
++   "letter": "",
++   "id": "inventory",
++   "row": "BOTTOM",
++   "column": 6,
++   "icon": "chest"
++  }
++ ],
++ "books": {
++  "k": "efficiency silk_touch unbreaking fortune luck_of_the_sea lure mending vanishing_curse",
++  "c": "protection fire_protection feather_falling blast_protection projectile_protection respiration aqua_affinity thorns depth_strider frost_walker binding_curse sharpness smite bane_of_arthropods knockback fire_aspect looting sweeping_edge unbreaking power punch flame infinity loyalty impaling riptide channeling mending vanishing_curse",
++  "": "protection fire_protection feather_falling blast_protection projectile_protection respiration aqua_affinity thorns depth_strider frost_walker binding_curse sharpness smite bane_of_arthropods knockback fire_aspect looting sweeping_edge efficiency silk_touch unbreaking fortune power punch flame infinity luck_of_the_sea lure loyalty impaling riptide channeling mending vanishing_curse"
++ },
++ "items": "b: stone granite polished_granite diorite polished_diorite andesite polished_andesite grass_block dirt coarse_dirt podzol cobblestone oak_planks spruce_planks birch_planks jungle_planks acacia_planks dark_oak_planks d: oak_sapling spruce_sapling birch_sapling jungle_sapling acacia_sapling dark_oak_sapling b: bedrock sand red_sand gravel gold_ore iron_ore coal_ore oak_log spruce_log birch_log jungle_log acacia_log dark_oak_log stripped_oak_log stripped_spruce_log stripped_birch_log stripped_jungle_log stripped_acacia_log stripped_dark_oak_log stripped_oak_wood stripped_spruce_wood stripped_birch_wood stripped_jungle_wood stripped_acacia_wood stripped_dark_oak_wood oak_wood spruce_wood birch_wood jungle_wood acacia_wood dark_oak_wood d: oak_leaves spruce_leaves birch_leaves jungle_leaves acacia_leaves dark_oak_leaves b: sponge wet_sponge glass lapis_ore lapis_block r: dispenser b: sandstone chiseled_sandstone cut_sandstone r: note_block t: powered_rail detector_rail r: sticky_piston d: cobweb short_grass fern dead_bush seagrass sea_pickle r: piston b: white_wool orange_wool magenta_wool light_blue_wool yellow_wool lime_wool pink_wool gray_wool light_gray_wool cyan_wool purple_wool blue_wool brown_wool green_wool red_wool black_wool d: dandelion poppy blue_orchid allium azure_bluet red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy brown_mushroom red_mushroom b: gold_block iron_block oak_slab spruce_slab birch_slab jungle_slab acacia_slab dark_oak_slab smooth_stone_slab sandstone_slab petrified_oak_slab cobblestone_slab brick_slab stone_brick_slab nether_brick_slab quartz_slab red_sandstone_slab purpur_slab prismarine_slab prismarine_brick_slab dark_prismarine_slab smooth_quartz smooth_red_sandstone smooth_sandstone smooth_stone bricks r: tnt b: bookshelf mossy_cobblestone obsidian d: torch end_rod chorus_plant chorus_flower b: purpur_block purpur_pillar purpur_stairs oak_stairs d: chest b: diamond_ore diamond_block d: crafting_table farmland furnace ladder t: rail b: cobblestone_stairs r: lever stone_pressure_plate oak_pressure_plate spruce_pressure_plate birch_pressure_plate jungle_pressure_plate acacia_pressure_plate dark_oak_pressure_plate b: redstone_ore r: redstone_torch stone_button d: snow b: ice snow_block d: cactus b: clay d: jukebox oak_fence spruce_fence birch_fence jungle_fence acacia_fence dark_oak_fence b: pumpkin carved_pumpkin netherrack soul_sand glowstone jack_o_lantern r: oak_trapdoor spruce_trapdoor birch_trapdoor jungle_trapdoor acacia_trapdoor dark_oak_trapdoor d: infested_stone infested_cobblestone infested_stone_bricks infested_mossy_stone_bricks infested_cracked_stone_bricks infested_chiseled_stone_bricks b: stone_bricks mossy_stone_bricks cracked_stone_bricks chiseled_stone_bricks d: brown_mushroom_block red_mushroom_block mushroom_stem iron_bars glass_pane b: melon d: vine r: oak_fence_gate spruce_fence_gate birch_fence_gate jungle_fence_gate acacia_fence_gate dark_oak_fence_gate b: brick_stairs stone_brick_stairs mycelium d: lily_pad b: nether_bricks d: nether_brick_fence b: nether_brick_stairs d: enchanting_table end_portal_frame b: end_stone end_stone_bricks r: redstone_lamp b: sandstone_stairs emerald_ore d: ender_chest r: tripwire_hook b: emerald_block spruce_stairs birch_stairs jungle_stairs m: beacon d: cobblestone_wall mossy_cobblestone_wall r: oak_button spruce_button birch_button jungle_button acacia_button dark_oak_button d: anvil chipped_anvil damaged_anvil r: trapped_chest light_weighted_pressure_plate heavy_weighted_pressure_plate daylight_detector redstone_block b: nether_quartz_ore r: hopper b: chiseled_quartz_block quartz_block quartz_pillar quartz_stairs t: activator_rail r: dropper b: white_terracotta orange_terracotta magenta_terracotta light_blue_terracotta yellow_terracotta lime_terracotta pink_terracotta gray_terracotta light_gray_terracotta cyan_terracotta purple_terracotta blue_terracotta brown_terracotta green_terracotta red_terracotta black_terracotta r: iron_trapdoor b: hay_block d: white_carpet orange_carpet magenta_carpet light_blue_carpet yellow_carpet lime_carpet pink_carpet gray_carpet light_gray_carpet cyan_carpet purple_carpet blue_carpet brown_carpet green_carpet red_carpet black_carpet b: terracotta coal_block packed_ice acacia_stairs dark_oak_stairs d: slime_block dirt_path sunflower lilac rose_bush peony tall_grass large_fern b: white_stained_glass orange_stained_glass magenta_stained_glass light_blue_stained_glass yellow_stained_glass lime_stained_glass pink_stained_glass gray_stained_glass light_gray_stained_glass cyan_stained_glass purple_stained_glass blue_stained_glass brown_stained_glass green_stained_glass red_stained_glass black_stained_glass d: white_stained_glass_pane orange_stained_glass_pane magenta_stained_glass_pane light_blue_stained_glass_pane yellow_stained_glass_pane lime_stained_glass_pane pink_stained_glass_pane gray_stained_glass_pane light_gray_stained_glass_pane cyan_stained_glass_pane purple_stained_glass_pane blue_stained_glass_pane brown_stained_glass_pane green_stained_glass_pane red_stained_glass_pane black_stained_glass_pane b: prismarine prismarine_bricks dark_prismarine prismarine_stairs prismarine_brick_stairs dark_prismarine_stairs sea_lantern red_sandstone chiseled_red_sandstone cut_red_sandstone red_sandstone_stairs magma_block nether_wart_block red_nether_bricks bone_block r: observer d: shulker_box white_shulker_box orange_shulker_box magenta_shulker_box light_blue_shulker_box yellow_shulker_box lime_shulker_box pink_shulker_box gray_shulker_box light_gray_shulker_box cyan_shulker_box purple_shulker_box blue_shulker_box brown_shulker_box green_shulker_box red_shulker_box black_shulker_box white_glazed_terracotta orange_glazed_terracotta magenta_glazed_terracotta light_blue_glazed_terracotta yellow_glazed_terracotta lime_glazed_terracotta pink_glazed_terracotta gray_glazed_terracotta light_gray_glazed_terracotta cyan_glazed_terracotta purple_glazed_terracotta blue_glazed_terracotta brown_glazed_terracotta green_glazed_terracotta red_glazed_terracotta black_glazed_terracotta b: white_concrete orange_concrete magenta_concrete light_blue_concrete yellow_concrete lime_concrete pink_concrete gray_concrete light_gray_concrete cyan_concrete purple_concrete blue_concrete brown_concrete green_concrete red_concrete black_concrete white_concrete_powder orange_concrete_powder magenta_concrete_powder light_blue_concrete_powder yellow_concrete_powder lime_concrete_powder pink_concrete_powder gray_concrete_powder light_gray_concrete_powder cyan_concrete_powder purple_concrete_powder blue_concrete_powder brown_concrete_powder green_concrete_powder red_concrete_powder black_concrete_powder m: turtle_egg b: dead_tube_coral_block dead_brain_coral_block dead_bubble_coral_block dead_fire_coral_block dead_horn_coral_block tube_coral_block brain_coral_block bubble_coral_block fire_coral_block horn_coral_block d: tube_coral brain_coral bubble_coral fire_coral horn_coral dead_brain_coral dead_bubble_coral dead_fire_coral dead_horn_coral dead_tube_coral tube_coral_fan brain_coral_fan bubble_coral_fan fire_coral_fan horn_coral_fan dead_tube_coral_fan dead_brain_coral_fan dead_bubble_coral_fan dead_fire_coral_fan dead_horn_coral_fan b: blue_ice m: conduit r: iron_door oak_door spruce_door birch_door jungle_door acacia_door dark_oak_door repeater comparator c: turtle_helmet m: turtle_scute k: iron_shovel iron_pickaxe iron_axe flint_and_steel f: apple c: bow arrow m: coal charcoal diamond iron_ingot gold_ingot c: iron_sword wooden_sword k: wooden_shovel wooden_pickaxe wooden_axe c: stone_sword k: stone_shovel stone_pickaxe stone_axe c: diamond_sword k: diamond_shovel diamond_pickaxe diamond_axe m: stick bowl f: mushroom_stew c: golden_sword k: golden_shovel golden_pickaxe golden_axe m: string feather gunpowder k: wooden_hoe stone_hoe iron_hoe diamond_hoe golden_hoe m: wheat_seeds wheat f: bread c: leather_helmet leather_chestplate leather_leggings leather_boots chainmail_helmet chainmail_chestplate chainmail_leggings chainmail_boots iron_helmet iron_chestplate iron_leggings iron_boots diamond_helmet diamond_chestplate diamond_leggings diamond_boots golden_helmet golden_chestplate golden_leggings golden_boots m: flint f: porkchop cooked_porkchop d: painting f: golden_apple enchanted_golden_apple d: oak_sign m: bucket water_bucket lava_bucket t: minecart saddle r: redstone m: snowball t: oak_boat m: leather milk_bucket pufferfish_bucket salmon_bucket cod_bucket tropical_fish_bucket brick clay_ball d: sugar_cane kelp b: dried_kelp_block m: paper book slime_ball t: chest_minecart furnace_minecart m: egg k: compass fishing_rod clock m: glowstone_dust f: cod salmon tropical_fish pufferfish cooked_cod cooked_salmon m: ink_sac red_dye green_dye cocoa_beans lapis_lazuli purple_dye cyan_dye light_gray_dye gray_dye pink_dye lime_dye yellow_dye light_blue_dye magenta_dye orange_dye bone_meal bone sugar f: cake d: white_bed orange_bed magenta_bed light_blue_bed yellow_bed lime_bed pink_bed gray_bed light_gray_bed cyan_bed purple_bed blue_bed brown_bed green_bed red_bed black_bed f: cookie k: shears f: melon_slice dried_kelp m: pumpkin_seeds melon_seeds f: beef cooked_beef chicken cooked_chicken rotten_flesh m: ender_pearl blaze_rod w: ghast_tear m: gold_nugget nether_wart w: potion glass_bottle f: spider_eye w: fermented_spider_eye blaze_powder magma_cream brewing_stand cauldron m: ender_eye w: glistering_melon_slice m: bat_spawn_egg blaze_spawn_egg cave_spider_spawn_egg chicken_spawn_egg cod_spawn_egg cow_spawn_egg creeper_spawn_egg dolphin_spawn_egg donkey_spawn_egg drowned_spawn_egg elder_guardian_spawn_egg enderman_spawn_egg endermite_spawn_egg evoker_spawn_egg ghast_spawn_egg guardian_spawn_egg horse_spawn_egg husk_spawn_egg llama_spawn_egg magma_cube_spawn_egg mooshroom_spawn_egg mule_spawn_egg ocelot_spawn_egg parrot_spawn_egg phantom_spawn_egg pig_spawn_egg polar_bear_spawn_egg pufferfish_spawn_egg rabbit_spawn_egg salmon_spawn_egg sheep_spawn_egg shulker_spawn_egg silverfish_spawn_egg skeleton_spawn_egg skeleton_horse_spawn_egg slime_spawn_egg spider_spawn_egg squid_spawn_egg stray_spawn_egg tropical_fish_spawn_egg turtle_spawn_egg vex_spawn_egg villager_spawn_egg vindicator_spawn_egg witch_spawn_egg wither_skeleton_spawn_egg wolf_spawn_egg zombie_spawn_egg zombie_horse_spawn_egg zombified_piglin_spawn_egg zombie_villager_spawn_egg experience_bottle fire_charge writable_book emerald d: item_frame flower_pot f: carrot potato baked_potato poisonous_potato m: map w: golden_carrot d: skeleton_skull wither_skeleton_skull player_head zombie_head creeper_head dragon_head t: carrot_on_a_stick m: nether_star f: pumpkin_pie m: firework_rocket firework_star *: enchanted_book m: nether_brick quartz t: tnt_minecart hopper_minecart m: prismarine_shard prismarine_crystals f: rabbit cooked_rabbit rabbit_stew w: rabbit_foot m: rabbit_hide d: armor_stand m: iron_horse_armor golden_horse_armor diamond_horse_armor k: lead name_tag f: mutton cooked_mutton d: white_banner orange_banner magenta_banner light_blue_banner yellow_banner lime_banner pink_banner gray_banner light_gray_banner cyan_banner purple_banner blue_banner brown_banner green_banner red_banner black_banner end_crystal m: chorus_fruit popped_chorus_fruit f: beetroot m: beetroot_seeds f: beetroot_soup w: dragon_breath splash_potion c: spectral_arrow tipped_arrow w: lingering_potion c: shield t: elytra spruce_boat birch_boat jungle_boat acacia_boat dark_oak_boat c: totem_of_undying m: shulker_shell iron_nugget music_disc_13 music_disc_cat music_disc_blocks music_disc_chirp music_disc_far music_disc_mall music_disc_mellohi music_disc_stal music_disc_strad music_disc_ward music_disc_11 music_disc_wait c: trident w: phantom_membrane m: nautilus_shell heart_of_the_sea d:"
++}
+diff --git a/crates/lux-versions/data/1.13/lux.json b/crates/lux-versions/data/1.13/lux.json
+new file mode 100644
+index 0000000..af4c816
+--- /dev/null
++++ b/crates/lux-versions/data/1.13/lux.json
+@@ -0,0 +1 @@
++{"name":"1.13.2","overworld":[0,256],"monster_block_light":15}
+\ No newline at end of file
+diff --git a/crates/lux-versions/data/1.13/textures.json b/crates/lux-versions/data/1.13/textures.json
+new file mode 100644
+index 0000000..6b26cb8
+--- /dev/null
++++ b/crates/lux-versions/data/1.13/textures.json
+@@ -0,0 +1,58 @@
++[
++["block/smooth_stone", "block/stone_slab_top"],
++["block/smooth_stone_slab_side", "block/stone_slab_side"],
++["item/red_dye", "item/rose_red"],
++["item/green_dye", "item/cactus_green"],
++["item/yellow_dye", "item/dandelion_yellow"],
++["item/oak_sign", "item/sign"],
++["entity/villager/profession/farmer", "entity/villager/farmer"],
++["entity/zombie_villager/profession/farmer", "entity/zombie_villager/zombie_farmer"],
++["entity/villager/profession/fisherman", "entity/villager/farmer"],
++["entity/zombie_villager/profession/fisherman", "entity/zombie_villager/zombie_farmer"],
++["entity/villager/profession/shepherd", "entity/villager/farmer"],
++["entity/zombie_villager/profession/shepherd", "entity/zombie_villager/zombie_farmer"],
++["entity/villager/profession/fletcher", "entity/villager/farmer"],
++["entity/zombie_villager/profession/fletcher", "entity/zombie_villager/zombie_farmer"],
++["entity/villager/profession/librarian", "entity/villager/librarian"],
++["entity/zombie_villager/profession/librarian", "entity/zombie_villager/zombie_librarian"],
++["entity/villager/profession/cartographer", "entity/villager/librarian"],
++["entity/zombie_villager/profession/cartographer", "entity/zombie_villager/zombie_librarian"],
++["entity/villager/profession/cleric", "entity/villager/priest"],
++["entity/zombie_villager/profession/cleric", "entity/zombie_villager/zombie_priest"],
++["entity/villager/profession/armorer", "entity/villager/smith"],
++["entity/zombie_villager/profession/armorer", "entity/zombie_villager/zombie_smith"],
++["entity/villager/profession/weaponsmith", "entity/villager/smith"],
++["entity/zombie_villager/profession/weaponsmith", "entity/zombie_villager/zombie_smith"],
++["entity/villager/profession/toolsmith", "entity/villager/smith"],
++["entity/zombie_villager/profession/toolsmith", "entity/zombie_villager/zombie_smith"],
++["entity/villager/profession/butcher", "entity/villager/butcher"],
++["entity/zombie_villager/profession/butcher", "entity/zombie_villager/zombie_butcher"],
++["entity/villager/profession/leatherworker", "entity/villager/butcher"],
++["entity/zombie_villager/profession/leatherworker", "entity/zombie_villager/zombie_butcher"],
++["entity/villager/profession/nitwit", "entity/villager/villager"],
++["entity/zombie_villager/profession/nitwit", "entity/zombie_villager/zombie_villager"],
++["entity/villager/type/desert", "entity/villager/villager", "clear"],
++["entity/villager/type/jungle", "entity/villager/villager", "clear"],
++["entity/villager/type/plains", "entity/villager/villager", "clear"],
++["entity/villager/type/savanna", "entity/villager/villager", "clear"],
++["entity/villager/type/snow", "entity/villager/villager", "clear"],
++["entity/villager/type/swamp", "entity/villager/villager", "clear"],
++["entity/villager/type/taiga", "entity/villager/villager", "clear"],
++["entity/villager/profession_level/stone", "entity/villager/villager", "clear"],
++["entity/villager/profession_level/iron", "entity/villager/villager", "clear"],
++["entity/villager/profession_level/gold", "entity/villager/villager", "clear"],
++["entity/villager/profession_level/emerald", "entity/villager/villager", "clear"],
++["entity/villager/profession_level/diamond", "entity/villager/villager", "clear"],
++["entity/zombie_villager/type/desert", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/type/jungle", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/type/plains", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/type/savanna", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/type/snow", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/type/swamp", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/type/taiga", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/profession_level/stone", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/profession_level/iron", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/profession_level/gold", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/profession_level/emerald", "entity/zombie_villager/zombie_villager", "clear"],
++["entity/zombie_villager/profession_level/diamond", "entity/zombie_villager/zombie_villager", "clear"]
++]
+diff --git a/crates/lux-versions/data/1.13/world.json b/crates/lux-versions/data/1.13/world.json
+new file mode 100644
+index 0000000..a0c007d
+--- /dev/null
++++ b/crates/lux-versions/data/1.13/world.json
+@@ -0,0 +1 @@
++{"biomes":{"drop":["minecraft:basalt_deltas","minecraft:crimson_forest","minecraft:soul_sand_valley","minecraft:warped_forest","minecraft:bamboo_jungle","minecraft:bamboo_jungle_hills"],"folder":"worldgen/biome","set":{"minecraft:nether_wastes":{"attributes":{"minecraft:audio/ambient_sounds":{"mood":{"block_search_extent":8,"offset":2.0,"sound":"minecraft:ambient.cave","tick_delay":6000}},"minecraft:audio/background_music":{"default":{"max_delay":24000,"min_delay":12000,"sound":"minecraft:music.nether.nether_wastes"}},"minecraft:gameplay/natural_mob_spawns":{"argument":{"spawn_costs":{},"spawns_by_category":{"monster":[{"count":4,"type":"minecraft:ghast","weight":50},{"count":4,"type":"minecraft:zombified_piglin","weight":100},{"count":4,"type":"minecraft:magma_cube","weight":2},{"count":4,"type":"minecraft:enderman","weight":1}]}},"modifier":"overlay"},"minecraft:visual/fog_color":"#330808"},"carvers":"minecraft:nether_cave","downfall":0.0,"effects":{"water_color":"#3f76e4"},"features":[[],[],[],[],[],[],[],["minecraft:spring_open","minecraft:patch_fire","minecraft:glowstone_extra","minecraft:glowstone","minecraft:brown_mushroom_nether","minecraft:red_mushroom_nether","minecraft:ore_magma","minecraft:spring_closed","minecraft:ore_quartz_nether"],[],["minecraft:spring_lava","minecraft:brown_mushroom_normal","minecraft:red_mushroom_normal"]],"has_precipitation":false,"temperature":2.0}}},"features":{"drop":[],"folder":"worldgen/feature","set":{"lux:forest_flower_vegetation":{"features":[{"feature":{"to_place":{"id":"minecraft:lilac","properties":{"half":"lower"}},"type":"minecraft:simple_block"},"placement":[{"count":64,"type":"minecraft:count"},{"type":"minecraft:offset","x":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"},"y":{"max":3,"min":-3,"plateau":0,"type":"minecraft:trapezoid"},"z":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"}},{"predicate":{"tag":"minecraft:air","type":"minecraft:matching_block_tag"},"type":"minecraft:block_predicate_filter"}]},{"feature":{"to_place":{"id":"minecraft:rose_bush","properties":{"half":"lower"}},"type":"minecraft:simple_block"},"placement":[{"count":64,"type":"minecraft:count"},{"type":"minecraft:offset","x":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"},"y":{"max":3,"min":-3,"plateau":0,"type":"minecraft:trapezoid"},"z":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"}},{"predicate":{"tag":"minecraft:air","type":"minecraft:matching_block_tag"},"type":"minecraft:block_predicate_filter"}]},{"feature":{"to_place":{"id":"minecraft:peony","properties":{"half":"lower"}},"type":"minecraft:simple_block"},"placement":[{"count":64,"type":"minecraft:count"},{"type":"minecraft:offset","x":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"},"y":{"max":3,"min":-3,"plateau":0,"type":"minecraft:trapezoid"},"z":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"}},{"predicate":{"tag":"minecraft:air","type":"minecraft:matching_block_tag"},"type":"minecraft:block_predicate_filter"}]}],"type":"minecraft:simple_random_selector"},"lux:forest_flower_vegetation_common":{"features":[{"feature":{"to_place":{"id":"minecraft:lilac","properties":{"half":"lower"}},"type":"minecraft:simple_block"},"placement":[{"count":64,"type":"minecraft:count"},{"type":"minecraft:offset","x":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"},"y":{"max":3,"min":-3,"plateau":0,"type":"minecraft:trapezoid"},"z":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"}},{"predicate":{"tag":"minecraft:air","type":"minecraft:matching_block_tag"},"type":"minecraft:block_predicate_filter"}]},{"feature":{"to_place":{"id":"minecraft:rose_bush","properties":{"half":"lower"}},"type":"minecraft:simple_block"},"placement":[{"count":64,"type":"minecraft:count"},{"type":"minecraft:offset","x":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"},"y":{"max":3,"min":-3,"plateau":0,"type":"minecraft:trapezoid"},"z":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"}},{"predicate":{"tag":"minecraft:air","type":"minecraft:matching_block_tag"},"type":"minecraft:block_predicate_filter"}]},{"feature":{"to_place":{"id":"minecraft:peony","properties":{"half":"lower"}},"type":"minecraft:simple_block"},"placement":[{"count":64,"type":"minecraft:count"},{"type":"minecraft:offset","x":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"},"y":{"max":3,"min":-3,"plateau":0,"type":"minecraft:trapezoid"},"z":{"max":7,"min":-7,"plateau":0,"type":"minecraft:trapezoid"}},{"predicate":{"tag":"minecraft:air","type":"minecraft:matching_block_tag"},"type":"minecraft:block_predicate_filter"}]}],"type":"minecraft:simple_random_selector"},"minecraft:birch_bees_0002":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":3,"offset":0,"radius":2,"type":"minecraft:blob_foliage_placer"},"foliage_provider":{"id":"minecraft:birch_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"base_height":5,"height_rand_a":2,"height_rand_b":0,"type":"minecraft:straight_trunk_placer"},"trunk_provider":{"id":"minecraft:birch_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:birch_bees_002":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":3,"offset":0,"radius":2,"type":"minecraft:blob_foliage_placer"},"foliage_provider":{"id":"minecraft:birch_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"base_height":5,"height_rand_a":2,"height_rand_b":0,"type":"minecraft:straight_trunk_placer"},"trunk_provider":{"id":"minecraft:birch_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:birch_bees_005":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":3,"offset":0,"radius":2,"type":"minecraft:blob_foliage_placer"},"foliage_provider":{"id":"minecraft:birch_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"base_height":5,"height_rand_a":2,"height_rand_b":0,"type":"minecraft:straight_trunk_placer"},"trunk_provider":{"id":"minecraft:birch_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:cherry_bees_005":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"corner_hole_chance":0.25,"hanging_leaves_chance":0.16666667,"hanging_leaves_extension_chance":0.33333334,"height":5,"offset":0,"radius":4,"type":"minecraft:cherry_foliage_placer","wide_bottom_layer_hole_chance":0.25},"foliage_provider":{"id":"minecraft:cherry_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size","upper_size":2},"trunk_placer":{"base_height":7,"branch_count":{"distribution":[{"data":1,"weight":1},{"data":2,"weight":1},{"data":3,"weight":1}],"type":"minecraft:weighted_list"},"branch_end_offset_from_top":{"max_inclusive":0,"min_inclusive":-1,"type":"minecraft:uniform"},"branch_horizontal_length":{"max_inclusive":4,"min_inclusive":2,"type":"minecraft:uniform"},"branch_start_offset_from_top":{"max_inclusive":-3,"min_inclusive":-4},"height_rand_a":1,"height_rand_b":0,"type":"minecraft:cherry_trunk_placer"},"trunk_provider":{"id":"minecraft:cherry_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:fancy_oak_bees_0002":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":4,"offset":4,"radius":2,"type":"minecraft:fancy_foliage_placer"},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"limit":0,"min_clipped_height":4,"type":"minecraft:two_layers_feature_size","upper_size":0},"trunk_placer":{"base_height":3,"height_rand_a":11,"height_rand_b":0,"type":"minecraft:fancy_trunk_placer"},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:fancy_oak_bees_002":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":4,"offset":4,"radius":2,"type":"minecraft:fancy_foliage_placer"},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"limit":0,"min_clipped_height":4,"type":"minecraft:two_layers_feature_size","upper_size":0},"trunk_placer":{"base_height":3,"height_rand_a":11,"height_rand_b":0,"type":"minecraft:fancy_trunk_placer"},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:fancy_oak_bees_005":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":4,"offset":4,"radius":2,"type":"minecraft:fancy_foliage_placer"},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"limit":0,"min_clipped_height":4,"type":"minecraft:two_layers_feature_size","upper_size":0},"trunk_placer":{"base_height":3,"height_rand_a":11,"height_rand_b":0,"type":"minecraft:fancy_trunk_placer"},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:oak_bees_0002":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":3,"offset":0,"radius":2,"type":"minecraft:blob_foliage_placer"},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"base_height":4,"height_rand_a":2,"height_rand_b":0,"type":"minecraft:straight_trunk_placer"},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:oak_bees_002":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":3,"offset":0,"radius":2,"type":"minecraft:blob_foliage_placer"},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"base_height":4,"height_rand_a":2,"height_rand_b":0,"type":"minecraft:straight_trunk_placer"},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:oak_bees_005":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":3,"offset":0,"radius":2,"type":"minecraft:blob_foliage_placer"},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"base_height":4,"height_rand_a":2,"height_rand_b":0,"type":"minecraft:straight_trunk_placer"},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:super_birch_bees":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":3,"offset":0,"radius":2,"type":"minecraft:blob_foliage_placer"},"foliage_provider":{"id":"minecraft:birch_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"base_height":5,"height_rand_a":2,"height_rand_b":6,"type":"minecraft:straight_trunk_placer"},"trunk_provider":{"id":"minecraft:birch_log","properties":{"axis":"y"}},"type":"minecraft:tree"},"minecraft:super_birch_bees_0002":{"below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"height":3,"offset":0,"radius":2,"type":"minecraft:blob_foliage_placer"},"foliage_provider":{"id":"minecraft:birch_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"base_height":5,"height_rand_a":2,"height_rand_b":6,"type":"minecraft:straight_trunk_placer"},"trunk_provider":{"id":"minecraft:birch_log","properties":{"axis":"y"}},"type":"minecraft:tree"}}},"placed_features":{"drop":[],"folder":"worldgen/placed_feature","set":{"minecraft:bamboo_light":{"feature":{"type":"minecraft:no_op"},"placement":[]},"minecraft:patch_berry_common":{"feature":{"type":"minecraft:no_op"},"placement":[]},"minecraft:patch_berry_decorated":{"feature":{"type":"minecraft:no_op"},"placement":[]},"minecraft:patch_berry_rare":{"feature":{"type":"minecraft:no_op"},"placement":[]},"minecraft:patch_berry_sparse":{"feature":{"type":"minecraft:no_op"},"placement":[]}}},"rules":{"drop":[],"folder":"worldgen/material_rule","set":{"minecraft:nether":{"sequence":["minecraft:bedrock_floor","minecraft:bedrock_roof",{"if_true":{"add_stone_depth":false,"anchor":{"below_top":5},"surface_depth_multiplier":0,"type":"minecraft:y_above"},"then_run":{"result_state":"minecraft:netherrack","type":"minecraft:block"},"type":"minecraft:condition"},{"if_true":"minecraft:on_floor","then_run":{"sequence":[{"if_true":{"invert":{"add_stone_depth":false,"anchor":{"absolute":32},"surface_depth_multiplier":0,"type":"minecraft:y_above"},"type":"minecraft:not"},"then_run":{"if_true":{"type":"minecraft:hole"},"then_run":{"result_state":"minecraft:lava","type":"minecraft:block"},"type":"minecraft:condition"},"type":"minecraft:condition"}],"type":"minecraft:sequence"},"type":"minecraft:condition"},{"if_true":{"biome_is":"minecraft:nether_wastes","type":"minecraft:biome"},"then_run":{"sequence":[{"if_true":"minecraft:under_floor","then_run":{"if_true":{"max_threshold":1.7976931348623157e+308,"min_threshold":-0.012,"noise":"minecraft:soul_sand_layer","type":"minecraft:noise_threshold"},"then_run":{"sequence":[{"if_true":{"invert":{"type":"minecraft:hole"},"type":"minecraft:not"},"then_run":{"if_true":{"add_stone_depth":true,"anchor":{"absolute":30},"surface_depth_multiplier":0,"type":"minecraft:y_above"},"then_run":{"if_true":{"invert":{"add_stone_depth":true,"anchor":{"absolute":35},"surface_depth_multiplier":0,"type":"minecraft:y_above"},"type":"minecraft:not"},"then_run":{"result_state":"minecraft:soul_sand","type":"minecraft:block"},"type":"minecraft:condition"},"type":"minecraft:condition"},"type":"minecraft:condition"},{"result_state":"minecraft:netherrack","type":"minecraft:block"}],"type":"minecraft:sequence"},"type":"minecraft:condition"},"type":"minecraft:condition"},{"if_true":"minecraft:on_floor","then_run":{"if_true":{"add_stone_depth":false,"anchor":{"absolute":31},"surface_depth_multiplier":0,"type":"minecraft:y_above"},"then_run":{"if_true":{"invert":{"add_stone_depth":true,"anchor":{"absolute":35},"surface_depth_multiplier":0,"type":"minecraft:y_above"},"type":"minecraft:not"},"then_run":{"if_true":{"max_threshold":1.7976931348623157e+308,"min_threshold":-0.012,"noise":"minecraft:gravel_layer","type":"minecraft:noise_threshold"},"then_run":{"sequence":[{"if_true":{"add_stone_depth":false,"anchor":{"absolute":32},"surface_depth_multiplier":0,"type":"minecraft:y_above"},"then_run":{"result_state":"minecraft:gravel","type":"minecraft:block"},"type":"minecraft:condition"},{"if_true":{"invert":{"type":"minecraft:hole"},"type":"minecraft:not"},"then_run":{"result_state":"minecraft:gravel","type":"minecraft:block"},"type":"minecraft:condition"}],"type":"minecraft:sequence"},"type":"minecraft:condition"},"type":"minecraft:condition"},"type":"minecraft:condition"},"type":"minecraft:condition"}],"type":"minecraft:sequence"},"type":"minecraft:condition"},{"result_state":"minecraft:netherrack","type":"minecraft:block"}],"type":"minecraft:sequence"}}},"settings":{"drop":[],"folder":"worldgen/noise_settings","set":{"minecraft:nether":{"default_fluid":"minecraft:lava","disable_mob_generation":false,"legacy_random_source":true,"material_rule":"minecraft:nether","noise":{"height":128,"min_y":0},"noise_router":{"chunk_surface_level":0.0,"continents":0.0,"depth":0.0,"erosion":0.0,"final_density":{"left":{"input":{"input":{"left":{"input":{"alpha":{"axis":"y","from_coordinate":104,"from_value":1.0,"to_coordinate":128,"to_value":0.0,"type":"minecraft:gradient"},"first":-0.078125,"second":{"left":"minecraft:nether/base_3d_noise","right":{"spline":{"coordinate":{"axis":"y","from_coordinate":0,"from_value":0.0,"to_coordinate":128,"to_value":16.0,"type":"minecraft:gradient"},"points":[{"derivative":0.0,"location":0,"value":4.984375},{"derivative":0.0,"location":1,"value":2.1024103381909915},{"derivative":0.0,"location":2,"value":0.6344161661934259},{"derivative":0.0,"location":3,"value":0.09348395468256096},{"derivative":0.0,"location":4,"value":0.004275984219876299},{"derivative":0.0,"location":5,"value":-0.01154701433157279},{"derivative":0.0,"location":6,"value":-0.014569878584443061},{"derivative":0.0,"location":7,"value":-0.0014416931166140942},{"derivative":0.0,"location":8,"value":0.013284642745775217},{"derivative":0.0,"location":9,"value":0.013284642745775222},{"derivative":0.0,"location":10,"value":-0.001441693116614069},{"derivative":0.0,"location":11,"value":-0.014569878584443053},{"derivative":0.0,"location":12,"value":-0.011547014331572807},{"derivative":0.0,"location":13,"value":0.08240098421987631},{"derivative":0.0,"location":14,"value":0.640358954682561},{"derivative":0.0,"location":15,"value":2.118791166193426},{"derivative":0.0,"location":16,"value":4.9930353381909915}]},"type":"minecraft:spline"},"type":"minecraft:add"},"type":"minecraft:lerp"},"type":"minecraft:blend_density"},"right":0.64,"type":"minecraft:mul"},"type":"minecraft:upscale","x":{"cell_size":4,"mode":"interpolate_linear"},"y":{"cell_size":8,"mode":"interpolate_linear"},"z":{"cell_size":4,"mode":"interpolate_linear"}},"type":"minecraft:squeeze"},"right":{"type":"minecraft:beardifier"},"type":"minecraft:add"},"ridges":0.0,"temperature":{"noise":"minecraft:nether/temperature","type":"minecraft:noise","xz_scale":0.25,"y_scale":0.0},"vegetation":{"noise":"minecraft:nether/vegetation","type":"minecraft:noise","xz_scale":0.25,"y_scale":0.0}},"sea_level":32,"spawn_target":[]}}},"state_providers":{"drop":[],"folder":"worldgen/block_state_provider","set":{"minecraft:flower_flower_forest":{"noise":{"base_amplitude":0.955388882960065,"base_octave":0},"scale":0.020833334,"seed":2345,"states":["minecraft:dandelion","minecraft:poppy","minecraft:allium","minecraft:azure_bluet","minecraft:red_tulip","minecraft:orange_tulip","minecraft:white_tulip","minecraft:pink_tulip","minecraft:oxeye_daisy"],"type":"minecraft:noise"},"minecraft:flower_plain":{"default_state":"minecraft:dandelion","high_chance":0.33333334,"high_states":["minecraft:poppy","minecraft:azure_bluet","minecraft:oxeye_daisy"],"low_states":["minecraft:orange_tulip","minecraft:red_tulip","minecraft:pink_tulip","minecraft:white_tulip"],"noise":{"base_amplitude":0.955388882960065,"base_octave":0},"scale":0.005,"seed":2345,"threshold":-0.8,"type":"minecraft:noise_threshold"}}},"structure_sets":{"drop":["minecraft:nether_fossils","minecraft:ruined_portals","minecraft:pillager_outposts"],"folder":"worldgen/structure_set","set":{"minecraft:nether_complexes":{"placement":{"salt":0,"separation":4,"spacing":16,"type":"minecraft:random_spread"},"structures":[{"structure":"minecraft:fortress","weight":1}]},"minecraft:villages":{"placement":{"salt":10387312,"separation":8,"spacing":32,"type":"minecraft:random_spread"},"structures":[{"structure":"minecraft:village_plains","weight":1},{"structure":"minecraft:village_desert","weight":1},{"structure":"minecraft:village_savanna","weight":1},{"structure":"minecraft:village_taiga","weight":1}]}}},"structures":{"drop":["minecraft:bastion_remnant","minecraft:nether_fossil","minecraft:ruined_portal","minecraft:ruined_portal_desert","minecraft:ruined_portal_jungle","minecraft:ruined_portal_mountain","minecraft:ruined_portal_nether","minecraft:ruined_portal_ocean","minecraft:ruined_portal_swamp","minecraft:village_snowy","minecraft:pillager_outpost"],"folder":"worldgen/structure","set":{"minecraft:village_desert":{"biomes":"#minecraft:has_structure/village_desert","spawn_overrides":{},"step":"surface_structures","style":"sandstone","type":"lux:old_village"},"minecraft:village_plains":{"biomes":"#minecraft:has_structure/village_plains","spawn_overrides":{},"step":"surface_structures","style":"oak","type":"lux:old_village"},"minecraft:village_savanna":{"biomes":"#minecraft:has_structure/village_savanna","spawn_overrides":{},"step":"surface_structures","style":"acacia","type":"lux:old_village"},"minecraft:village_taiga":{"biomes":"#minecraft:has_structure/village_taiga","spawn_overrides":{},"step":"surface_structures","style":"spruce","type":"lux:old_village"}}},"world_presets":{"drop":[],"folder":"worldgen/world_preset","set":{"minecraft:amplified":{"dimensions":{"minecraft:overworld":{"generator":{"biome_source":{"type":"lux:layered"},"settings":"minecraft:amplified","type":"minecraft:noise"},"type":"minecraft:overworld"},"minecraft:the_end":{"generator":{"biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end","type":"minecraft:noise"},"type":"minecraft:the_end"},"minecraft:the_nether":{"generator":{"biome_source":{"biome":"minecraft:nether_wastes","type":"minecraft:fixed"},"settings":"minecraft:nether","type":"minecraft:noise"},"type":"minecraft:the_nether"}}},"minecraft:debug_all_block_states":{"dimensions":{"minecraft:overworld":{"generator":{"type":"minecraft:debug"},"type":"minecraft:overworld"},"minecraft:the_end":{"generator":{"biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end","type":"minecraft:noise"},"type":"minecraft:the_end"},"minecraft:the_nether":{"generator":{"biome_source":{"biome":"minecraft:nether_wastes","type":"minecraft:fixed"},"settings":"minecraft:nether","type":"minecraft:noise"},"type":"minecraft:the_nether"}}},"minecraft:flat":{"dimensions":{"minecraft:overworld":{"generator":{"settings":{"biome":"minecraft:plains","features":false,"lakes":false,"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"structure_overrides":["minecraft:strongholds","minecraft:villages"]},"type":"minecraft:flat"},"type":"minecraft:overworld"},"minecraft:the_end":{"generator":{"biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end","type":"minecraft:noise"},"type":"minecraft:the_end"},"minecraft:the_nether":{"generator":{"biome_source":{"biome":"minecraft:nether_wastes","type":"minecraft:fixed"},"settings":"minecraft:nether","type":"minecraft:noise"},"type":"minecraft:the_nether"}}},"minecraft:large_biomes":{"dimensions":{"minecraft:overworld":{"generator":{"biome_source":{"type":"lux:layered_large"},"settings":"minecraft:large_biomes","type":"minecraft:noise"},"type":"minecraft:overworld"},"minecraft:the_end":{"generator":{"biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end","type":"minecraft:noise"},"type":"minecraft:the_end"},"minecraft:the_nether":{"generator":{"biome_source":{"biome":"minecraft:nether_wastes","type":"minecraft:fixed"},"settings":"minecraft:nether","type":"minecraft:noise"},"type":"minecraft:the_nether"}}},"minecraft:normal":{"dimensions":{"minecraft:overworld":{"generator":{"biome_source":{"type":"lux:layered"},"settings":"minecraft:overworld","type":"minecraft:noise"},"type":"minecraft:overworld"},"minecraft:the_end":{"generator":{"biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end","type":"minecraft:noise"},"type":"minecraft:the_end"},"minecraft:the_nether":{"generator":{"biome_source":{"biome":"minecraft:nether_wastes","type":"minecraft:fixed"},"settings":"minecraft:nether","type":"minecraft:noise"},"type":"minecraft:the_nether"}}},"minecraft:single_biome_surface":{"dimensions":{"minecraft:overworld":{"generator":{"biome_source":{"biome":"minecraft:plains","type":"minecraft:fixed"},"settings":"minecraft:overworld","type":"minecraft:noise"},"type":"minecraft:overworld"},"minecraft:the_end":{"generator":{"biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end","type":"minecraft:noise"},"type":"minecraft:the_end"},"minecraft:the_nether":{"generator":{"biome_source":{"biome":"minecraft:nether_wastes","type":"minecraft:fixed"},"settings":"minecraft:nether","type":"minecraft:noise"},"type":"minecraft:the_nether"}}}}}}
+diff --git a/crates/lux-versions/src/assets.rs b/crates/lux-versions/src/assets.rs
+index 60b93f9..4fb8e27 100644
+--- a/crates/lux-versions/src/assets.rs
++++ b/crates/lux-versions/src/assets.rs
+@@ -191,6 +191,12 @@ fn texture(
+             let (width, height) = (image.width * 2, image.height * 2);
+             png = image.of(width, height, |x, y| (x / 2, y / 2)).write()?;
+         }
++        // Drawn over others now, where it had nothing.
++        Some("clear") => {
++            let image = Image::read(&png)?;
++            let none = (image.width, image.height);
++            png = image.of(none.0, none.1, |_, _| none).write()?;
++        }
+         // Drawn another way in that version, by a rule of the engine's.
+         Some("reshaped") => {}
+         Some(change) => return Err(format!("{change} is not a change to a texture")),
+diff --git a/crates/lux-versions/src/lib.rs b/crates/lux-versions/src/lib.rs
+index db969dc..0e585f5 100644
+--- a/crates/lux-versions/src/lib.rs
++++ b/crates/lux-versions/src/lib.rs
+@@ -50,6 +50,9 @@ struct Edition {
+ }
+ 
+ const EDITIONS: &[Edition] = &[
++    update_aquatic("1.13"),
++    update_aquatic("1.13.1"),
++    update_aquatic("1.13.2"),
+     villages("1.14"),
+     villages("1.14.1"),
+     villages("1.14.2"),
+@@ -101,6 +104,28 @@ const EDITIONS: &[Edition] = &[
+     before_the_fix("26.4"),
+ ];
+ 
++/// 1.13 and its fixes: villages of set plans, and villagers who keep their profession.
++const fn update_aquatic(version: &'static str) -> Edition {
++    Edition {
++        lux: include_str!("../data/1.13/lux.json"),
++        world_before: include_str!("../data/1.13/world.json"),
++        content: &[
++            include_str!("../data/1.16/content.json"),
++            include_str!("../data/1.15/content.json"),
++            include_str!("../data/1.14/content.json"),
++            include_str!("../data/1.13/content.json"),
++        ],
++        textures: &[
++            include_str!("../data/1.13/textures.json"),
++            include_str!("../data/1.14/textures.json"),
++            include_str!("../data/1.15/textures.json"),
++            include_str!("../data/1.16/textures.json"),
++        ],
++        creative: include_str!("../data/1.13/creative.json"),
++        ..villages(version)
++    }
++}
++
+ /// 1.14 and its fixes: no bees yet.
+ const fn villages(version: &'static str) -> Edition {
+     Edition {
+@@ -549,7 +574,7 @@ pub fn prepare(request: &Request, log: Log<'_>) -> Result<(), String> {
+     log("Copying the prepared resources");
+     let output = Output::over(&request.base, &request.output)?;
+     log("Making the world");
+-    world::write(edition, &output)?;
++    world::write(edition, &old, &output)?;
+     log("Keeping the version's own content");
+     content::write(&mut old, &output)?;
+     log("Recipes");
+diff --git a/crates/lux-versions/src/old.rs b/crates/lux-versions/src/old.rs
+index 33f658a..21e40b0 100644
+--- a/crates/lux-versions/src/old.rs
++++ b/crates/lux-versions/src/old.rs
+@@ -44,8 +44,14 @@ impl Old {
+         let files: BTreeSet<String> = files
+             .filter_map(|name| Some(name.ok()?.into_owned()))
+             .collect();
+-        let version = read(&mut archive, "version.json")?;
+-        let version = parse(&String::from_utf8_lossy(&version), "version.json")?;
++        // The clients before 1.14 did not say which they were.
++        let version = match files.contains("version.json") {
++            true => parse(
++                &String::from_utf8_lossy(&read(&mut archive, "version.json")?),
++                "version.json",
++            )?,
++            false => edition.version.into(),
++        };
+         let english = read(&mut archive, "assets/minecraft/lang/en_us.json")?;
+         let english = parse(&String::from_utf8_lossy(&english), "en_us.json")?;
+         let index = fs::read_to_string(index).map_err(|e| at(index, &e))?;
+@@ -70,8 +76,9 @@ impl Old {
+         }
+         Ok(Self {
+             // `1.14.4 / 2782d54…` in some of them.
+-            version: version["id"]
++            version: version
+                 .as_str()
++                .or(version["id"].as_str())
+                 .and_then(|id| id.split(' ').next())
+                 .unwrap_or_default()
+                 .to_owned(),
+@@ -153,6 +160,10 @@ impl Old {
+     }
+ 
+     pub fn has_painting(&self, id: &str) -> bool {
++        // They were all in one file once.
++        if let Some(list) = self.content["paintings"].as_array() {
++            return list.iter().any(|name| name == short(id));
++        }
+         self.has(&format!(
+             "assets/minecraft/textures/painting/{}.png",
+             short(id)
+diff --git a/crates/lux-versions/src/world.rs b/crates/lux-versions/src/world.rs
+index 4c8b80a..3ad9572 100644
+--- a/crates/lux-versions/src/world.rs
++++ b/crates/lux-versions/src/world.rs
+@@ -1,8 +1,8 @@
+ //! The world generation data: `data/<version>/world.json` says what changes (`tools/lux`).
+-use crate::{Edition, climate, output::Output, parse, short};
++use crate::{Edition, climate, old::Old, output::Output, parse, short};
+ use serde_json::{Map, Value};
+ 
+-pub fn write(edition: &Edition, output: &Output) -> Result<(), String> {
++pub fn write(edition: &Edition, old: &Old, output: &Output) -> Result<(), String> {
+     if edition.climate {
+         let name = "worldgen/biome_parameters/overworld.json";
+         let newest = output.read_json(name)?;
+@@ -11,9 +11,36 @@ pub fn write(edition: &Edition, output: &Output) -> Result<(), String> {
+     change(&parse(edition.world, "world.json")?, output)?;
+     change(&parse(edition.world_before, "world.json")?, output)?;
+     nether(output)?;
++    spawns(old, output)?;
+     tags(output)
+ }
+ 
++/// Only mobs of the version live in its biomes.
++fn spawns(old: &Old, output: &Output) -> Result<(), String> {
++    let name = "worldgen/biomes.json";
++    let mut biomes = output.read_json(name)?;
++    for (id, json) in biomes.as_object_mut().into_iter().flatten() {
++        let mut biome = parse(json.as_str().unwrap_or_default(), name)?;
++        let lists = biome["attributes"]["minecraft:gameplay/natural_mob_spawns"]["argument"]
++            ["spawns_by_category"]
++            .as_object_mut();
++        let mut gone = false;
++        for list in lists.into_iter().flat_map(Map::values_mut) {
++            let list = list.as_array_mut().ok_or(format!("{id}: no list"))?;
++            let before = list.len();
++            list.retain(|mob| mob["type"].as_str().is_some_and(|mob| old.has_entity(mob)));
++            gone |= list.len() != before;
++        }
++        if gone {
++            let text = biome.to_string();
++            let file = format!("data/minecraft/worldgen/biome/{}.json", short(id));
++            output.write_json(&file, &biome)?;
++            *json = text.into();
++        }
++    }
++    output.write_json(name, &biomes)
++}
++
+ /// The climates of the Nether the engine starts from: only those of biomes the version has.
+ fn nether(output: &Output) -> Result<(), String> {
+     let name = "worldgen/biome_parameters/nether.json";
+diff --git a/tools/lux/trades_old.py b/tools/lux/trades_old.py
+new file mode 100644
+index 0000000..e959412
+--- /dev/null
++++ b/tools/lux/trades_old.py
+@@ -0,0 +1,88 @@
++#!/usr/bin/env python3
++"""Puts the trades of 1.8 to 1.13 into a content.json: `trades_old.py <content.json>`.
++
++A career has a few steps, and each opens with the first trade of the one before. Every offer has 7 uses, and its price
++is drawn once, when it opens.
++"""
++import json, sys
++
++WOOLS = "white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black".split()
++BOOK = "librarian/1/emerald_and_book_enchanted_book"
++# What is wanted, how much of it, what is given, how much of it. `+` is an emerald on top, `*` one with enchantments.
++TRADES = {
++    "farmer": ["wheat 18-22 emerald, potato 15-19 emerald, carrot 15-19 emerald, emerald bread 2-4",
++               "pumpkin 8-13 emerald, emerald pumpkin_pie 2-3", "melon 7-12 emerald, emerald apple 5-7",
++               "emerald cookie 6-10, emerald cake"],
++    "fisherman": ["string 15-20 emerald, coal 16-24 emerald, cod+ 6 cooked_cod 6, salmon+ 6 cooked_salmon 6",
++                  "emerald 7-8 fishing_rod*"],
++    "shepherd": ["white_wool 16-22 emerald, emerald 3-4 shears", ", ".join(f"emerald 1-2 {c}_wool" for c in WOOLS)],
++    "fletcher": ["string 15-20 emerald, emerald arrow 8-12", "emerald 2-3 bow, gravel+ 10 flint 6-10"],
++    "librarian": ["paper 24-36 emerald, " + BOOK, "book 8-10 emerald, emerald 10-12 compass, emerald 3-4 bookshelf",
++                  "written_book 2 emerald, emerald 10-12 clock, emerald glass 3-5", BOOK, BOOK + ", emerald 20-22 name_tag"],
++    "cartographer": ["paper 24-36 emerald", "compass emerald", "emerald 7-11 map",
++                     "cartographer/3/emerald_and_compass_ocean_monument_map, cartographer/5/emerald_and_compass_woodland_mansion_map"],
++    "cleric": ["rotten_flesh 36-40 emerald, gold_ingot 8-10 emerald", "emerald redstone 1-4, emerald lapis_lazuli 1-2",
++               "emerald 4-7 ender_pearl, emerald glowstone 1-3", "emerald 3-11 experience_bottle"],
++    "armorer": ["coal 16-24 emerald, emerald 4-6 iron_helmet", "iron_ingot 7-9 emerald, emerald 10-14 iron_chestplate",
++                "diamond 3-4 emerald, emerald 16-19 diamond_chestplate*",
++                "emerald 5-7 chainmail_boots, emerald 9-11 chainmail_leggings, emerald 5-7 chainmail_helmet, emerald 11-15 chainmail_chestplate"],
++    "weaponsmith": ["coal 16-24 emerald, emerald 6-8 iron_axe", "iron_ingot 7-9 emerald, emerald 9-10 iron_sword*",
++                    "diamond 3-4 emerald, emerald 12-15 diamond_sword*, emerald 9-12 diamond_axe*"],
++    "toolsmith": ["coal 16-24 emerald, emerald 5-7 iron_shovel*", "iron_ingot 7-9 emerald, emerald 9-11 iron_pickaxe*",
++                  "diamond 3-4 emerald, emerald 12-15 diamond_pickaxe*"],
++    "butcher": ["porkchop 14-18 emerald, chicken 14-18 emerald",
++                "coal 16-24 emerald, emerald cooked_porkchop 5-7, emerald cooked_chicken 6-8"],
++    "leatherworker": ["leather 9-12 emerald, emerald 2-4 leather_leggings", "emerald 7-12 leather_chestplate*", "emerald 8-10 saddle"],
++}
++# Enough, of one trade, for the next of the engine's levels.
++XP = [10, 60, 80, 100, 0]
++
++
++def number(text):
++    low, _, high = text.partition("-")
++    return {"type": "minecraft:uniform", "min": int(low), "max": int(high)} if high else int(low)
++
++
++def trade(text, xp):
++    sides = []
++    for word in text.split():
++        if word[0].isdigit():
++            sides[-1][1] = number(word)
++        else:
++            sides.append([word, 1])
++    (asked, asks), (given, gives) = sides
++    out = {"wants": {"id": "minecraft:" + asked.rstrip("+"), "count": asks}, "gives": {"id": "minecraft:" + given.rstrip("*")},
++           "max_uses": 7, "reputation_discount": 0.0, "xp": xp}
++    if asked.endswith("+"):
++        out["additional_wants"] = {"id": "minecraft:emerald"}
++    if given.endswith("*"):
++        out["given_item_modifier"] = [{"type": "minecraft:enchant_with_levels", "options": "#minecraft:on_traded_equipment",
++                                       "levels": {"type": "minecraft:uniform", "min": 5, "max": 19}}]
++    elif isinstance(gives, dict):
++        out["given_item_modifier"] = [{"type": "minecraft:set_count", "count": gives}]
++    elif gives != 1:
++        out["gives"]["count"] = gives
++    return out
++
++
++path = sys.argv[1]
++content = json.load(open(path))
++trades, lists, amounts = {}, {}, {}
++for career, steps in TRADES.items():
++    for step in range(5):
++        key = f"{career}/level_{step + 1}"
++        names = []
++        for i, text in enumerate(steps[step].split(", ") if step < len(steps) else []):
++            if "/" in text:
++                names.append(text)
++                trades[text] = {"max_uses": 7, "reputation_discount": 0.0, "xp": XP[step]}
++                continue
++            names.append(f"{career}/{step + 1}/old_{i}")
++            trades[names[-1]] = trade(text, XP[step])
++        lists[key], amounts[key] = names, max(len(names), 1)
++trades["cartographer/3/emerald_and_compass_ocean_monument_map"]["wants"] = {"id": "minecraft:emerald", "count": number("12-20")}
++trades["cartographer/5/emerald_and_compass_woodland_mansion_map"]["wants"] = {"id": "minecraft:emerald", "count": number("16-28")}
++content |= {"trades": trades, "trade_lists": lists, "trade_amounts": amounts}
++with open(path, "w") as f:
++    json.dump(content, f, indent=1)
++    f.write("\n")
+diff --git a/tools/lux/world_1_13.py b/tools/lux/world_1_13.py
+new file mode 100644
+index 0000000..0343d59
+--- /dev/null
++++ b/tools/lux/world_1_13.py
+@@ -0,0 +1,78 @@
++#!/usr/bin/env python3
++"""Writes crates/lux-versions/data/1.13/world.json: what turns the world generation data of 1.16 into that of 1.13,
++with its villages of set plans, and none of the plants that came in 1.14.
++
++    world_1_13.py <26.4.1-data's data/minecraft/worldgen, from github.com/misode/mcmeta> <data/1.16/world.json>
++                  <data/1.14/world.json> <output>
++"""
++import json, sys
++
++NEW, BASE, AFTER, OUT = sys.argv[1:5]
++M = "minecraft:"
++CAME = [M + b for b in ("cornflower", "lily_of_the_valley", "sweet_berry_bush", "bamboo")]
++base, out = json.load(open(BASE)), json.load(open(AFTER))
++
++
++def bundle(name, folder):
++    return out.setdefault(name, {"folder": folder, "drop": [], "set": {}})
++
++
++def effective(name, folder, file):
++    """The entry as the versions after have it."""
++    for changes in (out, base):
++        entry = changes.get(name, {}).get("set", {}).get(file if ":" in file else M + file)
++        if entry is not None:
++            return json.loads(json.dumps(entry))
++    return json.load(open(f"{NEW}/{folder}/{file.split(':')[-1]}.json"))
++
++
++# The flowers: the same lists, without the two that came.
++providers = bundle("state_providers", "worldgen/block_state_provider")
++for name in ("flower_plain", "flower_flower_forest"):
++    provider = effective("state_providers", "block_state_provider", name)
++    found = 0
++    for key, states in provider.items():
++        if isinstance(states, list):
++            kept = [s for s in states if (s if isinstance(s, str) else s["id"]) not in CAME]
++            found += len(states) - len(kept)
++            provider[key] = kept
++    assert found, name
++    providers["set"][M + name] = provider
++features = bundle("features", "worldgen/feature")
++for name in ("lux:forest_flower_vegetation", "lux:forest_flower_vegetation_common"):
++    feature = effective("features", "", name)
++    before = len(feature["features"])
++    feature["features"] = [f for f in feature["features"] if not any(b in json.dumps(f) for b in CAME)]
++    assert len(feature["features"]) == before - 1, name
++    features["set"][name] = feature
++
++# Berries in the taiga and bamboo in the jungle: nothing in their place.
++placed = bundle("placed_features", "worldgen/placed_feature")
++for name in ("patch_berry_common", "patch_berry_rare", "patch_berry_sparse", "patch_berry_decorated", "bamboo_light"):
++    entry = base["placed_features"]["set"].get(M + name)
++    if entry is None:
++        try:
++            open(f"{NEW}/placed_feature/{name}.json").close()
++        except FileNotFoundError:
++            continue
++    placed["set"][M + name] = {"feature": {"type": M + "no_op"}, "placement": []}
++
++bundle("biomes", "worldgen/biome")["drop"] += [M + "bamboo_jungle", M + "bamboo_jungle_hills"]
++
++# Villages of roads and set plans, in four kinds of land; no outposts.
++STYLES = {"plains": "oak", "desert": "sandstone", "savanna": "acacia", "taiga": "spruce"}
++structures = bundle("structures", "worldgen/structure")
++structures["drop"] += [M + "village_snowy", M + "pillager_outpost"]
++for land, style in STYLES.items():
++    structures["set"][f"{M}village_{land}"] = {
++        "type": "lux:old_village", "style": style, "biomes": f"#{M}has_structure/village_{land}",
++        "spawn_overrides": {}, "step": "surface_structures"}
++sets = bundle("structure_sets", "worldgen/structure_set")
++sets["drop"].append(M + "pillager_outposts")
++villages = effective("structure_sets", "structure_set", "villages")
++villages["structures"] = [{"structure": f"{M}village_{land}", "weight": 1} for land in STYLES]
++sets["set"][M + "villages"] = villages
++
++with open(OUT, "w") as f:
++    json.dump(out, f, separators=(",", ":"), sort_keys=True)
++    f.write("\n")

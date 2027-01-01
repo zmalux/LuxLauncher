@@ -31,7 +31,7 @@ PROTOCOLS = {
     "755", "1.16.5": "754", "1.16.4": "754", "1.16.3": "753",
     "1.16.2": "751", "1.16.1": "736", "1.16": "735",
     "1.15.2": "578", "1.15.1": "575", "1.15": "573", "1.14.4": "498", "1.14.3": "490", "1.14.2": "485", "1.14.1": "480",
-    "1.14": "477", "1.13.2": "404", "1.13.1": "401", "1.13": "393",
+    "1.14": "477", "1.13.2": "404", "1.13.1": "401", "1.13": "393", "1.12.2": "340", "1.12.1": "338", "1.12": "335",
 }
 
 
@@ -670,8 +670,19 @@ def main():
             for text in ["give @s bell", "loot give @s loot minecraft:blocks/stone", "give @s sign", "give @s stone_slab"]:
                 game.command(text)
         game("entities 64")
+    if numbers < (1, 13):
+        # Commands as they were, with data values and no "give", "run" or "if".
+        for text in ["give @s wool 3 14", "give @s 35 1 4", "give @s diamond_sword 1 0 {ench:[{id:16,lvl:5}]}", "give @s kelp", "effect @s speed 30 1",
+                     "xp 5L", "difficulty 2", "setblock ~ ~3 ~ planks 2", "testforblock ~ ~3 ~ planks 2", "testfor @a[r=5,c=1]", "execute @s ~ ~ ~ setblock ~ ~5 ~ stone 1",
+                     "summon Zombie ~ ~ ~", "summon phantom", "kill @e[type=Zombie]", "scoreboard objectives add hits dummy My hits", "scoreboard teams add red",
+                     "scoreboard players tag @s add seen", "toggledownfall", "toggledownfall"]:
+            game.command(text)
+        game("open-inventory")
+        time.sleep(1)
+        game.picture("old_commands")
+        game("close")
     snow = "snowy_tundra" if numbers < (1, 18) else "snowy_plains"
-    for biome in ["badlands", "jungle", "warm_ocean", snow, "dark_forest"]:
+    for biome in ["badlands", "jungle", "ocean" if numbers < (1, 13) else "warm_ocean", snow, "dark_forest"]:
         where = game.command(f"locatebiome minecraft:{biome}" if old else f"locate biome minecraft:{biome}", 3)
         found = re.search(r"\[(-?\d+), (?:~|-?\d+), (-?\d+)", where)
         if found:

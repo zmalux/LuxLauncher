@@ -198,7 +198,7 @@ pub fn play(id: &str) {
     select(id);
     let signed_in = account::current().is_some();
     if item.is_rust() && !rust_game::supports(&item.minecraft) {
-        shell::fail(&format!("Não existe um Minecraft {} em Rust. Eles vão da 1.13 até a {}. O que você tem nesta instalação continua guardado.", item.minecraft, rust_game::NEWEST));
+        shell::fail(&format!("Não existe um Minecraft {} em Rust. Eles vão da 1.12 até a {}. O que você tem nesta instalação continua guardado.", item.minecraft, rust_game::NEWEST));
         return;
     }
     if !signed_in && !account::is_valid_nickname(&settings::get().nickname) {

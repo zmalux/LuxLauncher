@@ -636,7 +636,7 @@ def main():
     game.command("gamemode spectator")
     where_command = "locate village" if old else "locate structure #minecraft:village"
     where = game.command(where_command)
-    if numbers < (1, 16) and "[" not in where:
+    if numbers < (1, 16) and ", ~, " not in where:
         # Its names had capitals.
         where_command = "locate Village"
         where = game.command(where_command)

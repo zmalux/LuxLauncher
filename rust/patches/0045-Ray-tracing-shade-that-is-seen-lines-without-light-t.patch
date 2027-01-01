@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 23:50:24 +0000
-Subject: [PATCH 45/54] Ray tracing: shade that is seen, lines without light,
+Subject: [PATCH 45/55] Ray tracing: shade that is seen, lines without light,
  the player's own shadow in first person; frames handed over on a thread of
  their own on Windows; no exclusive fullscreen, and a word in the log when the
  window stops

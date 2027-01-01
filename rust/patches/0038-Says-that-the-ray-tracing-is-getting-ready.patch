@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 18:24:07 +0000
-Subject: [PATCH 38/54] Says that the ray tracing is getting ready
+Subject: [PATCH 38/55] Says that the ray tracing is getting ready
 
 ---
  crates/horizon-client-render/src/graphics.rs  |  6 +++++-

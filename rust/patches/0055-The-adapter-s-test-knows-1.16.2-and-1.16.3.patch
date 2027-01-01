@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 00:33:46 +0000
+Subject: [PATCH 55/55] The adapter's test knows 1.16.2 and 1.16.3
+
+---
+ crates/horizon-protocol/src/adapter/vintage/tests.rs | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/crates/horizon-protocol/src/adapter/vintage/tests.rs b/crates/horizon-protocol/src/adapter/vintage/tests.rs
+index 0484603..af1add1 100644
+--- a/crates/horizon-protocol/src/adapter/vintage/tests.rs
++++ b/crates/horizon-protocol/src/adapter/vintage/tests.rs
+@@ -121,7 +121,7 @@ fn sent(v: &Vintage, id: i32, payload: &[u8]) -> Vec<Vec<u8>> {
+ }
+ 
+ #[test]
+-fn every_release_back_to_1_16_5_has_its_tables() {
++fn every_release_back_to_1_16_2_has_its_tables() {
+     for protocol in PROTOCOLS {
+         let version = ServerVersion::from_protocol(protocol).unwrap();
+         assert!(version.is_vintage());
+@@ -137,7 +137,9 @@ fn every_release_back_to_1_16_5_has_its_tables() {
+         }
+     }
+     assert!(Vintage::new(764).is_none());
+-    assert!(Vintage::new(753).is_none());
++    // 1.16.2 and 1.16.3 speak as 1.16.5 does. 1.16.1 does not.
++    assert!([751, 753].into_iter().all(|p| Vintage::new(p).is_some()));
++    assert!(Vintage::new(736).is_none());
+ }
+ 
+ #[test]

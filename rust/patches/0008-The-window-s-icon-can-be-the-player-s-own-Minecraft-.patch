@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 04:36:55 +0000
-Subject: [PATCH 08/54] The window's icon can be the player's own Minecraft's
+Subject: [PATCH 08/55] The window's icon can be the player's own Minecraft's
 
 ---
  crates/horizon-game/src/lib.rs  |  5 +++++

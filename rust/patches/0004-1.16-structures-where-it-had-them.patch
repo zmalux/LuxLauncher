@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 03:24:25 +0000
-Subject: [PATCH 04/58] 1.16: structures where it had them
+Subject: [PATCH 04/59] 1.16: structures where it had them
 
 ---
  crates/horizon-core/src/lux.rs                | 30 +++++++++

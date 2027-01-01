@@ -201,10 +201,6 @@ pub fn play(id: &str) {
         shell::fail(&format!("Não existe um Minecraft {} em Rust. Eles vão da 1.13 até a {}. O que você tem nesta instalação continua guardado.", item.minecraft, rust_game::NEWEST));
         return;
     }
-    if item.is_rust() && !signed_in {
-        shell::fail("As versões em Rust pedem uma conta Microsoft que tenha o Minecraft: Java Edition. Entre com ela no menu da conta.");
-        return;
-    }
     if !signed_in && !account::is_valid_nickname(&settings::get().nickname) {
         shell::fail("Escolha um nick de 3 a 16 letras, números ou _ para jogar offline.");
         return;
@@ -226,18 +222,24 @@ fn open_java(item: &Installation, job: &Job) -> Result<game::GameRun> {
 
 fn open_rust(item: &Installation, job: &Job) -> Result<game::GameRun> {
     job.say("Conferindo sua conta Microsoft...");
-    let session = renew()?.ok_or("Entre com uma conta Microsoft.")?;
-    rust_game::require_owner(&session)?;
+    let session = renew()?;
+    let owner = match &session {
+        Some(session) => {
+            rust_game::require_owner(session)?;
+            session.id.clone()
+        }
+        None => rust_game::owner()?,
+    };
     let ready = rust_game::is_ready(&item.minecraft, job)?;
     if !ready || !rust_game::is_current() {
-        match rust_game::install(&item.minecraft, &session.id, job) {
+        match rust_game::install(&item.minecraft, &owner, job) {
             // Without the new game, the one that is here still opens.
             Err(error) if ready && error.is_offline() && rust_game::is_installed() => {}
             result => result?,
         }
     }
     job.say("Abrindo o jogo...");
-    rust_game::start(item, Some(&session), &settings::get())
+    rust_game::start(item, session.as_ref(), &settings::get())
 }
 
 /// Stays with the game until it closes.

@@ -34,7 +34,7 @@ O [Horizon](https://github.com/horizon-rust/horizon) é um projeto independente 
 
 - Tem todas as versões da **1.13** até a **26.4.1**. Escolha a sua em **Nova instalação** e marque "Em Rust".
 - As texturas, os sons e os textos de cada versão saem do seu próprio Minecraft daquela versão, que o launcher baixa da Mojang.
-- É preciso entrar com uma conta Microsoft que tenha o Minecraft: Java Edition. Essa é a regra do Horizon para todo launcher.
+- É preciso ter entrado, no mesmo PC, com uma conta Microsoft que tenha o Minecraft: Java Edition. Depois disso dá para baixar e jogar sozinho com um nick, sem escolher a conta. Servidores pedem a conta.
 - O jogo roda sem Java. O Java só é usado uma vez, para preparar os arquivos.
 - Mods de Java não funcionam nele. Servidores da 1.19 até a 1.19.2 que exigem chat assinado podem recusar as suas mensagens.
 - Não é o Horizon oficial. Problemas com ele devem vir [para cá](https://github.com/zmalux/LuxLauncher/issues), não para o projeto Horizon. O código-fonte completo de cada versão está nos [lançamentos](https://github.com/zmalux/LuxLauncher/releases) `rust-`.

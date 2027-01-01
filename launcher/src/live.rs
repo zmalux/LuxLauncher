@@ -131,7 +131,7 @@ fn opens_the_rust_game() -> Result<()> {
     }
     println!("PASS the Rust game is prepared in {} s", start.elapsed().as_secs());
     for item in items {
-        let mut run = rust_game::start(&item, None, &Settings::default())?;
+        let mut run = rust_game::start(&item, None, &Settings { nickname: "LuxTest".into(), ..Default::default() })?;
         let start = Instant::now();
         while run.is_open() && !run.tail().contains("first frame") && start.elapsed() < Duration::from_secs(40) {
             std::thread::sleep(Duration::from_millis(200));

@@ -1,5 +1,9 @@
 # Novidades
 
+## 3.1.1
+
+- **Minecraft em Rust com nick**: depois de entrar uma vez com uma conta que tem o jogo, dá para baixar e jogar as versões em Rust com um nick, só nos mundos deste PC. Servidores continuam pedindo a conta.
+
 ## 3.1.0
 
 - **Minecraft em Rust da 1.13 até a 1.16.4.** São mais 13 versões, cada uma com os mundos, os blocos, os itens e as receitas dela.

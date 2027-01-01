@@ -1,0 +1,969 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:15:25 +0000
+Subject: [PATCH 51/60] 1.14 to 1.15.2
+
+---
+ crates/horizon-client-core/src/old_rules.rs   | 30 ++++--
+ .../src/game/administration/commands/mod.rs   |  5 +-
+ .../src/game/blocks/stations.rs               |  2 +
+ .../src/game/mobs/creatures/mod.rs            |  4 +-
+ crates/horizon-client/src/mobs/golem.rs       |  4 +
+ crates/horizon-client/src/mobs/render.rs      |  4 +
+ crates/horizon-client/src/mobs/species.rs     |  4 +
+ crates/horizon-command/src/old_tree.rs        | 51 +++++++++-
+ crates/horizon-world/src/level/interact.rs    |  2 +-
+ crates/horizon-world/src/level/redstone.rs    |  7 +-
+ .../src/worldgen/structure/start.rs           | 11 +++
+ crates/lux-versions/data/1.14/content.json    |  9 ++
+ crates/lux-versions/data/1.14/creative.json   | 94 +++++++++++++++++++
+ crates/lux-versions/data/1.14/textures.json   |  3 +
+ crates/lux-versions/data/1.14/world.json      |  1 +
+ crates/lux-versions/data/1.15/content.json    | 60 ++++++++++++
+ crates/lux-versions/data/1.15/creative.json   | 94 +++++++++++++++++++
+ crates/lux-versions/data/1.15/lux.json        |  1 +
+ crates/lux-versions/data/1.15/textures.json   |  3 +
+ crates/lux-versions/data/1.15/world.json      |  1 +
+ crates/lux-versions/src/assets.rs             | 13 ++-
+ crates/lux-versions/src/content.rs            |  4 +
+ crates/lux-versions/src/lib.rs                | 49 ++++++++++
+ crates/lux-versions/src/loot.rs               | 10 ++
+ crates/lux-versions/src/old.rs                |  7 +-
+ crates/lux-versions/src/world.rs              |  9 +-
+ tools/lux/world_1_15.py                       | 73 ++++++++++++++
+ 27 files changed, 534 insertions(+), 21 deletions(-)
+ create mode 100644 crates/lux-versions/data/1.14/content.json
+ create mode 100644 crates/lux-versions/data/1.14/creative.json
+ create mode 100644 crates/lux-versions/data/1.14/textures.json
+ create mode 100644 crates/lux-versions/data/1.14/world.json
+ create mode 100644 crates/lux-versions/data/1.15/content.json
+ create mode 100644 crates/lux-versions/data/1.15/creative.json
+ create mode 100644 crates/lux-versions/data/1.15/lux.json
+ create mode 100644 crates/lux-versions/data/1.15/textures.json
+ create mode 100644 crates/lux-versions/data/1.15/world.json
+ create mode 100644 tools/lux/world_1_15.py
+
+diff --git a/crates/horizon-client-core/src/old_rules.rs b/crates/horizon-client-core/src/old_rules.rs
+index 1a07f57..e1d21ae 100644
+--- a/crates/horizon-client-core/src/old_rules.rs
++++ b/crates/horizon-client-core/src/old_rules.rs
+@@ -16,7 +16,7 @@ use How::{Not, Same, Spreads};
+ 
+ const FIRST: [u32; 3] = [0, 0, 0];
+ /// The rule now, its old name, how the values compare, and the version it came in, when that is
+-/// after 1.16.5.
++/// after 1.14.4.
+ const RULES: &[(&str, &str, How, [u32; 3])] = &[
+     ("advance_time", "doDaylightCycle", Same, FIRST),
+     ("advance_weather", "doWeatherCycle", Same, FIRST),
+@@ -40,7 +40,7 @@ const RULES: &[(&str, &str, How, [u32; 3])] = &[
+         [1, 21, 9],
+     ),
+     ("command_block_output", "commandBlockOutput", Same, FIRST),
+-    ("drowning_damage", "drowningDamage", Same, FIRST),
++    ("drowning_damage", "drowningDamage", Same, [1, 15, 0]),
+     (
+         "elytra_movement_check",
+         "disableElytraMovementCheck",
+@@ -54,18 +54,23 @@ const RULES: &[(&str, &str, How, [u32; 3])] = &[
+         [1, 20, 2],
+     ),
+     ("entity_drops", "doEntityDrops", Same, FIRST),
+-    ("fall_damage", "fallDamage", Same, FIRST),
+-    ("fire_damage", "fireDamage", Same, FIRST),
++    ("fall_damage", "fallDamage", Same, [1, 15, 0]),
++    ("fire_damage", "fireDamage", Same, [1, 15, 0]),
+     (
+         "fire_spread_radius_around_player",
+         "doFireTick",
+         Spreads,
+         FIRST,
+     ),
+-    ("forgive_dead_players", "forgiveDeadPlayers", Same, FIRST),
++    (
++        "forgive_dead_players",
++        "forgiveDeadPlayers",
++        Same,
++        [1, 16, 0],
++    ),
+     ("freeze_damage", "freezeDamage", Same, [1, 17, 0]),
+     ("global_sound_events", "globalSoundEvents", Same, [1, 19, 3]),
+-    ("immediate_respawn", "doImmediateRespawn", Same, FIRST),
++    ("immediate_respawn", "doImmediateRespawn", Same, [1, 15, 0]),
+     ("keep_inventory", "keepInventory", Same, FIRST),
+     (
+         "lava_source_conversion",
+@@ -156,9 +161,14 @@ const RULES: &[(&str, &str, How, [u32; 3])] = &[
+     ("show_death_messages", "showDeathMessages", Same, FIRST),
+     ("spawn_mobs", "doMobSpawning", Same, FIRST),
+     ("spawn_monsters", "spawnMonsters", Same, [1, 21, 9]),
+-    ("spawn_patrols", "doPatrolSpawning", Same, FIRST),
+-    ("spawn_phantoms", "doInsomnia", Same, FIRST),
+-    ("spawn_wandering_traders", "doTraderSpawning", Same, FIRST),
++    ("spawn_patrols", "doPatrolSpawning", Same, [1, 15, 2]),
++    ("spawn_phantoms", "doInsomnia", Same, [1, 15, 0]),
++    (
++        "spawn_wandering_traders",
++        "doTraderSpawning",
++        Same,
++        [1, 15, 2],
++    ),
+     ("spawn_wardens", "doWardenSpawning", Same, [1, 19, 0]),
+     (
+         "spawner_blocks_work",
+@@ -180,7 +190,7 @@ const RULES: &[(&str, &str, How, [u32; 3])] = &[
+         Same,
+         [1, 19, 3],
+     ),
+-    ("universal_anger", "universalAnger", Same, FIRST),
++    ("universal_anger", "universalAnger", Same, [1, 16, 0]),
+     (
+         "water_source_conversion",
+         "waterSourceConversion",
+diff --git a/crates/horizon-client/src/game/administration/commands/mod.rs b/crates/horizon-client/src/game/administration/commands/mod.rs
+index 0083cda..5ad2bda 100644
+--- a/crates/horizon-client/src/game/administration/commands/mod.rs
++++ b/crates/horizon-client/src/game/administration/commands/mod.rs
+@@ -4064,7 +4064,10 @@ impl Game<'_> {
+         // Before 1.19 the structures were words of the command.
+         let old = horizon_client::command::old_tree::LOCATED
+             .iter()
+-            .find(|(name, _)| ctx.get("structure").is_none() && ctx.has(name));
++            .find(|(name, _)| {
++                let word = horizon_client::command::old_tree::located_word(name);
++                ctx.get("structure").is_none() && word.is_some_and(|word| ctx.has(&word))
++            });
+         let s = match (old, ctx.get("structure")) {
+             (Some((_, structure)), _) => (*structure).to_owned(),
+             (None, Some(Arg::Resource(structure))) => structure.clone(),
+diff --git a/crates/horizon-client/src/game/blocks/stations.rs b/crates/horizon-client/src/game/blocks/stations.rs
+index a1eb5ab..2138237 100644
+--- a/crates/horizon-client/src/game/blocks/stations.rs
++++ b/crates/horizon-client/src/game/blocks/stations.rs
+@@ -159,6 +159,8 @@ impl Kind {
+                 Self::Anvil
+             }
+             "minecraft:grindstone" => Self::Grindstone,
++            // It did nothing yet.
++            "minecraft:smithing_table" if horizon_core::lux::older_than([1, 16, 0]) => return None,
+             "minecraft:smithing_table" => Self::Smithing,
+             "minecraft:stonecutter" => Self::Stonecutter,
+             "minecraft:beacon" => Self::Beacon,
+diff --git a/crates/horizon-client/src/game/mobs/creatures/mod.rs b/crates/horizon-client/src/game/mobs/creatures/mod.rs
+index 680ea24..6207106 100644
+--- a/crates/horizon-client/src/game/mobs/creatures/mod.rs
++++ b/crates/horizon-client/src/game/mobs/creatures/mod.rs
+@@ -9059,7 +9059,9 @@ impl Game<'_> {
+             }
+             // IronGolem.mobInteract: an iron ingot repairs 25 health.
+             Species::IronGolem
+-                if item == "minecraft:iron_ingot" && m.health < m.attrs.max_health =>
++                if item == "minecraft:iron_ingot"
++                    && m.health < m.attrs.max_health
++                    && !horizon_core::lux::older_than([1, 15, 0]) =>
+             {
+                 m.heal(&self.loop_context, 25.0);
+                 consume = true;
+diff --git a/crates/horizon-client/src/mobs/golem.rs b/crates/horizon-client/src/mobs/golem.rs
+index 604e074..c8797e9 100644
+--- a/crates/horizon-client/src/mobs/golem.rs
++++ b/crates/horizon-client/src/mobs/golem.rs
+@@ -543,6 +543,10 @@ pub fn iron_ai_step(m: &mut Mob, w: &MobWorld) {
+ }
+ /// `Crackiness.GOLEM` texture for the health left.
+ pub fn crackiness(m: &Mob) -> Option<&'static str> {
++    // They began to crack in 1.15.
++    if horizon_core::lux::older_than([1, 15, 0]) {
++        return None;
++    }
+     let f = m.health / m.attrs.max_health;
+     if f < 0.25 {
+         Some("entity/iron_golem/iron_golem_crackiness_high")
+diff --git a/crates/horizon-client/src/mobs/render.rs b/crates/horizon-client/src/mobs/render.rs
+index 861ad18..ebd8398 100644
+--- a/crates/horizon-client/src/mobs/render.rs
++++ b/crates/horizon-client/src/mobs/render.rs
+@@ -882,6 +882,10 @@ pub fn body<'a>(m: &'a Mob) -> (Cow<'static, str>, Cow<'a, str>) {
+             baby_or(m, "piglin#main", "piglin_baby#main"),
+             b("entity/piglin/piglin"),
+         ),
++        S::ZombifiedPiglin if horizon_core::lux::older_than([1, 16, 0]) => (
++            baby_or(m, "zombie#main", "zombie_baby#main"),
++            b("entity/piglin/zombified_piglin"),
++        ),
+         S::ZombifiedPiglin => (
+             baby_or(m, "zombified_piglin#main", "zombified_piglin_baby#main"),
+             b("entity/piglin/zombified_piglin"),
+diff --git a/crates/horizon-client/src/mobs/species.rs b/crates/horizon-client/src/mobs/species.rs
+index 96bd055..e461ed7 100644
+--- a/crates/horizon-client/src/mobs/species.rs
++++ b/crates/horizon-client/src/mobs/species.rs
+@@ -1160,6 +1160,10 @@ impl Def {
+                 "zombie_villager_baby_no_hat",
+             ],
+             Species::Piglin => &["piglin_baby"],
++            // Zombie pigmen had the shape of a zombie.
++            Species::ZombifiedPiglin if horizon_core::lux::older_than([1, 16, 0]) => {
++                &["zombie", "zombie_baby"]
++            }
+             Species::ZombifiedPiglin => &["zombified_piglin_baby"],
+             Species::Hoglin => &["hoglin_baby"],
+             Species::Zoglin => &["zoglin_baby"],
+diff --git a/crates/horizon-command/src/old_tree.rs b/crates/horizon-command/src/old_tree.rs
+index 72e86c2..dfe1ba7 100644
+--- a/crates/horizon-command/src/old_tree.rs
++++ b/crates/horizon-command/src/old_tree.rs
+@@ -108,6 +108,21 @@ const CAME: &[(&str, [u32; 3])] = &[
+     ("execute if|unless slots", [26, 3, 0]),
+     ("item fill|override", [26, 3, 0]),
+     ("posteffect", [26, 3, 0]),
++    ("attribute", [1, 16, 0]),
++    ("spectate", [1, 15, 0]),
++    ("schedule clear", [1, 15, 0]),
++    ("data get|merge|modify|remove storage", [1, 15, 0]),
++    (
++        "data modify * * targetPath append|merge|prepend|set from storage",
++        [1, 15, 0],
++    ),
++    (
++        "data modify * * targetPath insert index from storage",
++        [1, 15, 0],
++    ),
++    ("execute if|unless predicate", [1, 15, 0]),
++    ("execute if|unless data storage", [1, 15, 0]),
++    ("execute store result|success storage", [1, 15, 0]),
+     ("swing targets mainhand|offhand animation", [26, 3, 0]),
+ ];
+ 
+@@ -133,6 +148,29 @@ pub const LOCATED: &[(&str, &str)] = &[
+     ("village", "#minecraft:village"),
+ ];
+ 
++/// What the older of them did not have, and how those wrote the names of the rest.
++const LOCATED_SINCE_1_16: [&str; 3] = ["bastion_remnant", "nether_fossil", "ruined_portal"];
++
++/// `EndCity`, `Buried_Treasure`: the names of the structures in `/locate` before 1.16.
++fn capitals(name: &str) -> String {
++    if name == "endcity" {
++        return "EndCity".to_owned();
++    }
++    let words = name.split('_').map(|word| {
++        let (first, rest) = word.split_at(1);
++        first.to_uppercase() + rest
++    });
++    words.collect::<Vec<_>>().join("_")
++}
++
++/// The word of `/locate` for one of [`LOCATED`] in the edition being played, if it has one.
++pub fn located_word(name: &str) -> Option<String> {
++    if !older_than([1, 16, 0]) {
++        return Some(name.to_owned());
++    }
++    (!LOCATED_SINCE_1_16.contains(&name)).then(|| capitals(name))
++}
++
+ /// Gives `d` the shape it had in the edition being played.
+ pub fn apply(d: &mut Dispatcher) {
+     if older_than([1, 17, 0]) {
+@@ -280,10 +318,13 @@ fn locate(d: &mut Dispatcher) {
+     remove(d, "locate");
+     let command = d.literal(0, "locate");
+     d.requires(command, GAMEMASTERS);
+-    for (name, _) in LOCATED {
+-        let structure = d.literal(command, name);
++    for name in LOCATED.iter().filter_map(|(name, _)| located_word(name)) {
++        let structure = d.literal(command, &name);
+         d.executes(structure, "locate.structure");
+     }
++    if older_than([1, 16, 0]) {
++        return;
++    }
+     let command = d.literal(0, "locatebiome");
+     d.requires(command, GAMEMASTERS);
+     let biome = d.argument(command, "biome", ArgType::Res("minecraft:worldgen/biome"));
+@@ -311,6 +352,12 @@ mod tests {
+         assert_eq!(lost.collect::<Vec<_>>(), Vec::<&(&str, [u32; 3])>::new());
+     }
+ 
++    #[test]
++    fn structures_had_capitals() {
++        let names = ["endcity", "buried_treasure", "village"].map(capitals);
++        assert_eq!(names, ["EndCity", "Buried_Treasure", "Village"]);
++    }
++
+     #[test]
+     fn the_old_forms_take_the_place_of_the_new() {
+         let mut tree = crate::vanilla::build_with(false);
+diff --git a/crates/horizon-world/src/level/interact.rs b/crates/horizon-world/src/level/interact.rs
+index 3e81989..62aebd5 100644
+--- a/crates/horizon-world/src/level/interact.rs
++++ b/crates/horizon-world/src/level/interact.rs
+@@ -515,7 +515,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
+         let horizontal = super::update::HORIZONTAL;
+         let cross = horizontal.into_iter().all(|d| connected(state, d));
+         let dot = !horizontal.into_iter().any(|d| connected(state, d));
+-        if !(cross || dot) {
++        if !(cross || dot) || horizon_core::lux::older_than([1, 16, 0]) {
+             return InteractionResult::Pass;
+         }
+         let power = b.table.int(state, b.props.power);
+diff --git a/crates/horizon-world/src/level/redstone.rs b/crates/horizon-world/src/level/redstone.rs
+index b813425..63c96ff 100644
+--- a/crates/horizon-world/src/level/redstone.rs
++++ b/crates/horizon-world/src/level/redstone.rs
+@@ -1410,7 +1410,10 @@ impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
+         {
+             return false;
+         }
+-        !self.wire_is_dot(state) || self.wire_side_connects(pos, toward.opposite(), can_up)
++        // Before 1.16 a wire on its own was a dot, and powered every side.
++        horizon_core::lux::older_than([1, 16, 0])
++            || !self.wire_is_dot(state)
++            || self.wire_side_connects(pos, toward.opposite(), can_up)
+     }
+     /// `wire_connecting_side(..) != "none"` without a mod's Part, the cheapest question first.
+     fn wire_side_connects(
+@@ -1624,7 +1627,7 @@ impl<L: super::signal_access::SignalAccess + ?Sized> Signals<'_, L> {
+     ) -> BlockStateId {
+         let b = self.b;
+         let table = &b.table;
+-        let was_dot = self.wire_is_dot(state);
++        let was_dot = self.wire_is_dot(state) || horizon_core::lux::older_than([1, 16, 0]);
+         let mut result = table.set_int(
+             b.default_of(b.named.redstone_wire),
+             b.props.power,
+diff --git a/crates/horizon-world/src/worldgen/structure/start.rs b/crates/horizon-world/src/worldgen/structure/start.rs
+index afafa3f..4adfc81 100644
+--- a/crates/horizon-world/src/worldgen/structure/start.rs
++++ b/crates/horizon-world/src/worldgen/structure/start.rs
+@@ -801,6 +801,17 @@ impl StructureRegistry {
+             }
+         }
+         let mut random = WorldgenRandom::new(LegacyRandom::new(0));
++        if set.name == "minecraft:nether_complexes" && horizon_core::lux::older_than([1, 16, 0]) {
++            // `NetherFortressFeature.isFeatureChunk`: a region in three, 4 to 11 chunks into it.
++            random.set_seed(i64::from(gx ^ (gz << 4)) ^ seed);
++            random.next_int();
++            if random.next_int_bound(3).unwrap_or(0) != 0 {
++                return None;
++            }
++            let mut at = |cell: i32| cell * 16 + 4 + random.next_int_bound(8).unwrap_or(0);
++            let x = at(gx);
++            return Some(ChunkPos::new(x, at(gz)));
++        }
+         random.set_large_feature_with_salt(seed, gx, gz, set.salt);
+         let spread = |r: &mut WorldgenRandom<LegacyRandom>| {
+             if triangular {
+diff --git a/crates/lux-versions/data/1.14/content.json b/crates/lux-versions/data/1.14/content.json
+new file mode 100644
+index 0000000..fa08151
+--- /dev/null
++++ b/crates/lux-versions/data/1.14/content.json
+@@ -0,0 +1,9 @@
++{
++ "keep_textures": [
++  "entity/chest/*",
++  "entity/banner/*",
++  "entity/shield/*",
++  "entity/enderdragon/dragon",
++  "entity/enderdragon/dragon_exploding"
++ ]
++}
+diff --git a/crates/lux-versions/data/1.14/creative.json b/crates/lux-versions/data/1.14/creative.json
+new file mode 100644
+index 0000000..321cced
+--- /dev/null
++++ b/crates/lux-versions/data/1.14/creative.json
+@@ -0,0 +1,94 @@
++{
++ "tabs": [
++  {
++   "letter": "b",
++   "id": "building_blocks",
++   "row": "TOP",
++   "column": 0,
++   "icon": "bricks"
++  },
++  {
++   "letter": "d",
++   "id": "decorations",
++   "row": "TOP",
++   "column": 1,
++   "icon": "peony"
++  },
++  {
++   "letter": "r",
++   "id": "redstone",
++   "row": "TOP",
++   "column": 2,
++   "icon": "redstone"
++  },
++  {
++   "letter": "t",
++   "id": "transportation",
++   "row": "TOP",
++   "column": 3,
++   "icon": "powered_rail"
++  },
++  {
++   "letter": "",
++   "id": "hotbar",
++   "row": "TOP",
++   "column": 5,
++   "icon": "bookshelf"
++  },
++  {
++   "letter": "",
++   "id": "search",
++   "row": "TOP",
++   "column": 6,
++   "icon": "compass"
++  },
++  {
++   "letter": "m",
++   "id": "misc",
++   "row": "BOTTOM",
++   "column": 0,
++   "icon": "lava_bucket"
++  },
++  {
++   "letter": "f",
++   "id": "food",
++   "row": "BOTTOM",
++   "column": 1,
++   "icon": "apple"
++  },
++  {
++   "letter": "k",
++   "id": "tools",
++   "row": "BOTTOM",
++   "column": 2,
++   "icon": "iron_axe"
++  },
++  {
++   "letter": "c",
++   "id": "combat",
++   "row": "BOTTOM",
++   "column": 3,
++   "icon": "golden_sword"
++  },
++  {
++   "letter": "w",
++   "id": "brewing",
++   "row": "BOTTOM",
++   "column": 4,
++   "icon": "potion"
++  },
++  {
++   "letter": "",
++   "id": "inventory",
++   "row": "BOTTOM",
++   "column": 6,
++   "icon": "chest"
++  }
++ ],
++ "books": {
++  "k": "efficiency silk_touch unbreaking fortune luck_of_the_sea lure mending vanishing_curse",
++  "c": "protection fire_protection feather_falling blast_protection projectile_protection respiration aqua_affinity thorns depth_strider frost_walker binding_curse sharpness smite bane_of_arthropods knockback fire_aspect looting sweeping_edge unbreaking power punch flame infinity loyalty impaling riptide channeling multishot quick_charge piercing mending vanishing_curse",
++  "": "protection fire_protection feather_falling blast_protection projectile_protection respiration aqua_affinity thorns depth_strider frost_walker binding_curse sharpness smite bane_of_arthropods knockback fire_aspect looting sweeping_edge efficiency silk_touch unbreaking fortune power punch flame infinity luck_of_the_sea lure loyalty impaling riptide channeling multishot quick_charge piercing mending vanishing_curse"
++ },
++ "items": "b: stone granite polished_granite diorite polished_diorite andesite polished_andesite grass_block dirt coarse_dirt podzol cobblestone oak_planks spruce_planks birch_planks jungle_planks acacia_planks dark_oak_planks d: oak_sapling spruce_sapling birch_sapling jungle_sapling acacia_sapling dark_oak_sapling b: bedrock sand red_sand gravel gold_ore iron_ore coal_ore oak_log spruce_log birch_log jungle_log acacia_log dark_oak_log stripped_oak_log stripped_spruce_log stripped_birch_log stripped_jungle_log stripped_acacia_log stripped_dark_oak_log stripped_oak_wood stripped_spruce_wood stripped_birch_wood stripped_jungle_wood stripped_acacia_wood stripped_dark_oak_wood oak_wood spruce_wood birch_wood jungle_wood acacia_wood dark_oak_wood d: oak_leaves spruce_leaves birch_leaves jungle_leaves acacia_leaves dark_oak_leaves b: sponge wet_sponge glass lapis_ore lapis_block r: dispenser b: sandstone chiseled_sandstone cut_sandstone r: note_block t: powered_rail detector_rail r: sticky_piston d: cobweb short_grass fern dead_bush seagrass sea_pickle r: piston b: white_wool orange_wool magenta_wool light_blue_wool yellow_wool lime_wool pink_wool gray_wool light_gray_wool cyan_wool purple_wool blue_wool brown_wool green_wool red_wool black_wool d: dandelion poppy blue_orchid allium azure_bluet red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy cornflower lily_of_the_valley wither_rose brown_mushroom red_mushroom b: gold_block iron_block oak_slab spruce_slab birch_slab jungle_slab acacia_slab dark_oak_slab stone_slab smooth_stone_slab sandstone_slab cut_sandstone_slab petrified_oak_slab cobblestone_slab brick_slab stone_brick_slab nether_brick_slab quartz_slab red_sandstone_slab cut_red_sandstone_slab purpur_slab prismarine_slab prismarine_brick_slab dark_prismarine_slab smooth_quartz smooth_red_sandstone smooth_sandstone smooth_stone bricks r: tnt b: bookshelf mossy_cobblestone obsidian d: torch end_rod chorus_plant chorus_flower b: purpur_block purpur_pillar purpur_stairs oak_stairs d: chest b: diamond_ore diamond_block d: crafting_table farmland furnace ladder t: rail b: cobblestone_stairs r: lever stone_pressure_plate oak_pressure_plate spruce_pressure_plate birch_pressure_plate jungle_pressure_plate acacia_pressure_plate dark_oak_pressure_plate b: redstone_ore r: redstone_torch stone_button d: snow b: ice snow_block d: cactus b: clay d: jukebox oak_fence spruce_fence birch_fence jungle_fence acacia_fence dark_oak_fence b: pumpkin carved_pumpkin netherrack soul_sand glowstone jack_o_lantern r: oak_trapdoor spruce_trapdoor birch_trapdoor jungle_trapdoor acacia_trapdoor dark_oak_trapdoor d: infested_stone infested_cobblestone infested_stone_bricks infested_mossy_stone_bricks infested_cracked_stone_bricks infested_chiseled_stone_bricks b: stone_bricks mossy_stone_bricks cracked_stone_bricks chiseled_stone_bricks d: brown_mushroom_block red_mushroom_block mushroom_stem iron_bars glass_pane b: melon d: vine r: oak_fence_gate spruce_fence_gate birch_fence_gate jungle_fence_gate acacia_fence_gate dark_oak_fence_gate b: brick_stairs stone_brick_stairs mycelium d: lily_pad b: nether_bricks d: nether_brick_fence b: nether_brick_stairs d: enchanting_table end_portal_frame b: end_stone end_stone_bricks r: redstone_lamp b: sandstone_stairs emerald_ore d: ender_chest r: tripwire_hook b: emerald_block spruce_stairs birch_stairs jungle_stairs m: beacon d: cobblestone_wall mossy_cobblestone_wall brick_wall prismarine_wall red_sandstone_wall mossy_stone_brick_wall granite_wall stone_brick_wall nether_brick_wall andesite_wall red_nether_brick_wall sandstone_wall end_stone_brick_wall diorite_wall r: oak_button spruce_button birch_button jungle_button acacia_button dark_oak_button d: anvil chipped_anvil damaged_anvil r: trapped_chest light_weighted_pressure_plate heavy_weighted_pressure_plate daylight_detector redstone_block b: nether_quartz_ore r: hopper b: chiseled_quartz_block quartz_block quartz_pillar quartz_stairs t: activator_rail r: dropper b: white_terracotta orange_terracotta magenta_terracotta light_blue_terracotta yellow_terracotta lime_terracotta pink_terracotta gray_terracotta light_gray_terracotta cyan_terracotta purple_terracotta blue_terracotta brown_terracotta green_terracotta red_terracotta black_terracotta r: iron_trapdoor b: hay_block d: white_carpet orange_carpet magenta_carpet light_blue_carpet yellow_carpet lime_carpet pink_carpet gray_carpet light_gray_carpet cyan_carpet purple_carpet blue_carpet brown_carpet green_carpet red_carpet black_carpet b: terracotta coal_block packed_ice acacia_stairs dark_oak_stairs d: slime_block dirt_path sunflower lilac rose_bush peony tall_grass large_fern b: white_stained_glass orange_stained_glass magenta_stained_glass light_blue_stained_glass yellow_stained_glass lime_stained_glass pink_stained_glass gray_stained_glass light_gray_stained_glass cyan_stained_glass purple_stained_glass blue_stained_glass brown_stained_glass green_stained_glass red_stained_glass black_stained_glass d: white_stained_glass_pane orange_stained_glass_pane magenta_stained_glass_pane light_blue_stained_glass_pane yellow_stained_glass_pane lime_stained_glass_pane pink_stained_glass_pane gray_stained_glass_pane light_gray_stained_glass_pane cyan_stained_glass_pane purple_stained_glass_pane blue_stained_glass_pane brown_stained_glass_pane green_stained_glass_pane red_stained_glass_pane black_stained_glass_pane b: prismarine prismarine_bricks dark_prismarine prismarine_stairs prismarine_brick_stairs dark_prismarine_stairs sea_lantern red_sandstone chiseled_red_sandstone cut_red_sandstone red_sandstone_stairs magma_block nether_wart_block red_nether_bricks bone_block r: observer d: shulker_box white_shulker_box orange_shulker_box magenta_shulker_box light_blue_shulker_box yellow_shulker_box lime_shulker_box pink_shulker_box gray_shulker_box light_gray_shulker_box cyan_shulker_box purple_shulker_box blue_shulker_box brown_shulker_box green_shulker_box red_shulker_box black_shulker_box white_glazed_terracotta orange_glazed_terracotta magenta_glazed_terracotta light_blue_glazed_terracotta yellow_glazed_terracotta lime_glazed_terracotta pink_glazed_terracotta gray_glazed_terracotta light_gray_glazed_terracotta cyan_glazed_terracotta purple_glazed_terracotta blue_glazed_terracotta brown_glazed_terracotta green_glazed_terracotta red_glazed_terracotta black_glazed_terracotta b: white_concrete orange_concrete magenta_concrete light_blue_concrete yellow_concrete lime_concrete pink_concrete gray_concrete light_gray_concrete cyan_concrete purple_concrete blue_concrete brown_concrete green_concrete red_concrete black_concrete white_concrete_powder orange_concrete_powder magenta_concrete_powder light_blue_concrete_powder yellow_concrete_powder lime_concrete_powder pink_concrete_powder gray_concrete_powder light_gray_concrete_powder cyan_concrete_powder purple_concrete_powder blue_concrete_powder brown_concrete_powder green_concrete_powder red_concrete_powder black_concrete_powder m: turtle_egg b: dead_tube_coral_block dead_brain_coral_block dead_bubble_coral_block dead_fire_coral_block dead_horn_coral_block tube_coral_block brain_coral_block bubble_coral_block fire_coral_block horn_coral_block d: tube_coral brain_coral bubble_coral fire_coral horn_coral dead_brain_coral dead_bubble_coral dead_fire_coral dead_horn_coral dead_tube_coral tube_coral_fan brain_coral_fan bubble_coral_fan fire_coral_fan horn_coral_fan dead_tube_coral_fan dead_brain_coral_fan dead_bubble_coral_fan dead_fire_coral_fan dead_horn_coral_fan b: blue_ice m: conduit b: polished_granite_stairs smooth_red_sandstone_stairs mossy_stone_brick_stairs polished_diorite_stairs mossy_cobblestone_stairs end_stone_brick_stairs stone_stairs smooth_sandstone_stairs smooth_quartz_stairs granite_stairs andesite_stairs red_nether_brick_stairs polished_andesite_stairs diorite_stairs polished_granite_slab smooth_red_sandstone_slab mossy_stone_brick_slab polished_diorite_slab mossy_cobblestone_slab end_stone_brick_slab smooth_sandstone_slab smooth_quartz_slab granite_slab andesite_slab red_nether_brick_slab polished_andesite_slab diorite_slab d: scaffolding r: iron_door oak_door spruce_door birch_door jungle_door acacia_door dark_oak_door repeater comparator d: composter c: turtle_helmet m: turtle_scute k: iron_shovel iron_pickaxe iron_axe flint_and_steel f: apple c: bow arrow m: coal charcoal diamond iron_ingot gold_ingot c: iron_sword wooden_sword k: wooden_shovel wooden_pickaxe wooden_axe c: stone_sword k: stone_shovel stone_pickaxe stone_axe c: diamond_sword k: diamond_shovel diamond_pickaxe diamond_axe m: stick bowl f: mushroom_stew c: golden_sword k: golden_shovel golden_pickaxe golden_axe m: string feather gunpowder k: wooden_hoe stone_hoe iron_hoe diamond_hoe golden_hoe m: wheat_seeds wheat f: bread c: leather_helmet leather_chestplate leather_leggings leather_boots chainmail_helmet chainmail_chestplate chainmail_leggings chainmail_boots iron_helmet iron_chestplate iron_leggings iron_boots diamond_helmet diamond_chestplate diamond_leggings diamond_boots golden_helmet golden_chestplate golden_leggings golden_boots m: flint f: porkchop cooked_porkchop d: painting f: golden_apple enchanted_golden_apple d: oak_sign spruce_sign birch_sign jungle_sign acacia_sign dark_oak_sign m: bucket water_bucket lava_bucket t: minecart saddle r: redstone m: snowball t: oak_boat m: leather milk_bucket pufferfish_bucket salmon_bucket cod_bucket tropical_fish_bucket brick clay_ball d: sugar_cane kelp b: dried_kelp_block d: bamboo m: paper book slime_ball t: chest_minecart furnace_minecart m: egg k: compass fishing_rod clock m: glowstone_dust f: cod salmon tropical_fish pufferfish cooked_cod cooked_salmon m: ink_sac red_dye green_dye cocoa_beans lapis_lazuli purple_dye cyan_dye light_gray_dye gray_dye pink_dye lime_dye yellow_dye light_blue_dye magenta_dye orange_dye bone_meal blue_dye brown_dye black_dye white_dye bone sugar f: cake d: white_bed orange_bed magenta_bed light_blue_bed yellow_bed lime_bed pink_bed gray_bed light_gray_bed cyan_bed purple_bed blue_bed brown_bed green_bed red_bed black_bed f: cookie k: shears f: melon_slice dried_kelp m: pumpkin_seeds melon_seeds f: beef cooked_beef chicken cooked_chicken rotten_flesh m: ender_pearl blaze_rod w: ghast_tear m: gold_nugget nether_wart w: potion glass_bottle f: spider_eye w: fermented_spider_eye blaze_powder magma_cream brewing_stand cauldron m: ender_eye w: glistering_melon_slice m: bat_spawn_egg blaze_spawn_egg cat_spawn_egg cave_spider_spawn_egg chicken_spawn_egg cod_spawn_egg cow_spawn_egg creeper_spawn_egg dolphin_spawn_egg donkey_spawn_egg drowned_spawn_egg elder_guardian_spawn_egg enderman_spawn_egg endermite_spawn_egg evoker_spawn_egg fox_spawn_egg ghast_spawn_egg guardian_spawn_egg horse_spawn_egg husk_spawn_egg llama_spawn_egg magma_cube_spawn_egg mooshroom_spawn_egg mule_spawn_egg ocelot_spawn_egg panda_spawn_egg parrot_spawn_egg phantom_spawn_egg pig_spawn_egg pillager_spawn_egg polar_bear_spawn_egg pufferfish_spawn_egg rabbit_spawn_egg ravager_spawn_egg salmon_spawn_egg sheep_spawn_egg shulker_spawn_egg silverfish_spawn_egg skeleton_spawn_egg skeleton_horse_spawn_egg slime_spawn_egg spider_spawn_egg squid_spawn_egg stray_spawn_egg trader_llama_spawn_egg tropical_fish_spawn_egg turtle_spawn_egg vex_spawn_egg villager_spawn_egg vindicator_spawn_egg wandering_trader_spawn_egg witch_spawn_egg wither_skeleton_spawn_egg wolf_spawn_egg zombie_spawn_egg zombie_horse_spawn_egg zombified_piglin_spawn_egg zombie_villager_spawn_egg experience_bottle fire_charge writable_book emerald d: item_frame flower_pot f: carrot potato baked_potato poisonous_potato m: map w: golden_carrot d: skeleton_skull wither_skeleton_skull player_head zombie_head creeper_head dragon_head t: carrot_on_a_stick m: nether_star f: pumpkin_pie m: firework_rocket firework_star *: enchanted_book m: nether_brick quartz t: tnt_minecart hopper_minecart m: prismarine_shard prismarine_crystals f: rabbit cooked_rabbit rabbit_stew w: rabbit_foot m: rabbit_hide d: armor_stand m: iron_horse_armor golden_horse_armor diamond_horse_armor leather_horse_armor k: lead name_tag f: mutton cooked_mutton d: white_banner orange_banner magenta_banner light_blue_banner yellow_banner lime_banner pink_banner gray_banner light_gray_banner cyan_banner purple_banner blue_banner brown_banner green_banner red_banner black_banner end_crystal m: chorus_fruit popped_chorus_fruit f: beetroot m: beetroot_seeds f: beetroot_soup w: dragon_breath splash_potion c: spectral_arrow tipped_arrow w: lingering_potion c: shield t: elytra spruce_boat birch_boat jungle_boat acacia_boat dark_oak_boat c: totem_of_undying m: shulker_shell iron_nugget music_disc_13 music_disc_cat music_disc_blocks music_disc_chirp music_disc_far music_disc_mall music_disc_mellohi music_disc_stal music_disc_strad music_disc_ward music_disc_11 music_disc_wait c: trident w: phantom_membrane m: nautilus_shell heart_of_the_sea c: crossbow d: loom m: flower_banner_pattern creeper_banner_pattern skull_banner_pattern mojang_banner_pattern globe_banner_pattern d: barrel smoker blast_furnace cartography_table fletching_table grindstone r: lectern d: smithing_table stonecutter bell lantern f: sweet_berries d: campfire m: d: f: d:"
++}
+diff --git a/crates/lux-versions/data/1.14/textures.json b/crates/lux-versions/data/1.14/textures.json
+new file mode 100644
+index 0000000..f3b808c
+--- /dev/null
++++ b/crates/lux-versions/data/1.14/textures.json
+@@ -0,0 +1,3 @@
++[
++["entity/iron_golem/iron_golem", "entity/iron_golem"]
++]
+diff --git a/crates/lux-versions/data/1.14/world.json b/crates/lux-versions/data/1.14/world.json
+new file mode 100644
+index 0000000..d0ae015
+--- /dev/null
++++ b/crates/lux-versions/data/1.14/world.json
+@@ -0,0 +1 @@
++{"settings":{"folder":"worldgen/noise_settings","drop":[],"set":{"minecraft:nether":{"default_fluid":"minecraft:lava","disable_mob_generation":false,"legacy_random_source":true,"material_rule":"minecraft:nether","noise":{"height":128,"min_y":0},"noise_router":{"chunk_surface_level":0.0,"continents":0.0,"depth":0.0,"erosion":0.0,"final_density":{"type":"minecraft:add","left":{"type":"minecraft:squeeze","input":{"type":"minecraft:upscale","input":{"type":"minecraft:mul","left":{"type":"minecraft:blend_density","input":{"type":"minecraft:lerp","alpha":{"type":"minecraft:gradient","axis":"y","from_coordinate":104,"from_value":1.0,"to_coordinate":128,"to_value":0.0},"first":-0.078125,"second":{"type":"minecraft:add","left":"minecraft:nether/base_3d_noise","right":{"type":"minecraft:spline","spline":{"coordinate":{"type":"minecraft:gradient","axis":"y","from_coordinate":0,"from_value":0.0,"to_coordinate":128,"to_value":16.0},"points":[{"location":0,"value":4.984375,"derivative":0.0},{"location":1,"value":2.1024103381909915,"derivative":0.0},{"location":2,"value":0.6344161661934259,"derivative":0.0},{"location":3,"value":0.09348395468256096,"derivative":0.0},{"location":4,"value":0.004275984219876299,"derivative":0.0},{"location":5,"value":-0.01154701433157279,"derivative":0.0},{"location":6,"value":-0.014569878584443061,"derivative":0.0},{"location":7,"value":-0.0014416931166140942,"derivative":0.0},{"location":8,"value":0.013284642745775217,"derivative":0.0},{"location":9,"value":0.013284642745775222,"derivative":0.0},{"location":10,"value":-0.001441693116614069,"derivative":0.0},{"location":11,"value":-0.014569878584443053,"derivative":0.0},{"location":12,"value":-0.011547014331572807,"derivative":0.0},{"location":13,"value":0.08240098421987631,"derivative":0.0},{"location":14,"value":0.640358954682561,"derivative":0.0},{"location":15,"value":2.118791166193426,"derivative":0.0},{"location":16,"value":4.9930353381909915,"derivative":0.0}]}}}}},"right":0.64},"x":{"cell_size":4,"mode":"interpolate_linear"},"y":{"cell_size":8,"mode":"interpolate_linear"},"z":{"cell_size":4,"mode":"interpolate_linear"}}},"right":{"type":"minecraft:beardifier"}},"ridges":0.0,"temperature":{"type":"minecraft:noise","noise":"minecraft:nether/temperature","xz_scale":0.25,"y_scale":0.0},"vegetation":{"type":"minecraft:noise","noise":"minecraft:nether/vegetation","xz_scale":0.25,"y_scale":0.0}},"sea_level":32,"spawn_target":[]}}},"biomes":{"folder":"worldgen/biome","drop":["minecraft:basalt_deltas","minecraft:crimson_forest","minecraft:soul_sand_valley","minecraft:warped_forest"],"set":{"minecraft:nether_wastes":{"attributes":{"minecraft:audio/ambient_sounds":{"mood":{"block_search_extent":8,"offset":2.0,"sound":"minecraft:ambient.cave","tick_delay":6000}},"minecraft:audio/background_music":{"default":{"max_delay":24000,"min_delay":12000,"sound":"minecraft:music.nether.nether_wastes"}},"minecraft:gameplay/natural_mob_spawns":{"argument":{"spawn_costs":{},"spawns_by_category":{"monster":[{"type":"minecraft:ghast","count":4,"weight":50},{"type":"minecraft:zombified_piglin","count":4,"weight":100},{"type":"minecraft:magma_cube","count":4,"weight":2},{"type":"minecraft:enderman","count":4,"weight":1}]}},"modifier":"overlay"},"minecraft:visual/fog_color":"#330808"},"carvers":"minecraft:nether_cave","downfall":0.0,"effects":{"water_color":"#3f76e4"},"features":[[],[],[],[],[],[],[],["minecraft:spring_open","minecraft:patch_fire","minecraft:glowstone_extra","minecraft:glowstone","minecraft:brown_mushroom_nether","minecraft:red_mushroom_nether","minecraft:ore_magma","minecraft:spring_closed","minecraft:ore_quartz_nether"],[],["minecraft:spring_lava","minecraft:brown_mushroom_normal","minecraft:red_mushroom_normal"]],"has_precipitation":false,"temperature":2.0}}},"world_presets":{"folder":"worldgen/world_preset","drop":[],"set":{"minecraft:normal":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"lux:layered"},"settings":"minecraft:overworld"}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}},"minecraft:large_biomes":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"lux:layered_large"},"settings":"minecraft:large_biomes"}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}},"minecraft:amplified":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"lux:layered"},"settings":"minecraft:amplified"}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}},"minecraft:flat":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:flat","settings":{"biome":"minecraft:plains","features":false,"lakes":false,"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"structure_overrides":["minecraft:strongholds","minecraft:villages"]}}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}},"minecraft:debug_all_block_states":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:debug"}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}},"minecraft:single_biome_surface":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:plains"},"settings":"minecraft:overworld"}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}}}},"structures":{"folder":"worldgen/structure","drop":["minecraft:bastion_remnant","minecraft:nether_fossil","minecraft:ruined_portal","minecraft:ruined_portal_desert","minecraft:ruined_portal_jungle","minecraft:ruined_portal_mountain","minecraft:ruined_portal_nether","minecraft:ruined_portal_ocean","minecraft:ruined_portal_swamp"],"set":{}},"structure_sets":{"folder":"worldgen/structure_set","drop":["minecraft:nether_fossils","minecraft:ruined_portals"],"set":{"minecraft:nether_complexes":{"placement":{"type":"minecraft:random_spread","salt":0,"spacing":16,"separation":4},"structures":[{"structure":"minecraft:fortress","weight":1}]}}},"features":{"folder":"worldgen/feature","drop":[],"set":{"minecraft:birch_bees_0002":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:blob_foliage_placer","height":3,"offset":0,"radius":2},"foliage_provider":{"id":"minecraft:birch_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":5,"height_rand_a":2,"height_rand_b":0},"trunk_provider":{"id":"minecraft:birch_log","properties":{"axis":"y"}}},"minecraft:birch_bees_002":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:blob_foliage_placer","height":3,"offset":0,"radius":2},"foliage_provider":{"id":"minecraft:birch_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":5,"height_rand_a":2,"height_rand_b":0},"trunk_provider":{"id":"minecraft:birch_log","properties":{"axis":"y"}}},"minecraft:birch_bees_005":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:blob_foliage_placer","height":3,"offset":0,"radius":2},"foliage_provider":{"id":"minecraft:birch_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":5,"height_rand_a":2,"height_rand_b":0},"trunk_provider":{"id":"minecraft:birch_log","properties":{"axis":"y"}}},"minecraft:cherry_bees_005":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:cherry_foliage_placer","corner_hole_chance":0.25,"hanging_leaves_chance":0.16666667,"hanging_leaves_extension_chance":0.33333334,"height":5,"offset":0,"radius":4,"wide_bottom_layer_hole_chance":0.25},"foliage_provider":{"id":"minecraft:cherry_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size","upper_size":2},"trunk_placer":{"type":"minecraft:cherry_trunk_placer","base_height":7,"branch_count":{"type":"minecraft:weighted_list","distribution":[{"data":1,"weight":1},{"data":2,"weight":1},{"data":3,"weight":1}]},"branch_end_offset_from_top":{"type":"minecraft:uniform","max_inclusive":0,"min_inclusive":-1},"branch_horizontal_length":{"type":"minecraft:uniform","max_inclusive":4,"min_inclusive":2},"branch_start_offset_from_top":{"max_inclusive":-3,"min_inclusive":-4},"height_rand_a":1,"height_rand_b":0},"trunk_provider":{"id":"minecraft:cherry_log","properties":{"axis":"y"}}},"minecraft:fancy_oak_bees_0002":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:fancy_foliage_placer","height":4,"offset":4,"radius":2},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size","limit":0,"min_clipped_height":4,"upper_size":0},"trunk_placer":{"type":"minecraft:fancy_trunk_placer","base_height":3,"height_rand_a":11,"height_rand_b":0},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}}},"minecraft:fancy_oak_bees_002":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:fancy_foliage_placer","height":4,"offset":4,"radius":2},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size","limit":0,"min_clipped_height":4,"upper_size":0},"trunk_placer":{"type":"minecraft:fancy_trunk_placer","base_height":3,"height_rand_a":11,"height_rand_b":0},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}}},"minecraft:fancy_oak_bees_005":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:fancy_foliage_placer","height":4,"offset":4,"radius":2},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size","limit":0,"min_clipped_height":4,"upper_size":0},"trunk_placer":{"type":"minecraft:fancy_trunk_placer","base_height":3,"height_rand_a":11,"height_rand_b":0},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}}},"minecraft:oak_bees_0002":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:blob_foliage_placer","height":3,"offset":0,"radius":2},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":4,"height_rand_a":2,"height_rand_b":0},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}}},"minecraft:oak_bees_002":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:blob_foliage_placer","height":3,"offset":0,"radius":2},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":4,"height_rand_a":2,"height_rand_b":0},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}}},"minecraft:oak_bees_005":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:blob_foliage_placer","height":3,"offset":0,"radius":2},"foliage_provider":{"id":"minecraft:oak_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":4,"height_rand_a":2,"height_rand_b":0},"trunk_provider":{"id":"minecraft:oak_log","properties":{"axis":"y"}}},"minecraft:super_birch_bees":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:blob_foliage_placer","height":3,"offset":0,"radius":2},"foliage_provider":{"id":"minecraft:birch_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":5,"height_rand_a":2,"height_rand_b":6},"trunk_provider":{"id":"minecraft:birch_log","properties":{"axis":"y"}}},"minecraft:super_birch_bees_0002":{"type":"minecraft:tree","below_trunk_provider":"minecraft:soil_beneath_tree","decorators":[],"foliage_placer":{"type":"minecraft:blob_foliage_placer","height":3,"offset":0,"radius":2},"foliage_provider":{"id":"minecraft:birch_leaves","properties":{"distance":"7","persistent":"false","waterlogged":"false"}},"ignore_vines":true,"minimum_size":{"type":"minecraft:two_layers_feature_size"},"trunk_placer":{"type":"minecraft:straight_trunk_placer","base_height":5,"height_rand_a":2,"height_rand_b":6},"trunk_provider":{"id":"minecraft:birch_log","properties":{"axis":"y"}}}}}}
+\ No newline at end of file
+diff --git a/crates/lux-versions/data/1.15/content.json b/crates/lux-versions/data/1.15/content.json
+new file mode 100644
+index 0000000..a6c95e1
+--- /dev/null
++++ b/crates/lux-versions/data/1.15/content.json
+@@ -0,0 +1,60 @@
++{
++ "renamed": {
++  "zombified_piglin_spawn_egg": "zombie_pigman_spawn_egg",
++  "iron_chain": null
++ },
++ "entities": {
++  "zombified_piglin": "zombie_pigman"
++ },
++ "advancements_like": {
++  "nether/use_lodestone": null,
++  "husbandry/break_diamond_hoe": "husbandry/obtain_netherite_hoe"
++ },
++ "words": {
++  "entity.minecraft.zombified_piglin": "entity.minecraft.zombie_pigman",
++  "subtitles.entity.zombie_pigman.ambient": "subtitles.entity.zombie_pigman.ambient",
++  "subtitles.entity.zombie_pigman.angry": "subtitles.entity.zombie_pigman.angry",
++  "subtitles.entity.zombie_pigman.death": "subtitles.entity.zombie_pigman.death",
++  "subtitles.entity.zombie_pigman.hurt": "subtitles.entity.zombie_pigman.hurt"
++ },
++ "sounds": {
++  "music.nether.nether_wastes": "music.nether",
++  "entity.zombified_piglin.ambient": "entity.zombie_pigman.ambient",
++  "entity.zombified_piglin.angry": "entity.zombie_pigman.angry",
++  "entity.zombified_piglin.death": "entity.zombie_pigman.death",
++  "entity.zombified_piglin.hurt": "entity.zombie_pigman.hurt"
++ },
++ "empty_tags": [
++  "block/triggers_ambient_desert_sand_block_sounds",
++  "block/triggers_ambient_desert_dry_vegetation_block_sounds",
++  "block/triggers_ambient_dried_ghast_block_sounds",
++  "block/triggers_ambient_ice_block_sounds",
++  "block/triggers_ambient_ice_crystal_sounds",
++  "block/mineable/hoe"
++ ],
++ "advancements_made": {
++  "husbandry/break_diamond_hoe": {
++   "display": {
++    "icon": {
++     "id": "minecraft:diamond_hoe"
++    }
++   },
++   "criteria": {
++    "broke_hoe": {
++     "trigger": "minecraft:item_durability_changed",
++     "conditions": {
++      "item": {
++       "items": "minecraft:diamond_hoe"
++      },
++      "durability": 0
++     }
++    }
++   },
++   "requirements": [
++    [
++     "broke_hoe"
++    ]
++   ]
++  }
++ }
++}
+diff --git a/crates/lux-versions/data/1.15/creative.json b/crates/lux-versions/data/1.15/creative.json
+new file mode 100644
+index 0000000..a6a41ae
+--- /dev/null
++++ b/crates/lux-versions/data/1.15/creative.json
+@@ -0,0 +1,94 @@
++{
++ "tabs": [
++  {
++   "letter": "b",
++   "id": "building_blocks",
++   "row": "TOP",
++   "column": 0,
++   "icon": "bricks"
++  },
++  {
++   "letter": "d",
++   "id": "decorations",
++   "row": "TOP",
++   "column": 1,
++   "icon": "peony"
++  },
++  {
++   "letter": "r",
++   "id": "redstone",
++   "row": "TOP",
++   "column": 2,
++   "icon": "redstone"
++  },
++  {
++   "letter": "t",
++   "id": "transportation",
++   "row": "TOP",
++   "column": 3,
++   "icon": "powered_rail"
++  },
++  {
++   "letter": "",
++   "id": "hotbar",
++   "row": "TOP",
++   "column": 5,
++   "icon": "bookshelf"
++  },
++  {
++   "letter": "",
++   "id": "search",
++   "row": "TOP",
++   "column": 6,
++   "icon": "compass"
++  },
++  {
++   "letter": "m",
++   "id": "misc",
++   "row": "BOTTOM",
++   "column": 0,
++   "icon": "lava_bucket"
++  },
++  {
++   "letter": "f",
++   "id": "food",
++   "row": "BOTTOM",
++   "column": 1,
++   "icon": "apple"
++  },
++  {
++   "letter": "k",
++   "id": "tools",
++   "row": "BOTTOM",
++   "column": 2,
++   "icon": "iron_axe"
++  },
++  {
++   "letter": "c",
++   "id": "combat",
++   "row": "BOTTOM",
++   "column": 3,
++   "icon": "golden_sword"
++  },
++  {
++   "letter": "w",
++   "id": "brewing",
++   "row": "BOTTOM",
++   "column": 4,
++   "icon": "potion"
++  },
++  {
++   "letter": "",
++   "id": "inventory",
++   "row": "BOTTOM",
++   "column": 6,
++   "icon": "chest"
++  }
++ ],
++ "books": {
++  "k": "efficiency silk_touch unbreaking fortune luck_of_the_sea lure mending vanishing_curse",
++  "c": "protection fire_protection feather_falling blast_protection projectile_protection respiration aqua_affinity thorns depth_strider frost_walker binding_curse sharpness smite bane_of_arthropods knockback fire_aspect looting sweeping_edge unbreaking power punch flame infinity loyalty impaling riptide channeling multishot quick_charge piercing mending vanishing_curse",
++  "": "protection fire_protection feather_falling blast_protection projectile_protection respiration aqua_affinity thorns depth_strider frost_walker binding_curse sharpness smite bane_of_arthropods knockback fire_aspect looting sweeping_edge efficiency silk_touch unbreaking fortune power punch flame infinity luck_of_the_sea lure loyalty impaling riptide channeling multishot quick_charge piercing mending vanishing_curse"
++ },
++ "items": "b: stone granite polished_granite diorite polished_diorite andesite polished_andesite grass_block dirt coarse_dirt podzol cobblestone oak_planks spruce_planks birch_planks jungle_planks acacia_planks dark_oak_planks d: oak_sapling spruce_sapling birch_sapling jungle_sapling acacia_sapling dark_oak_sapling b: bedrock sand red_sand gravel gold_ore iron_ore coal_ore oak_log spruce_log birch_log jungle_log acacia_log dark_oak_log stripped_oak_log stripped_spruce_log stripped_birch_log stripped_jungle_log stripped_acacia_log stripped_dark_oak_log stripped_oak_wood stripped_spruce_wood stripped_birch_wood stripped_jungle_wood stripped_acacia_wood stripped_dark_oak_wood oak_wood spruce_wood birch_wood jungle_wood acacia_wood dark_oak_wood d: oak_leaves spruce_leaves birch_leaves jungle_leaves acacia_leaves dark_oak_leaves b: sponge wet_sponge glass lapis_ore lapis_block r: dispenser b: sandstone chiseled_sandstone cut_sandstone r: note_block t: powered_rail detector_rail r: sticky_piston d: cobweb short_grass fern dead_bush seagrass sea_pickle r: piston b: white_wool orange_wool magenta_wool light_blue_wool yellow_wool lime_wool pink_wool gray_wool light_gray_wool cyan_wool purple_wool blue_wool brown_wool green_wool red_wool black_wool d: dandelion poppy blue_orchid allium azure_bluet red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy cornflower lily_of_the_valley wither_rose brown_mushroom red_mushroom b: gold_block iron_block oak_slab spruce_slab birch_slab jungle_slab acacia_slab dark_oak_slab stone_slab smooth_stone_slab sandstone_slab cut_sandstone_slab petrified_oak_slab cobblestone_slab brick_slab stone_brick_slab nether_brick_slab quartz_slab red_sandstone_slab cut_red_sandstone_slab purpur_slab prismarine_slab prismarine_brick_slab dark_prismarine_slab smooth_quartz smooth_red_sandstone smooth_sandstone smooth_stone bricks r: tnt b: bookshelf mossy_cobblestone obsidian d: torch end_rod chorus_plant chorus_flower b: purpur_block purpur_pillar purpur_stairs oak_stairs d: chest b: diamond_ore diamond_block d: crafting_table farmland furnace ladder t: rail b: cobblestone_stairs r: lever stone_pressure_plate oak_pressure_plate spruce_pressure_plate birch_pressure_plate jungle_pressure_plate acacia_pressure_plate dark_oak_pressure_plate b: redstone_ore r: redstone_torch stone_button d: snow b: ice snow_block d: cactus b: clay d: jukebox oak_fence spruce_fence birch_fence jungle_fence acacia_fence dark_oak_fence b: pumpkin carved_pumpkin netherrack soul_sand glowstone jack_o_lantern r: oak_trapdoor spruce_trapdoor birch_trapdoor jungle_trapdoor acacia_trapdoor dark_oak_trapdoor d: infested_stone infested_cobblestone infested_stone_bricks infested_mossy_stone_bricks infested_cracked_stone_bricks infested_chiseled_stone_bricks b: stone_bricks mossy_stone_bricks cracked_stone_bricks chiseled_stone_bricks d: brown_mushroom_block red_mushroom_block mushroom_stem iron_bars glass_pane b: melon d: vine r: oak_fence_gate spruce_fence_gate birch_fence_gate jungle_fence_gate acacia_fence_gate dark_oak_fence_gate b: brick_stairs stone_brick_stairs mycelium d: lily_pad b: nether_bricks d: nether_brick_fence b: nether_brick_stairs d: enchanting_table end_portal_frame b: end_stone end_stone_bricks r: redstone_lamp b: sandstone_stairs emerald_ore d: ender_chest r: tripwire_hook b: emerald_block spruce_stairs birch_stairs jungle_stairs m: beacon d: cobblestone_wall mossy_cobblestone_wall brick_wall prismarine_wall red_sandstone_wall mossy_stone_brick_wall granite_wall stone_brick_wall nether_brick_wall andesite_wall red_nether_brick_wall sandstone_wall end_stone_brick_wall diorite_wall r: oak_button spruce_button birch_button jungle_button acacia_button dark_oak_button d: anvil chipped_anvil damaged_anvil r: trapped_chest light_weighted_pressure_plate heavy_weighted_pressure_plate daylight_detector redstone_block b: nether_quartz_ore r: hopper b: chiseled_quartz_block quartz_block quartz_pillar quartz_stairs t: activator_rail r: dropper b: white_terracotta orange_terracotta magenta_terracotta light_blue_terracotta yellow_terracotta lime_terracotta pink_terracotta gray_terracotta light_gray_terracotta cyan_terracotta purple_terracotta blue_terracotta brown_terracotta green_terracotta red_terracotta black_terracotta r: iron_trapdoor b: hay_block d: white_carpet orange_carpet magenta_carpet light_blue_carpet yellow_carpet lime_carpet pink_carpet gray_carpet light_gray_carpet cyan_carpet purple_carpet blue_carpet brown_carpet green_carpet red_carpet black_carpet b: terracotta coal_block packed_ice acacia_stairs dark_oak_stairs d: slime_block dirt_path sunflower lilac rose_bush peony tall_grass large_fern b: white_stained_glass orange_stained_glass magenta_stained_glass light_blue_stained_glass yellow_stained_glass lime_stained_glass pink_stained_glass gray_stained_glass light_gray_stained_glass cyan_stained_glass purple_stained_glass blue_stained_glass brown_stained_glass green_stained_glass red_stained_glass black_stained_glass d: white_stained_glass_pane orange_stained_glass_pane magenta_stained_glass_pane light_blue_stained_glass_pane yellow_stained_glass_pane lime_stained_glass_pane pink_stained_glass_pane gray_stained_glass_pane light_gray_stained_glass_pane cyan_stained_glass_pane purple_stained_glass_pane blue_stained_glass_pane brown_stained_glass_pane green_stained_glass_pane red_stained_glass_pane black_stained_glass_pane b: prismarine prismarine_bricks dark_prismarine prismarine_stairs prismarine_brick_stairs dark_prismarine_stairs sea_lantern red_sandstone chiseled_red_sandstone cut_red_sandstone red_sandstone_stairs magma_block nether_wart_block red_nether_bricks bone_block r: observer d: shulker_box white_shulker_box orange_shulker_box magenta_shulker_box light_blue_shulker_box yellow_shulker_box lime_shulker_box pink_shulker_box gray_shulker_box light_gray_shulker_box cyan_shulker_box purple_shulker_box blue_shulker_box brown_shulker_box green_shulker_box red_shulker_box black_shulker_box white_glazed_terracotta orange_glazed_terracotta magenta_glazed_terracotta light_blue_glazed_terracotta yellow_glazed_terracotta lime_glazed_terracotta pink_glazed_terracotta gray_glazed_terracotta light_gray_glazed_terracotta cyan_glazed_terracotta purple_glazed_terracotta blue_glazed_terracotta brown_glazed_terracotta green_glazed_terracotta red_glazed_terracotta black_glazed_terracotta b: white_concrete orange_concrete magenta_concrete light_blue_concrete yellow_concrete lime_concrete pink_concrete gray_concrete light_gray_concrete cyan_concrete purple_concrete blue_concrete brown_concrete green_concrete red_concrete black_concrete white_concrete_powder orange_concrete_powder magenta_concrete_powder light_blue_concrete_powder yellow_concrete_powder lime_concrete_powder pink_concrete_powder gray_concrete_powder light_gray_concrete_powder cyan_concrete_powder purple_concrete_powder blue_concrete_powder brown_concrete_powder green_concrete_powder red_concrete_powder black_concrete_powder m: turtle_egg b: dead_tube_coral_block dead_brain_coral_block dead_bubble_coral_block dead_fire_coral_block dead_horn_coral_block tube_coral_block brain_coral_block bubble_coral_block fire_coral_block horn_coral_block d: tube_coral brain_coral bubble_coral fire_coral horn_coral dead_brain_coral dead_bubble_coral dead_fire_coral dead_horn_coral dead_tube_coral tube_coral_fan brain_coral_fan bubble_coral_fan fire_coral_fan horn_coral_fan dead_tube_coral_fan dead_brain_coral_fan dead_bubble_coral_fan dead_fire_coral_fan dead_horn_coral_fan b: blue_ice m: conduit b: polished_granite_stairs smooth_red_sandstone_stairs mossy_stone_brick_stairs polished_diorite_stairs mossy_cobblestone_stairs end_stone_brick_stairs stone_stairs smooth_sandstone_stairs smooth_quartz_stairs granite_stairs andesite_stairs red_nether_brick_stairs polished_andesite_stairs diorite_stairs polished_granite_slab smooth_red_sandstone_slab mossy_stone_brick_slab polished_diorite_slab mossy_cobblestone_slab end_stone_brick_slab smooth_sandstone_slab smooth_quartz_slab granite_slab andesite_slab red_nether_brick_slab polished_andesite_slab diorite_slab d: scaffolding r: iron_door oak_door spruce_door birch_door jungle_door acacia_door dark_oak_door repeater comparator d: composter c: turtle_helmet m: turtle_scute k: iron_shovel iron_pickaxe iron_axe flint_and_steel f: apple c: bow arrow m: coal charcoal diamond iron_ingot gold_ingot c: iron_sword wooden_sword k: wooden_shovel wooden_pickaxe wooden_axe c: stone_sword k: stone_shovel stone_pickaxe stone_axe c: diamond_sword k: diamond_shovel diamond_pickaxe diamond_axe m: stick bowl f: mushroom_stew c: golden_sword k: golden_shovel golden_pickaxe golden_axe m: string feather gunpowder k: wooden_hoe stone_hoe iron_hoe diamond_hoe golden_hoe m: wheat_seeds wheat f: bread c: leather_helmet leather_chestplate leather_leggings leather_boots chainmail_helmet chainmail_chestplate chainmail_leggings chainmail_boots iron_helmet iron_chestplate iron_leggings iron_boots diamond_helmet diamond_chestplate diamond_leggings diamond_boots golden_helmet golden_chestplate golden_leggings golden_boots m: flint f: porkchop cooked_porkchop d: painting f: golden_apple enchanted_golden_apple d: oak_sign spruce_sign birch_sign jungle_sign acacia_sign dark_oak_sign m: bucket water_bucket lava_bucket t: minecart saddle r: redstone m: snowball t: oak_boat m: leather milk_bucket pufferfish_bucket salmon_bucket cod_bucket tropical_fish_bucket brick clay_ball d: sugar_cane kelp b: dried_kelp_block d: bamboo m: paper book slime_ball t: chest_minecart furnace_minecart m: egg k: compass fishing_rod clock m: glowstone_dust f: cod salmon tropical_fish pufferfish cooked_cod cooked_salmon m: ink_sac red_dye green_dye cocoa_beans lapis_lazuli purple_dye cyan_dye light_gray_dye gray_dye pink_dye lime_dye yellow_dye light_blue_dye magenta_dye orange_dye bone_meal blue_dye brown_dye black_dye white_dye bone sugar f: cake d: white_bed orange_bed magenta_bed light_blue_bed yellow_bed lime_bed pink_bed gray_bed light_gray_bed cyan_bed purple_bed blue_bed brown_bed green_bed red_bed black_bed f: cookie k: shears f: melon_slice dried_kelp m: pumpkin_seeds melon_seeds f: beef cooked_beef chicken cooked_chicken rotten_flesh m: ender_pearl blaze_rod w: ghast_tear m: gold_nugget nether_wart w: potion glass_bottle f: spider_eye w: fermented_spider_eye blaze_powder magma_cream brewing_stand cauldron m: ender_eye w: glistering_melon_slice m: bat_spawn_egg bee_spawn_egg blaze_spawn_egg cat_spawn_egg cave_spider_spawn_egg chicken_spawn_egg cod_spawn_egg cow_spawn_egg creeper_spawn_egg dolphin_spawn_egg donkey_spawn_egg drowned_spawn_egg elder_guardian_spawn_egg enderman_spawn_egg endermite_spawn_egg evoker_spawn_egg fox_spawn_egg ghast_spawn_egg guardian_spawn_egg horse_spawn_egg husk_spawn_egg llama_spawn_egg magma_cube_spawn_egg mooshroom_spawn_egg mule_spawn_egg ocelot_spawn_egg panda_spawn_egg parrot_spawn_egg phantom_spawn_egg pig_spawn_egg pillager_spawn_egg polar_bear_spawn_egg pufferfish_spawn_egg rabbit_spawn_egg ravager_spawn_egg salmon_spawn_egg sheep_spawn_egg shulker_spawn_egg silverfish_spawn_egg skeleton_spawn_egg skeleton_horse_spawn_egg slime_spawn_egg spider_spawn_egg squid_spawn_egg stray_spawn_egg trader_llama_spawn_egg tropical_fish_spawn_egg turtle_spawn_egg vex_spawn_egg villager_spawn_egg vindicator_spawn_egg wandering_trader_spawn_egg witch_spawn_egg wither_skeleton_spawn_egg wolf_spawn_egg zombie_spawn_egg zombie_horse_spawn_egg zombified_piglin_spawn_egg zombie_villager_spawn_egg experience_bottle fire_charge writable_book emerald d: item_frame flower_pot f: carrot potato baked_potato poisonous_potato m: map w: golden_carrot d: skeleton_skull wither_skeleton_skull player_head zombie_head creeper_head dragon_head t: carrot_on_a_stick m: nether_star f: pumpkin_pie m: firework_rocket firework_star *: enchanted_book m: nether_brick quartz t: tnt_minecart hopper_minecart m: prismarine_shard prismarine_crystals f: rabbit cooked_rabbit rabbit_stew w: rabbit_foot m: rabbit_hide d: armor_stand m: iron_horse_armor golden_horse_armor diamond_horse_armor leather_horse_armor k: lead name_tag f: mutton cooked_mutton d: white_banner orange_banner magenta_banner light_blue_banner yellow_banner lime_banner pink_banner gray_banner light_gray_banner cyan_banner purple_banner blue_banner brown_banner green_banner red_banner black_banner end_crystal m: chorus_fruit popped_chorus_fruit f: beetroot m: beetroot_seeds f: beetroot_soup w: dragon_breath splash_potion c: spectral_arrow tipped_arrow w: lingering_potion c: shield t: elytra spruce_boat birch_boat jungle_boat acacia_boat dark_oak_boat c: totem_of_undying m: shulker_shell iron_nugget music_disc_13 music_disc_cat music_disc_blocks music_disc_chirp music_disc_far music_disc_mall music_disc_mellohi music_disc_stal music_disc_strad music_disc_ward music_disc_11 music_disc_wait c: trident w: phantom_membrane m: nautilus_shell heart_of_the_sea c: crossbow d: loom m: flower_banner_pattern creeper_banner_pattern skull_banner_pattern mojang_banner_pattern globe_banner_pattern d: barrel smoker blast_furnace cartography_table fletching_table grindstone r: lectern d: smithing_table stonecutter bell lantern f: sweet_berries d: campfire m: honeycomb d: bee_nest beehive f: honey_bottle d: honey_block honeycomb_block"
++}
+diff --git a/crates/lux-versions/data/1.15/lux.json b/crates/lux-versions/data/1.15/lux.json
+new file mode 100644
+index 0000000..99c7c2b
+--- /dev/null
++++ b/crates/lux-versions/data/1.15/lux.json
+@@ -0,0 +1 @@
++{"name":"1.15.2","overworld":[0,256],"monster_block_light":15}
+\ No newline at end of file
+diff --git a/crates/lux-versions/data/1.15/textures.json b/crates/lux-versions/data/1.15/textures.json
+new file mode 100644
+index 0000000..59e3ec7
+--- /dev/null
++++ b/crates/lux-versions/data/1.15/textures.json
+@@ -0,0 +1,3 @@
++[
++["entity/piglin/zombified_piglin", "entity/zombie_pigman"]
++]
+diff --git a/crates/lux-versions/data/1.15/world.json b/crates/lux-versions/data/1.15/world.json
+new file mode 100644
+index 0000000..a2e401f
+--- /dev/null
++++ b/crates/lux-versions/data/1.15/world.json
+@@ -0,0 +1 @@
++{"settings":{"folder":"worldgen/noise_settings","drop":[],"set":{"minecraft:nether":{"default_fluid":"minecraft:lava","disable_mob_generation":false,"legacy_random_source":true,"material_rule":"minecraft:nether","noise":{"height":128,"min_y":0},"noise_router":{"chunk_surface_level":0.0,"continents":0.0,"depth":0.0,"erosion":0.0,"final_density":{"type":"minecraft:add","left":{"type":"minecraft:squeeze","input":{"type":"minecraft:upscale","input":{"type":"minecraft:mul","left":{"type":"minecraft:blend_density","input":{"type":"minecraft:lerp","alpha":{"type":"minecraft:gradient","axis":"y","from_coordinate":104,"from_value":1.0,"to_coordinate":128,"to_value":0.0},"first":-0.078125,"second":{"type":"minecraft:add","left":"minecraft:nether/base_3d_noise","right":{"type":"minecraft:spline","spline":{"coordinate":{"type":"minecraft:gradient","axis":"y","from_coordinate":0,"from_value":0.0,"to_coordinate":128,"to_value":16.0},"points":[{"location":0,"value":4.984375,"derivative":0.0},{"location":1,"value":2.1024103381909915,"derivative":0.0},{"location":2,"value":0.6344161661934259,"derivative":0.0},{"location":3,"value":0.09348395468256096,"derivative":0.0},{"location":4,"value":0.004275984219876299,"derivative":0.0},{"location":5,"value":-0.01154701433157279,"derivative":0.0},{"location":6,"value":-0.014569878584443061,"derivative":0.0},{"location":7,"value":-0.0014416931166140942,"derivative":0.0},{"location":8,"value":0.013284642745775217,"derivative":0.0},{"location":9,"value":0.013284642745775222,"derivative":0.0},{"location":10,"value":-0.001441693116614069,"derivative":0.0},{"location":11,"value":-0.014569878584443053,"derivative":0.0},{"location":12,"value":-0.011547014331572807,"derivative":0.0},{"location":13,"value":0.08240098421987631,"derivative":0.0},{"location":14,"value":0.640358954682561,"derivative":0.0},{"location":15,"value":2.118791166193426,"derivative":0.0},{"location":16,"value":4.9930353381909915,"derivative":0.0}]}}}}},"right":0.64},"x":{"cell_size":4,"mode":"interpolate_linear"},"y":{"cell_size":8,"mode":"interpolate_linear"},"z":{"cell_size":4,"mode":"interpolate_linear"}}},"right":{"type":"minecraft:beardifier"}},"ridges":0.0,"temperature":{"type":"minecraft:noise","noise":"minecraft:nether/temperature","xz_scale":0.25,"y_scale":0.0},"vegetation":{"type":"minecraft:noise","noise":"minecraft:nether/vegetation","xz_scale":0.25,"y_scale":0.0}},"sea_level":32,"spawn_target":[]}}},"biomes":{"folder":"worldgen/biome","drop":["minecraft:basalt_deltas","minecraft:crimson_forest","minecraft:soul_sand_valley","minecraft:warped_forest"],"set":{"minecraft:nether_wastes":{"attributes":{"minecraft:audio/ambient_sounds":{"mood":{"block_search_extent":8,"offset":2.0,"sound":"minecraft:ambient.cave","tick_delay":6000}},"minecraft:audio/background_music":{"default":{"max_delay":24000,"min_delay":12000,"sound":"minecraft:music.nether.nether_wastes"}},"minecraft:gameplay/natural_mob_spawns":{"argument":{"spawn_costs":{},"spawns_by_category":{"monster":[{"type":"minecraft:ghast","count":4,"weight":50},{"type":"minecraft:zombified_piglin","count":4,"weight":100},{"type":"minecraft:magma_cube","count":4,"weight":2},{"type":"minecraft:enderman","count":4,"weight":1}]}},"modifier":"overlay"},"minecraft:visual/fog_color":"#330808"},"carvers":"minecraft:nether_cave","downfall":0.0,"effects":{"water_color":"#3f76e4"},"features":[[],[],[],[],[],[],[],["minecraft:spring_open","minecraft:patch_fire","minecraft:glowstone_extra","minecraft:glowstone","minecraft:brown_mushroom_nether","minecraft:red_mushroom_nether","minecraft:ore_magma","minecraft:spring_closed","minecraft:ore_quartz_nether"],[],["minecraft:spring_lava","minecraft:brown_mushroom_normal","minecraft:red_mushroom_normal"]],"has_precipitation":false,"temperature":2.0}}},"world_presets":{"folder":"worldgen/world_preset","drop":[],"set":{"minecraft:normal":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"lux:layered"},"settings":"minecraft:overworld"}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}},"minecraft:large_biomes":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"lux:layered_large"},"settings":"minecraft:large_biomes"}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}},"minecraft:amplified":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"lux:layered"},"settings":"minecraft:amplified"}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}},"minecraft:flat":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:flat","settings":{"biome":"minecraft:plains","features":false,"lakes":false,"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"structure_overrides":["minecraft:strongholds","minecraft:villages"]}}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}},"minecraft:debug_all_block_states":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:debug"}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}},"minecraft:single_biome_surface":{"dimensions":{"minecraft:overworld":{"type":"minecraft:overworld","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:plains"},"settings":"minecraft:overworld"}},"minecraft:the_end":{"type":"minecraft:the_end","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:the_end"},"settings":"minecraft:end"}},"minecraft:the_nether":{"type":"minecraft:the_nether","generator":{"type":"minecraft:noise","biome_source":{"type":"minecraft:fixed","biome":"minecraft:nether_wastes"},"settings":"minecraft:nether"}}}}}},"structures":{"folder":"worldgen/structure","drop":["minecraft:bastion_remnant","minecraft:nether_fossil","minecraft:ruined_portal","minecraft:ruined_portal_desert","minecraft:ruined_portal_jungle","minecraft:ruined_portal_mountain","minecraft:ruined_portal_nether","minecraft:ruined_portal_ocean","minecraft:ruined_portal_swamp"],"set":{}},"structure_sets":{"folder":"worldgen/structure_set","drop":["minecraft:nether_fossils","minecraft:ruined_portals"],"set":{"minecraft:nether_complexes":{"placement":{"type":"minecraft:random_spread","salt":0,"spacing":16,"separation":4},"structures":[{"structure":"minecraft:fortress","weight":1}]}}}}
+\ No newline at end of file
+diff --git a/crates/lux-versions/src/assets.rs b/crates/lux-versions/src/assets.rs
+index a187804..60b93f9 100644
+--- a/crates/lux-versions/src/assets.rs
++++ b/crates/lux-versions/src/assets.rs
+@@ -141,7 +141,11 @@ fn textures(edition: &Edition, old: &mut Old, output: &Output) -> Result<(), Str
+             .as_array()
+             .into_iter()
+             .flatten()
+-            .any(|keep| *keep == *name)
++            .filter_map(Value::as_str)
++            .any(|keep| match keep.strip_suffix('*') {
++                Some(folder) => name.starts_with(folder),
++                None => name == keep,
++            })
+         {
+             continue;
+         }
+@@ -389,6 +393,13 @@ fn sounds(old: &mut Old, output: &Output) -> Result<(), String> {
+             events.insert(event.clone(), sound.clone());
+         }
+     }
++    // Events that are called otherwise now.
++    for (ours, name) in old.content["sounds"].as_object().into_iter().flatten() {
++        let sound = name.as_str().and_then(|name| its.get(name));
++        if let Some(sound) = sound.filter(|sound| sounds_are_there(sound, output)) {
++            events.insert(ours.clone(), sound.clone());
++        }
++    }
+     output.write_json(SOUNDS, &ours)
+ }
+ 
+diff --git a/crates/lux-versions/src/content.rs b/crates/lux-versions/src/content.rs
+index d3fde17..fda9b6e 100644
+--- a/crates/lux-versions/src/content.rs
++++ b/crates/lux-versions/src/content.rs
+@@ -274,6 +274,10 @@ fn advancements(old: &mut Old, output: &Output) -> Result<(), String> {
+             (true, ours) => recipe_advancement(old, &theirs, ours.as_ref()),
+             (false, Some(ours)) => {
+                 let mut made = advancement(&theirs, ours);
++                // One that the engine has nothing like.
++                if let Some(own) = old.content["advancements_made"].get(name) {
++                    merge(&mut made, own);
++                }
+                 only_known(old, &mut made["criteria"]);
+                 Ok(made)
+             }
+diff --git a/crates/lux-versions/src/lib.rs b/crates/lux-versions/src/lib.rs
+index 2f1dd4a..db969dc 100644
+--- a/crates/lux-versions/src/lib.rs
++++ b/crates/lux-versions/src/lib.rs
+@@ -36,6 +36,8 @@ struct Edition {
+     /// `horizon_core::lux::Edition`.
+     lux: &'static str,
+     world: &'static str,
++    /// What the version before had otherwise, over `world`.
++    world_before: &'static str,
+     /// Its overworld is `climate`'s: from 1.18 on.
+     climate: bool,
+     /// Names, trades and other content: each file goes over the ones before it, and its `null`s
+@@ -48,6 +50,14 @@ struct Edition {
+ }
+ 
+ const EDITIONS: &[Edition] = &[
++    villages("1.14"),
++    villages("1.14.1"),
++    villages("1.14.2"),
++    villages("1.14.3"),
++    villages("1.14.4"),
++    buzzy_bees("1.15"),
++    buzzy_bees("1.15.1"),
++    buzzy_bees("1.15.2"),
+     nether_update("1.16"),
+     nether_update("1.16.1"),
+     nether_update("1.16.2"),
+@@ -91,12 +101,50 @@ const EDITIONS: &[Edition] = &[
+     before_the_fix("26.4"),
+ ];
+ 
++/// 1.14 and its fixes: no bees yet.
++const fn villages(version: &'static str) -> Edition {
++    Edition {
++        world_before: include_str!("../data/1.14/world.json"),
++        content: &[
++            include_str!("../data/1.16/content.json"),
++            include_str!("../data/1.15/content.json"),
++            include_str!("../data/1.14/content.json"),
++        ],
++        textures: &[
++            include_str!("../data/1.14/textures.json"),
++            include_str!("../data/1.15/textures.json"),
++            include_str!("../data/1.16/textures.json"),
++        ],
++        creative: include_str!("../data/1.14/creative.json"),
++        ..buzzy_bees(version)
++    }
++}
++
++/// 1.15 and its fixes: a Nether of one biome.
++const fn buzzy_bees(version: &'static str) -> Edition {
++    Edition {
++        lux: include_str!("../data/1.15/lux.json"),
++        world_before: include_str!("../data/1.15/world.json"),
++        content: &[
++            include_str!("../data/1.16/content.json"),
++            include_str!("../data/1.15/content.json"),
++        ],
++        textures: &[
++            include_str!("../data/1.15/textures.json"),
++            include_str!("../data/1.16/textures.json"),
++        ],
++        creative: include_str!("../data/1.15/creative.json"),
++        ..nether_update(version)
++    }
++}
++
+ /// 1.16 and its fixes. What 1.16.2 brought (the piglin brute), their own files say.
+ const fn nether_update(version: &'static str) -> Edition {
+     Edition {
+         version,
+         lux: include_str!("../data/1.16/lux.json"),
+         world: include_str!("../data/1.16/world.json"),
++        world_before: "{}",
+         climate: false,
+         content: &[include_str!("../data/1.16/content.json")],
+         textures: &[include_str!("../data/1.16/textures.json")],
+@@ -110,6 +158,7 @@ const fn caves_and_cliffs(version: &'static str) -> Edition {
+         version,
+         lux: include_str!("../data/1.17/lux.json"),
+         world: include_str!("../data/1.17/world.json"),
++        world_before: "{}",
+         climate: false,
+         content: &[
+             include_str!("../data/1.16/content.json"),
+diff --git a/crates/lux-versions/src/loot.rs b/crates/lux-versions/src/loot.rs
+index 51ef209..ac7cf09 100644
+--- a/crates/lux-versions/src/loot.rs
++++ b/crates/lux-versions/src/loot.rs
+@@ -14,6 +14,7 @@ pub fn write(old: &mut Old, output: &Output) -> Result<(), String> {
+         let mut table = old.read_json(&format!("{folder}{name}.json"))?;
+         let ours = match name.split_once('/') {
+             Some(("blocks", block)) => format!("blocks/{}", short(&old.our_name(block))),
++            Some(("entities", mob)) => format!("entities/{}", our_mob(old, mob)),
+             _ => name.clone(),
+         };
+         let file = format!("{OURS}/{ours}.json");
+@@ -45,6 +46,15 @@ pub fn write(old: &mut Old, output: &Output) -> Result<(), String> {
+     Ok(())
+ }
+ 
++/// What the engine calls the mob it calls `its`.
++fn our_mob(old: &Old, its: &str) -> String {
++    let renamed = old.content["entities"].as_object().into_iter().flatten();
++    let ours = renamed
++        .filter(|(_, name)| *name == its)
++        .map(|(ours, _)| ours);
++    ours.cloned().next().unwrap_or_else(|| its.to_owned())
++}
++
+ fn list(json: &Value) -> impl Iterator<Item = &Value> {
+     json.as_array().into_iter().flatten()
+ }
+diff --git a/crates/lux-versions/src/old.rs b/crates/lux-versions/src/old.rs
+index 0dcea93..33f658a 100644
+--- a/crates/lux-versions/src/old.rs
++++ b/crates/lux-versions/src/old.rs
+@@ -69,7 +69,12 @@ impl Old {
+             items = stems(&files, "assets/minecraft/models/item/");
+         }
+         Ok(Self {
+-            version: version["id"].as_str().unwrap_or_default().to_owned(),
++            // `1.14.4 / 2782d54…` in some of them.
++            version: version["id"]
++                .as_str()
++                .and_then(|id| id.split(' ').next())
++                .unwrap_or_default()
++                .to_owned(),
+             jar: archive,
+             objects,
+             store: store.join("objects"),
+diff --git a/crates/lux-versions/src/world.rs b/crates/lux-versions/src/world.rs
+index 6b3f802..7c91d62 100644
+--- a/crates/lux-versions/src/world.rs
++++ b/crates/lux-versions/src/world.rs
+@@ -3,12 +3,17 @@ use crate::{Edition, climate, output::Output, parse, short};
+ use serde_json::{Map, Value};
+ 
+ pub fn write(edition: &Edition, output: &Output) -> Result<(), String> {
+-    let changes = parse(edition.world, "world.json")?;
+     if edition.climate {
+         let name = "worldgen/biome_parameters/overworld.json";
+         let newest = output.read_json(name)?;
+         output.write_json(name, &climate::overworld(edition.version, &newest))?;
+     }
++    change(&parse(edition.world, "world.json")?, output)?;
++    change(&parse(edition.world_before, "world.json")?, output)?;
++    tags(output)
++}
++
++fn change(changes: &Value, output: &Output) -> Result<(), String> {
+     for (bundle, change) in changes.as_object().into_iter().flatten() {
+         let folder = change["folder"].as_str().ok_or("world.json: no folder")?;
+         let name = format!("worldgen/{bundle}.json");
+@@ -26,7 +31,7 @@ pub fn write(edition: &Edition, output: &Output) -> Result<(), String> {
+         })?;
+         output.write_json(&name, &Value::Object(entries.clone()))?;
+     }
+-    tags(output)
++    Ok(())
+ }
+ 
+ /// Takes the structures and biomes the version does not have out of the tags the commands read.
+diff --git a/tools/lux/world_1_15.py b/tools/lux/world_1_15.py
+new file mode 100644
+index 0000000..c04b7e3
+--- /dev/null
++++ b/tools/lux/world_1_15.py
+@@ -0,0 +1,73 @@
++#!/usr/bin/env python3
++"""Writes crates/lux-versions/data/1.15/world.json: what turns the world generation data of 1.16 into that of 1.15,
++whose Nether was one biome over one kind of land.
++
++    world_1_15.py <26.4.1-data's data/minecraft/worldgen, from github.com/misode/mcmeta> <data/1.16/world.json> <output>
++"""
++import copy, json, math, sys
++
++NEW, BEFORE, OUT = sys.argv[1:4]
++M = "minecraft:"
++
++
++def new(name):
++    with open(f"{NEW}/{name}.json") as f:
++        return json.load(f)
++
++
++before = json.load(open(BEFORE))
++out = {name: {"folder": before[name]["folder"], "drop": [], "set": {}}
++       for name in ("settings", "biomes", "world_presets", "structures", "structure_sets")}
++
++# The land: the same noise under the wave `NetherLevelSource` gave it, which 1.16 did away with. Heights are cells of 8.
++def wave(cell, cells=17):
++    edge = cells - 1 - cell if cell > cells // 2 else cell
++    return math.cos(cell * math.pi * 6 / cells) * 2 - (max(4 - edge, 0) ** 3 * 10)
++
++
++def gradient(low, at_low, high, at_high):
++    return {"type": M + "gradient", "axis": "y", "from_coordinate": low, "from_value": at_low,
++            "to_coordinate": high, "to_value": at_high}
++
++
++nether = new("noise_settings/nether")
++nether.pop("debug_functions", None)
++# From 26.4.1's `squeeze(upscale(0.64 * density))`, with the density in 128ths.
++density = nether["noise_router"]["final_density"]["left"]["input"]["input"]["left"]["input"]
++assert density["second"]["second"] == M + "nether/base_3d_noise"
++points = [{"location": cell, "value": -wave(cell) / 128, "derivative": 0.0} for cell in range(17)]
++waved = {"type": M + "add", "left": M + "nether/base_3d_noise",
++         "right": {"type": M + "spline", "spline": {"coordinate": gradient(0, 0.0, 128, 16.0), "points": points}}}
++density.clear()
++density.update({"type": M + "lerp", "alpha": gradient(104, 1.0, 128, 0.0), "first": -10 / 128, "second": waved})
++out["settings"]["set"][M + "nether"] = nether
++
++wastes = new("biome/nether_wastes")
++wastes["attributes"][M + "audio/ambient_sounds"] = {
++    "mood": {"block_search_extent": 8, "offset": 2.0, "sound": M + "ambient.cave", "tick_delay": 6000}}
++spawns = wastes["attributes"][M + "gameplay/natural_mob_spawns"]["argument"]["spawns_by_category"]
++del spawns["creature"]
++spawns["monster"] = [mob for mob in spawns["monster"] if mob["type"] != M + "piglin"]
++CAME = {"patch_soul_fire", "ore_gravel_nether", "ore_blackstone", "ore_gold_nether", "ore_ancient_debris_large",
++        "ore_debris_small"}
++wastes["features"] = [[f for f in step if f.removeprefix(M) not in CAME] for step in wastes["features"]]
++out["biomes"]["set"][M + "nether_wastes"] = wastes
++out["biomes"]["drop"] = [M + b for b in ("basalt_deltas", "crimson_forest", "soul_sand_valley", "warped_forest")]
++
++for name in ("normal", "large_biomes", "amplified", "flat", "debug_all_block_states", "single_biome_surface"):
++    preset = before["world_presets"]["set"].get(M + name)
++    preset = copy.deepcopy(preset) if preset else new(f"world_preset/{name}")
++    preset["dimensions"][M + "the_nether"]["generator"]["biome_source"] = {"type": M + "fixed", "biome": M + "nether_wastes"}
++    out["world_presets"]["set"][M + name] = preset
++
++out["structures"]["drop"] = [M + s for s in (
++    "bastion_remnant", "nether_fossil", "ruined_portal", "ruined_portal_desert", "ruined_portal_jungle",
++    "ruined_portal_mountain", "ruined_portal_nether", "ruined_portal_ocean", "ruined_portal_swamp")]
++out["structure_sets"]["drop"] = [M + "nether_fossils", M + "ruined_portals"]
++# One in three of the regions of 16 chunks: `potential_chunk` knows the rest.
++out["structure_sets"]["set"][M + "nether_complexes"] = {
++    "placement": {"type": M + "random_spread", "salt": 0, "spacing": 16, "separation": 4},
++    "structures": [{"structure": M + "fortress", "weight": 1}]}
++
++with open(OUT, "w") as f:
++    json.dump(out, f, separators=(",", ":"))

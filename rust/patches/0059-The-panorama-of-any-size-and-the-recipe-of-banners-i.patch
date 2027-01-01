@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:29:59 +0000
+Subject: [PATCH 59/60] The panorama of any size, and the recipe of banners is
+ read
+
+---
+ crates/horizon-client/src/crafting/ingredient/components.rs | 2 +-
+ crates/lux-versions/src/assets.rs                           | 4 +++-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/crates/horizon-client/src/crafting/ingredient/components.rs b/crates/horizon-client/src/crafting/ingredient/components.rs
+index bf896e3..6c10865 100644
+--- a/crates/horizon-client/src/crafting/ingredient/components.rs
++++ b/crates/horizon-client/src/crafting/ingredient/components.rs
+@@ -430,7 +430,7 @@ pub(super) fn validate_recipe(value: &Value, items: &Items, bind: bool) -> Resul
+     let keys: &[&str] = match kind {
+         "crafting_shapeless" => &["ingredients"],
+         "crafting_shaped" | "crafting_special_repairitem" => &[],
+-        "crafting_special_bannerduplicate" => &["banner"],
++        "crafting_special_bannerduplicate" | "crafting_special_banneraddpattern" => &["banner"],
+         "crafting_special_shielddecoration" => &["banner", "target"],
+         "crafting_transmute" => &["input", "material"],
+         "crafting_dye" | "crafting_special_firework_star_fade" => &["target", "dye"],
+diff --git a/crates/lux-versions/src/assets.rs b/crates/lux-versions/src/assets.rs
+index 4fb8e27..7a2a1a8 100644
+--- a/crates/lux-versions/src/assets.rs
++++ b/crates/lux-versions/src/assets.rs
+@@ -161,7 +161,9 @@ fn textures(edition: &Edition, old: &mut Old, output: &Output) -> Result<(), Str
+             }
+         }
+         if source.is_none() && old.has(&file(&name)) {
+-            source = Some((file(&name), None));
++            // The pictures behind the title are of any size.
++            let any = name.starts_with("gui/title/background/panorama_");
++            source = Some((file(&name), any.then_some("reshaped")));
+         }
+         if let Some((its, change)) = source {
+             let ours = file(&name);

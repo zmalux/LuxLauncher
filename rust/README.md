@@ -2,8 +2,8 @@
 
 O jogo que o LuxLauncher abre em "Em Rust". Ele é o [Horizon](https://github.com/horizon-rust/horizon), feito pela equipe do Horizon e seus colaboradores, com as mudanças que estão em [`patches/`](patches):
 
-1. **Servidores da 1.16.5 até a 1.20.1.** O Horizon entra em servidores a partir da 1.20.2. O patch converte os pacotes das versões antigas.
-2. **Cada versão, da 1.16.5 até a 26.4, de verdade.** Mundos, estruturas, blocos, itens, receitas e texturas dela, e as regras que já foram portadas. O programa `lux-prepare` monta os recursos com o Minecraft daquela versão do próprio jogador, a partir dos que o Horizon prepara para a 26.4.1.
+1. **Servidores da 1.16.2 até a 1.20.1.** O Horizon entra em servidores a partir da 1.20.2. O patch converte os pacotes das versões antigas.
+2. **Cada versão, da 1.13 até a 26.4, de verdade.** Mundos, estruturas, blocos, itens, receitas e texturas dela, e as regras que já foram portadas. O programa `lux-prepare` monta os recursos com o Minecraft daquela versão do próprio jogador, a partir dos que o Horizon prepara para a 26.4.1.
 3. **A entrada do LuxLauncher.** A animação ao abrir e o cenário da tela inicial, com o crédito ao Horizon ali e em Opções > Créditos.
 
 O que muda e a licença estão em [`NOTICE.md`](NOTICE.md). O Horizon é LGPL 3.0 ou posterior, e estas mudanças também.

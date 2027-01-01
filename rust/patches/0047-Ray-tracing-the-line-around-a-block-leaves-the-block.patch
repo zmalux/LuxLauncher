@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 00:13:29 +0000
-Subject: [PATCH 47/49] Ray tracing: the line around a block leaves the block's
+Subject: [PATCH 47/60] Ray tracing: the line around a block leaves the block's
  depth as it is
 
 ---

@@ -28,7 +28,10 @@ PROTOCOLS = {
     "769", "1.21.3": "768", "1.21.2": "768", "1.21.1": "767", "1.21": "767", "1.20.6": "766", "1.20.5": "766", "1.20.4":
     "765", "1.20.3": "765", "1.20.2": "764", "1.20.1": "763", "1.20": "763", "1.19.4": "762", "1.19.3": "761", "1.19.2":
     "760", "1.19.1": "760", "1.19": "759", "1.18.2": "758", "1.18.1": "757", "1.18": "757", "1.17.1": "756", "1.17":
-    "755", "1.16.5": "754",
+    "755", "1.16.5": "754", "1.16.4": "754", "1.16.3": "753",
+    "1.16.2": "751", "1.16.1": "736", "1.16": "735",
+    "1.15.2": "578", "1.15.1": "575", "1.15": "573", "1.14.4": "498", "1.14.3": "490", "1.14.2": "485", "1.14.1": "480",
+    "1.14": "477", "1.13.2": "404", "1.13.1": "401", "1.13": "393",
 }
 
 
@@ -452,6 +455,14 @@ def rays(program, resources, folder, version):
         game("quit")
         return print("exit code", game.process.wait(60))
     held(game, x, z, version, brief)
+    # What is nearly black keeps its colour at night, when it reflects the sky.
+    for k, block in enumerate(("gold_ore", "coal_ore", "obsidian", "obsidian", "coal_block", "black_concrete")):
+        game.command(f"setblock {x + 30 + k} 170 {z} {block}", 0)
+    game("time 18000", quiet=True)
+    game.go(x + 33, 172, z - 2)
+    game("look 0 50")
+    time.sleep(20)
+    game.picture("dark-rays", 1100)
     if quick:
         game("stats reset", quiet=True)
         time.sleep(4)
@@ -633,8 +644,12 @@ def main():
     game.command("gamemode spectator")
     where_command = "locate village" if old else "locate structure #minecraft:village"
     where = game.command(where_command)
+    if numbers < (1, 16) and not re.search(r"-?\d+, (?:~|\(y\?\)), ", where):
+        # Its names had capitals.
+        where_command = "locate Village"
+        where = game.command(where_command)
     game.command(where_command)
-    found = re.search(r"\[?(-?\d+), ~, (-?\d+)", where)
+    found = re.search(r"\[?(-?\d+), (?:~|\(y\?\)), (-?\d+)", where)
     if found:
         x, z = map(int, found.groups())
         # The same place, asked again from beside it.
@@ -644,6 +659,16 @@ def main():
         game("look 45 35")
         time.sleep(3)
         game.picture("village")
+        if numbers < (1, 14):
+            # Its houses, from the north side, and those who live in them.
+            game.go(x, 105, z - 45)
+            game("look 0 35")
+            time.sleep(2)
+            game.picture("old_village")
+            game.command("give @s white_banner 2")
+            game.command("give @s bone_meal 3")
+            for text in ["give @s bell", "loot give @s loot minecraft:blocks/stone", "give @s sign", "give @s stone_slab"]:
+                game.command(text)
         game("entities 64")
     snow = "snowy_tundra" if numbers < (1, 18) else "snowy_plains"
     for biome in ["badlands", "jungle", "warm_ocean", snow, "dark_forest"]:
@@ -670,6 +695,18 @@ def main():
     game("look 30 10")
     time.sleep(2)
     game.picture("nether")
+    if game("status", quiet=True).get("dimension") != "minecraft:the_nether":
+        game.fail("the Nether does not open")
+    if numbers < (1, 16):
+        for block in ["soul_sand", "gravel", "nether_quartz_ore", "basalt", "crimson_nylium", "nether_gold_ore", "ancient_debris"]:
+            game(f"find-block {block} 48")
+        game.command("locate Fortress")
+        game.command("locate fortress")
+        game.command("locate Bastion_Remnant")
+        game("entities 96")
+        game.command("summon zombified_piglin ~ ~ ~3")
+        time.sleep(1)
+        game.picture("pigman")
     game("key escape tap")
     time.sleep(0.7)
     game.picture("pause")

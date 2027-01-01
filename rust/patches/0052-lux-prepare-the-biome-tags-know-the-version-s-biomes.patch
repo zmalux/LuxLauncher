@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 22:35:49 +0000
+Subject: [PATCH 52/60] lux-prepare: the biome tags know the version's biomes
+
+---
+ crates/lux-versions/src/world.rs | 12 +++++++++++-
+ 1 file changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/crates/lux-versions/src/world.rs b/crates/lux-versions/src/world.rs
+index 7c91d62..13e80be 100644
+--- a/crates/lux-versions/src/world.rs
++++ b/crates/lux-versions/src/world.rs
+@@ -47,7 +47,17 @@ fn tags(output: &Output) -> Result<(), String> {
+             }
+         }
+     }
+-    Ok(())
++    // The world generation reads the biomes' from a file of their own.
++    let name = "worldgen/biome_tags.json";
++    let known = output.read_json("worldgen/biomes.json")?;
++    let mut bundle = output.read_json(name)?;
++    for json in bundle.as_object_mut().into_iter().flatten().map(|(_, v)| v) {
++        let tag = parse(json.as_str().unwrap_or_default(), name)?;
++        if let Some(tag) = crate::content::only(&tag, |id| known.get(id).is_some()) {
++            *json = Value::String(tag.to_string());
++        }
++    }
++    output.write_json(name, &bundle)
+ }
+ 
+ fn apply(

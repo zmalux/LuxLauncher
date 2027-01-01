@@ -1,5 +1,14 @@
 # Novidades
 
+## 3.1.0
+
+- **Minecraft em Rust da 1.13 até a 1.16.4.** São mais 13 versões, cada uma com os mundos, os blocos, os itens e as receitas dela.
+- **O Nether de antes da 1.16** na 1.14 e na 1.15: um bioma só, com o relevo antigo, fortalezas e zumbis-porco.
+- **As vilas antigas na 1.13**, com as trocas daquela época, as jaguatiricas que viram gatos e os estandartes feitos na bancada.
+- **O fundo da tela inicial é o original de cada versão.**
+- **Os comandos aceitam os nomes de cada época**, como `/give @s sign` na 1.13 e `/summon zombie_pigman` na 1.15.
+- **Ray tracing**: a obsidiana e outros blocos bem escuros não ficam mais com manchas verdes e azuis.
+
 ## 3.0.1
 
 - **O launcher agora é feito em Rust.** Ele abre muito mais rápido e usa bem menos memória. Suas contas, instalações, mods e mundos continuam onde estavam.

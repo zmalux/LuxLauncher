@@ -34,8 +34,8 @@ const PREPARER: &str = "horizon-prepare.exe";
 const OLDER_PREPARER: &str = "lux-prepare.exe";
 const ASSET: &str = "luxlauncher-rust-windows-x64.zip";
 /// The build this launcher opens, published by .github/workflows/rust-game.yml.
-const BUILD: &str = "10";
-const SHA256: &str = "ef30ac446fc2af150770f90affa905806bbb3ace1e32ee7f0b8ae107cc16251a";
+const BUILD: &str = "14";
+const SHA256: &str = "947948821704054dba970f07c91efc8c84febfe03ac5af79b9c6ff4cfa8feea0";
 
 /// The versions that are ready in Rust, with the protocol number of their servers. `lux-prepare --list` has the older ones.
 const VERSIONS: &[(&str, u16)] = &[
@@ -43,7 +43,9 @@ const VERSIONS: &[(&str, u16)] = &[
     ("1.21.9", 773), ("1.21.8", 772), ("1.21.7", 772), ("1.21.6", 771), ("1.21.5", 770), ("1.21.4", 769), ("1.21.3", 768), ("1.21.2", 768),
     ("1.21.1", 767), ("1.21", 767), ("1.20.6", 766), ("1.20.5", 766), ("1.20.4", 765), ("1.20.3", 765), ("1.20.2", 764), ("1.20.1", 763),
     ("1.20", 763), ("1.19.4", 762), ("1.19.3", 761), ("1.19.2", 760), ("1.19.1", 760), ("1.19", 759), ("1.18.2", 758), ("1.18.1", 757), ("1.18", 757),
-    ("1.17.1", 756), ("1.17", 755), ("1.16.5", 754),
+    ("1.17.1", 756), ("1.17", 755), ("1.16.5", 754), ("1.16.4", 754), ("1.16.3", 753), ("1.16.2", 751), ("1.16.1", 736), ("1.16", 735),
+    ("1.15.2", 578), ("1.15.1", 575), ("1.15", 573), ("1.14.4", 498), ("1.14.3", 490), ("1.14.2", 485), ("1.14.1", 480), ("1.14", 477),
+    ("1.13.2", 404), ("1.13.1", 401), ("1.13", 393),
 ];
 
 fn protocol(minecraft: &str) -> Option<u16> {
@@ -377,7 +379,7 @@ mod tests {
 
     #[test]
     fn the_chosen_version_says_how_to_talk_to_servers() {
-        assert!(supports("26.4.1") && supports("1.19.1") && supports("1.16.5") && !supports("1.16.4") && !supports("1.8.9"));
+        assert!(supports("26.4.1") && supports("1.19.1") && supports("1.16.5") && supports("1.13") && !supports("1.12.2") && !supports("1.8.9"));
         assert_eq!(server_protocol("1.16.5").as_deref(), Some("754"));
         assert_eq!(server_protocol(NEWEST), None);
         assert_eq!(MAIN, format!("rust-{NEWEST}"));

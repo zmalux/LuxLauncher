@@ -455,6 +455,14 @@ def rays(program, resources, folder, version):
         game("quit")
         return print("exit code", game.process.wait(60))
     held(game, x, z, version, brief)
+    # What is nearly black keeps its colour at night, when it reflects the sky.
+    for k, block in enumerate(("gold_ore", "coal_ore", "obsidian", "obsidian", "coal_block", "black_concrete")):
+        game.command(f"setblock {x + 30 + k} 170 {z} {block}", 0)
+    game("time 18000", quiet=True)
+    game.go(x + 33, 172, z - 2)
+    game("look 0 50")
+    time.sleep(20)
+    game.picture("dark-rays", 1100)
     if quick:
         game("stats reset", quiet=True)
         time.sleep(4)

@@ -22,7 +22,7 @@ O instalador não tem assinatura digital paga, então o Windows pode mostrar "O 
 - **Novidades de cada versão do Minecraft**, para ler dentro do launcher.
 - **Skins** com prévia, na conta Microsoft ou só no seu PC.
 - **Leve**: é escrito em Rust, abre rápido e usa pouca memória.
-- **Minecraft em Rust**, da 1.14 até a 26.4.1, cada versão com o mundo e os itens dela, feito a partir do [Horizon](https://github.com/horizon-rust/horizon).
+- **Minecraft em Rust**, da 1.13 até a 26.4.1, cada versão com o mundo e os itens dela, feito a partir do [Horizon](https://github.com/horizon-rust/horizon).
 
 | Explorar | Nova instalação |
 | --- | --- |
@@ -32,7 +32,7 @@ O instalador não tem assinatura digital paga, então o Windows pode mostrar "O 
 
 O [Horizon](https://github.com/horizon-rust/horizon) é um projeto independente que reescreveu o Minecraft 26.4.1 em Rust, feito pela equipe do Horizon e seus colaboradores. O LuxLauncher parte dele para fazer as outras versões em Rust, cada uma com os mundos, os blocos, os itens e as regras dela. As mudanças, o crédito e a licença estão em [`rust/`](rust/README.md).
 
-- Tem todas as versões da **1.14** até a **26.4.1**. Escolha a sua em **Nova instalação** e marque "Em Rust".
+- Tem todas as versões da **1.13** até a **26.4.1**. Escolha a sua em **Nova instalação** e marque "Em Rust".
 - As texturas, os sons e os textos de cada versão saem do seu próprio Minecraft daquela versão, que o launcher baixa da Mojang.
 - É preciso entrar com uma conta Microsoft que tenha o Minecraft: Java Edition. Essa é a regra do Horizon para todo launcher.
 - O jogo roda sem Java. O Java só é usado uma vez, para preparar os arquivos.

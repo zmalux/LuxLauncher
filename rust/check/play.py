@@ -667,7 +667,7 @@ def main():
             game.picture("old_village")
             game.command("give @s white_banner 2")
             game.command("give @s bone_meal 3")
-            for text in ["give @s bell", "loot give @s loot minecraft:blocks/stone", "give @s sign", "give @s oak_sign"]:
+            for text in ["give @s bell", "loot give @s loot minecraft:blocks/stone", "give @s sign", "give @s stone_slab"]:
                 game.command(text)
         game("entities 64")
     snow = "snowy_tundra" if numbers < (1, 18) else "snowy_plains"

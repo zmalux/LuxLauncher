@@ -1,0 +1,206 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: LuxLauncher <lux@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 04:41:58 +0000
+Subject: [PATCH 60/60] The panorama of the asset store, and the names a
+ version had in commands
+
+---
+ crates/horizon-command/src/args.rs     |  5 ++--
+ crates/horizon-command/src/block.rs    |  2 +-
+ crates/horizon-command/src/item.rs     |  2 +-
+ crates/horizon-command/src/selector.rs |  2 +-
+ crates/horizon-core/src/lux.rs         | 32 ++++++++++++++++++++++++++
+ crates/lux-versions/src/lib.rs         |  1 +
+ crates/lux-versions/src/old.rs         | 29 ++++++++++++++++++++---
+ 7 files changed, 65 insertions(+), 8 deletions(-)
+
+diff --git a/crates/horizon-command/src/args.rs b/crates/horizon-command/src/args.rs
+index afb3182..22827dc 100644
+--- a/crates/horizon-command/src/args.rs
++++ b/crates/horizon-command/src/args.rs
+@@ -616,8 +616,9 @@ pub fn suggest_resources<'a>(
+     let contents = builder.remaining_lower();
+     if prefix.is_empty() {
+         for id in ids {
++            let id = horizon_core::lux::its_name(id);
+             if resource_matches(&contents, id) {
+-                builder.suggest(id.clone());
++                builder.suggest(id.to_owned());
+             }
+         }
+         return;
+@@ -1773,7 +1774,7 @@ impl ArgType {
+             ArgType::BlockPredicate => Arg::Block(super::block::parse(reader, reg, true)?),
+             ArgType::Resource(kind) => {
+                 // ResourceArgument: the element must exist.
+-                let id = read_identifier(reader)?;
++                let id = horizon_core::lux::from_its_name(read_identifier(reader)?);
+                 let registry = kind.registry();
+                 if !reg.ids(registry).contains(&id) {
+                     return Err(CommandError::tr_at(
+diff --git a/crates/horizon-command/src/block.rs b/crates/horizon-command/src/block.rs
+index 03de23c..073c51b 100644
+--- a/crates/horizon-command/src/block.rs
++++ b/crates/horizon-command/src/block.rs
+@@ -161,7 +161,7 @@ impl<'r, 'a> BlockParser<'r, 'a> {
+ 
+     fn read_block(&mut self) -> CmdResult<()> {
+         let start = self.reader.cursor;
+-        self.id = read_identifier(self.reader)?;
++        self.id = horizon_core::lux::from_its_name(read_identifier(self.reader)?);
+         match self.reg.blocks.get(&self.id) {
+             Some(props) => {
+                 self.definition = Some(props);
+diff --git a/crates/horizon-command/src/item.rs b/crates/horizon-command/src/item.rs
+index 407dcdb..795dfc2 100644
+--- a/crates/horizon-command/src/item.rs
++++ b/crates/horizon-command/src/item.rs
+@@ -1929,7 +1929,7 @@ impl ItemState<'_, '_> {
+     fn parse(&mut self) -> CmdResult<ItemInput> {
+         self.sugg = ISugg::Item;
+         let cursor = self.reader.cursor;
+-        let id = read_identifier(self.reader)?;
++        let id = horizon_core::lux::from_its_name(read_identifier(self.reader)?);
+         if !self.reg.ids("minecraft:item").contains(&id) {
+             self.reader.cursor = cursor;
+             return Err(CommandError::tr_at(
+diff --git a/crates/horizon-command/src/selector.rs b/crates/horizon-command/src/selector.rs
+index 0807a69..fcb92b7 100644
+--- a/crates/horizon-command/src/selector.rs
++++ b/crates/horizon-command/src/selector.rs
+@@ -605,7 +605,7 @@ impl<'r, 'a> SelectorParser<'r, 'a> {
+                             &[&"type"],
+                         ));
+                     }
+-                    let id = read_identifier(self.reader)?;
++                    let id = horizon_core::lux::from_its_name(read_identifier(self.reader)?);
+                     let types = self.reg.ids("minecraft:entity_type");
+                     if !types.is_empty() && !types.contains(&id) {
+                         return Err(rollback(
+diff --git a/crates/horizon-core/src/lux.rs b/crates/horizon-core/src/lux.rs
+index a8e8b96..95d2bbb 100644
+--- a/crates/horizon-core/src/lux.rs
++++ b/crates/horizon-core/src/lux.rs
+@@ -20,6 +20,8 @@ pub struct Edition {
+     /// What the game knows and the edition did not have, by registry (`block`, `item`,
+     /// `entity_type`, `enchantment`, `mob_effect`), as full ids.
+     pub without: HashMap<String, HashSet<String>>,
++    /// What the edition called the blocks, items and mobs that have another id now, by that id.
++    pub names: HashMap<String, String>,
+ }
+ impl Default for Edition {
+     fn default() -> Self {
+@@ -28,6 +30,7 @@ impl Default for Edition {
+             overworld: (-64, 384),
+             monster_block_light: 0,
+             without: HashMap::new(),
++            names: HashMap::new(),
+         }
+     }
+ }
+@@ -69,6 +72,22 @@ pub fn has(registry: &str, id: &str) -> bool {
+     without.is_none_or(|ids| !ids.contains(id))
+ }
+ 
++/// The id of today of what the edition being played called `id`: `minecraft:short_grass` for the
++/// `minecraft:grass` of 1.20.
++pub fn from_its_name(id: String) -> String {
++    of_today(&edition().names, id)
++}
++
++fn of_today(names: &HashMap<String, String>, id: String) -> String {
++    let ours = names.iter().find(|(_, its)| **its == id);
++    ours.map_or(id, |(ours, _)| ours.clone())
++}
++
++/// What the edition being played called `id`.
++pub fn its_name(id: &str) -> &str {
++    edition().names.get(id).map_or(id, String::as_str)
++}
++
+ /// Whether the edition being played came before `version`: `older_than([1, 17, 0])`.
+ pub fn older_than(version: [u32; 3]) -> bool {
+     static PLAYED: OnceLock<[u32; 3]> = OnceLock::new();
+@@ -97,6 +116,19 @@ fn numbers(name: &str) -> [u32; 3] {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn a_thing_answers_to_the_name_it_had() {
++        let pair = |ours: &str, its: &str| (ours.to_owned(), its.to_owned());
++        let names = HashMap::from([
++            pair("smooth_stone_slab", "stone_slab"),
++            pair("oak_sign", "sign"),
++        ]);
++        let today = |id: &str| of_today(&names, id.to_owned());
++        assert_eq!(today("sign"), "oak_sign");
++        assert_eq!(today("stone_slab"), "smooth_stone_slab");
++        assert_eq!(today("stone"), "stone");
++    }
++
+     #[test]
+     fn versions_are_in_the_order_they_came_out() {
+         let order = [
+diff --git a/crates/lux-versions/src/lib.rs b/crates/lux-versions/src/lib.rs
+index 0e585f5..e7ed819 100644
+--- a/crates/lux-versions/src/lib.rs
++++ b/crates/lux-versions/src/lib.rs
+@@ -589,6 +589,7 @@ pub fn prepare(request: &Request, log: Log<'_>) -> Result<(), String> {
+     let mut lux = parse(edition.lux, "lux.json")?;
+     lux["name"] = edition.version.into();
+     lux["without"] = content::without(&old, &output)?;
++    lux["names"] = old.names_of_today();
+     output.write_json("lux.json", &lux)?;
+     output.write_json(STAMP, &stamp)?;
+     output.finish()?;
+diff --git a/crates/lux-versions/src/old.rs b/crates/lux-versions/src/old.rs
+index 21e40b0..d49ab8e 100644
+--- a/crates/lux-versions/src/old.rs
++++ b/crates/lux-versions/src/old.rs
+@@ -100,6 +100,24 @@ impl Old {
+         self.renamed.get(id).map_or(id, String::as_str)
+     }
+ 
++    /// Its names for what has another id now, by that id: blocks, items and mobs. Boats and
++    /// potions of several kinds were one thing with its kind inside, and have no name here.
++    pub fn names_of_today(&self) -> Value {
++        let mobs = self.content["entities"].as_object().into_iter().flatten();
++        let mobs: Vec<(&str, &str)> = mobs
++            .filter_map(|(ours, its)| Some((ours.as_str(), its.as_str()?)))
++            .collect();
++        let alone = |its: &str| mobs.iter().filter(|(_, other)| *other == its).count() == 1;
++        let things = self.renamed.iter().map(|(ours, its)| (&**ours, &**its));
++        let things = things.filter(|(_, its)| !its.starts_with("none_of_"));
++        let mobs = mobs.iter().copied().filter(|(_, its)| alone(its));
++        things
++            .chain(mobs)
++            .map(|(ours, its)| (full(ours), Value::from(full(its))))
++            .collect::<serde_json::Map<_, _>>()
++            .into()
++    }
++
+     /// What the engine calls the thing it calls `id`.
+     pub fn our_name(&self, id: &str) -> String {
+         let its = short(id);
+@@ -222,13 +240,18 @@ impl Old {
+         format!("data/minecraft/{kind}s/")
+     }
+ 
+-    /// `file` from the client, else from the asset store.
++    /// `file` from the asset store, else from the client.
+     pub fn read(&mut self, file: &str) -> Result<Vec<u8>, String> {
++        // The store's first, as the game does: the client has a grey stand-in for the panorama.
++        let stored = self.stored(file);
++        if let Some(Ok(bytes)) = stored.as_ref().map(fs::read) {
++            return Ok(bytes);
++        }
+         if self.files.contains(file) {
+             return read(&mut self.jar, file);
+         }
+-        let path = self.stored(file).ok_or(format!("{file}: not in it"))?;
+-        fs::read(&path).map_err(|e| format!("{file} ({}): {e}", path.display()))
++        let path = stored.ok_or(format!("{file}: not in it"))?;
++        Err(format!("{file} ({}): it is not there", path.display()))
+     }
+ 
+     pub fn read_json(&mut self, file: &str) -> Result<Value, String> {

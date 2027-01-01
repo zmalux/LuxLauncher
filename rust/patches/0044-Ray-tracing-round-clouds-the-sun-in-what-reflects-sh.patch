@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: LuxLauncher <lux@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 22:47:40 +0000
-Subject: [PATCH 44/59] Ray tracing: round clouds, the sun in what reflects,
+Subject: [PATCH 44/60] Ray tracing: round clouds, the sun in what reflects,
  shining ores, and relief on plants, glass and ice
 
 ---

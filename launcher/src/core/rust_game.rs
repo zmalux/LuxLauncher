@@ -3,7 +3,8 @@
 //!
 //! One game plays every version in `VERSIONS`, each with a folder of its own resources: what `NEWEST`'s preparer makes of
 //! the player's Minecraft, and for the older ones what lux-prepare makes of that and of the older Minecraft.
-//! It is only for an account that owns Java Edition, because the resources come from the player's own Minecraft.
+//! It is only for who owns Java Edition, because the resources come from the player's own Minecraft. A nickname plays
+//! alone on a PC where the launcher keeps an account that owns it.
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
@@ -20,7 +21,7 @@ use super::account::{self, Session};
 use super::game::{self, GameRun};
 use super::http::{self, Hash};
 use super::installation::{Installation, Loader};
-use super::job::{Job, Result};
+use super::job::{Error, Job, Result};
 use super::settings::Settings;
 use super::{REPOSITORY, paths};
 
@@ -109,6 +110,23 @@ pub fn require_owner(session: &Session) -> Result<()> {
         Err(error) if error.is_offline() && installed().is_some_and(|x| x.owner == session.id) => Ok(()),
         Err(error) => Err(error),
     }
+}
+
+/// The saved account that owns the game, for a nickname to play on this PC.
+pub fn owner() -> Result<String> {
+    let mut accounts: Vec<String> = account::all().into_iter().map(|x| x.id).collect();
+    let before = installed().map(|x| x.owner).unwrap_or_default();
+    accounts.sort_by_key(|x| *x != before);
+    let mut last = Error::from("Para jogar em Rust com um nick, entre uma vez, no menu da conta, com uma conta Microsoft que tenha o Minecraft: Java Edition. Depois é só escolher o nick de novo.");
+    for id in accounts {
+        match account::renew_one(&id).and_then(|x| require_owner(&x)) {
+            Ok(()) => return Ok(id),
+            // Without internet, an account that passed before is still the owner.
+            Err(error) if error.is_offline() && id == before => return Ok(id),
+            Err(error) => last = error,
+        }
+    }
+    Err(last)
 }
 
 /// Downloads the game and prepares that version with the player's Minecraft. The previous game stays until the new one is ready.
@@ -301,6 +319,7 @@ fn libraries(version: &Value) -> Result<Vec<http::Item>> {
 
 /// Opens the game with the player's account, handed over by standard input so no other program can read it.
 /// Without a session, which only the tests do, it opens single-player.
+/// Without a session it plays alone, by the nickname of the settings.
 pub fn start(item: &Installation, session: Option<&Session>, settings: &Settings) -> Result<GameRun> {
     let folder = program().ok_or("O jogo em Rust não está instalado.")?;
     fs::create_dir_all(item.folder())?;
@@ -352,7 +371,14 @@ fn arguments(item: &Installation, online: bool, settings: &Settings) -> Vec<Stri
     if settings.full_screen {
         all.push("--fullscreen".into());
     }
-    all.push(if online { "--session-stdin" } else { "--developer-single-player" }.into());
+    if online {
+        all.push("--session-stdin".into());
+    } else {
+        all.push("--developer-single-player".into());
+        if account::is_valid_nickname(&settings.nickname) {
+            all.extend(["--name".into(), settings.nickname.clone()]);
+        }
+    }
     all
 }
 
@@ -392,7 +418,8 @@ mod tests {
         let item = Installation { id: "x".into(), ..main_installation() };
         let all = arguments(&item, true, &Settings { full_screen: true, ..Default::default() });
         assert!(all.contains(&"--session-stdin".into()) && all.contains(&"--fullscreen".into()) && !all.iter().any(|x| x.contains("secret")));
-        assert!(arguments(&item, false, &Settings::default()).contains(&"--developer-single-player".into()));
+        let alone = arguments(&item, false, &Settings { nickname: "Lua".into(), ..Default::default() });
+        assert!(alone.ends_with(&["--developer-single-player".into(), "--name".into(), "Lua".into()]));
     }
 
     #[test]

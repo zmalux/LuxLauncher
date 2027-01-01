@@ -244,11 +244,15 @@ fn after(seconds: i64) -> String {
 
 /// Renews the chosen account's session. Nothing means that the offline nickname plays.
 pub fn renew() -> Result<Option<Session>> {
-    let Some(id) = settings::get().account_id else { return Ok(None) };
-    let saved = lock(stored()).get(&id).cloned().filter(|x| describe(&id, x).is_some()).ok_or("Esta conta não está mais salva. Entre com ela de novo.")?;
+    settings::get().account_id.map(|id| renew_one(&id)).transpose()
+}
+
+/// Renews the session of any saved account, chosen or not.
+pub fn renew_one(id: &str) -> Result<Session> {
+    let saved = lock(stored()).get(id).cloned().filter(|x| describe(id, x).is_some()).ok_or("Esta conta não está mais salva. Entre com ela de novo.")?;
     // A game session lasts a day. While it does, playing needs neither the wait nor the internet.
     if lasts(&saved["JEToken"], 2 * 3600) {
-        return Ok(Some(session(&id, &saved)));
+        return Ok(session(id, &saved));
     }
     let refresh = saved["MicrosoftOAuth"]["refresh_token"].as_str().ok_or("Entre de novo nesta conta.")?;
     let mut tokens = microsoft(&[("grant_type", "refresh_token"), ("refresh_token", refresh)])?;
@@ -258,7 +262,7 @@ pub fn renew() -> Result<Option<Session>> {
     }
     let (found, saved) = enter(tokens)?;
     keep(&found, saved.clone())?;
-    Ok(Some(session(&found, &saved)))
+    Ok(session(&found, &saved))
 }
 
 /// Reads the name and skin again, after the player changed them.

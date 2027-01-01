@@ -290,8 +290,8 @@ fn show_choices(window: &Main) {
         new.set_ready(version.is_some() && state.available.contains(&state.loader));
         let id = version.map_or("", |x| x.id.as_str());
         new.set_hint(match state.loader {
-            Loader::Rust if id == rust_game::NEWEST => "A versão mais nova, em Rust. Entra em servidores da 1.16.2 até ela. Pede uma conta Microsoft com o jogo.".into(),
-            Loader::Rust => format!("O Minecraft {id} em Rust, com os blocos, os mundos e as regras dele. Pede uma conta Microsoft com o jogo.").into(),
+            Loader::Rust if id == rust_game::NEWEST => "A versão mais nova, em Rust. Entra em servidores da 1.16.2 até ela. Depois de entrar uma vez com uma conta que tem o jogo, dá para jogar sozinho com um nick.".into(),
+            Loader::Rust => format!("O Minecraft {id} em Rust, com os blocos, os mundos e as regras dele. Depois de entrar uma vez com uma conta que tem o jogo, dá para jogar sozinho com um nick.").into(),
             _ => "".into(),
         });
         if !state.named && !id.is_empty() {

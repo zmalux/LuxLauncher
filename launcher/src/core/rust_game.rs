@@ -38,6 +38,8 @@ const ASSET: &str = "luxlauncher-rust-windows-x64.zip";
 const BUILD: &str = "14";
 const SHA256: &str = "947948821704054dba970f07c91efc8c84febfe03ac5af79b9c6ff4cfa8feea0";
 
+/// The last version of the first data files, which the ones before 1.13 are made with too.
+const FLAT: &str = "1.13.2";
 /// The versions that are ready in Rust, with the protocol number of their servers. `lux-prepare --list` has the older ones.
 const VERSIONS: &[(&str, u16)] = &[
     (NEWEST, 779), ("26.4", 778), ("26.3", 777), ("26.2", 776), ("26.1.2", 775), ("26.1.1", 775), ("26.1", 775), ("1.21.11", 774), ("1.21.10", 773),
@@ -46,11 +48,18 @@ const VERSIONS: &[(&str, u16)] = &[
     ("1.20", 763), ("1.19.4", 762), ("1.19.3", 761), ("1.19.2", 760), ("1.19.1", 760), ("1.19", 759), ("1.18.2", 758), ("1.18.1", 757), ("1.18", 757),
     ("1.17.1", 756), ("1.17", 755), ("1.16.5", 754), ("1.16.4", 754), ("1.16.3", 753), ("1.16.2", 751), ("1.16.1", 736), ("1.16", 735),
     ("1.15.2", 578), ("1.15.1", 575), ("1.15", 573), ("1.14.4", 498), ("1.14.3", 490), ("1.14.2", 485), ("1.14.1", 480), ("1.14", 477),
-    ("1.13.2", 404), ("1.13.1", 401), ("1.13", 393),
+    ("1.13.2", 404), ("1.13.1", 401), ("1.13", 393), ("1.12.2", 340), ("1.12.1", 338),
+    ("1.12", 335),
 ];
 
 fn protocol(minecraft: &str) -> Option<u16> {
     VERSIONS.iter().find(|x| x.0 == minecraft).map(|x| x.1)
+}
+
+/// Whether `minecraft` came before `other`.
+fn before(minecraft: &str, other: &str) -> bool {
+    let numbers = |version: &str| version.split('.').flat_map(str::parse::<u32>).collect::<Vec<_>>();
+    numbers(minecraft) < numbers(other)
 }
 
 pub fn supports(minecraft: &str) -> bool {
@@ -230,11 +239,16 @@ fn older_preparer(folder: &Path, minecraft: &str) -> Command {
 /// Makes an older version's resources from the newest one's and from the player's own copy of that version.
 fn prepare_older(folder: &Path, minecraft: &str, job: &Job) -> Result<()> {
     let profile = game::install(minecraft, job)?;
+    // The versions before it kept their recipes and drops in the code: `lux-prepare` starts from its files.
+    let data = if before(minecraft, FLAT) { Some(game::install(FLAT, job)?) } else { None };
     let text = format!("Preparando o Minecraft {minecraft} em Rust...");
     job.say(&text);
     paths::parent(&resources(minecraft))?;
     let mut command = older_preparer(folder, minecraft);
     command.arg("--client-jar").arg(profile.jar()).arg("--asset-index").arg(profile.asset_index()?).arg("--assets-dir").arg(paths::minecraft().join("assets"));
+    if let Some(data) = data {
+        command.arg("--data-jar").arg(data.jar()).arg("--data-index").arg(data.asset_index()?);
+    }
     let error = Mutex::new(String::new());
     let (code, _) = game::run(command, job, |line| {
         if let Some(said) = line.strip_prefix("error: ") {
@@ -405,7 +419,7 @@ mod tests {
 
     #[test]
     fn the_chosen_version_says_how_to_talk_to_servers() {
-        assert!(supports("26.4.1") && supports("1.19.1") && supports("1.16.5") && supports("1.13") && !supports("1.12.2") && !supports("1.8.9"));
+        assert!(supports("26.4.1") && supports("1.19.1") && supports("1.16.5") && supports("1.12") && !supports("1.11.2") && !supports("1.8.9"));
         assert_eq!(server_protocol("1.16.5").as_deref(), Some("754"));
         assert_eq!(server_protocol(NEWEST), None);
         assert_eq!(MAIN, format!("rust-{NEWEST}"));
